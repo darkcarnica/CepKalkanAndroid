@@ -82,7 +82,7 @@ object DeviceStorageScanner {
             if (children == null) { inventoryErrors++; continue }
             for (file in children) {
                 if (isCancelled()) break@inventoryLoop
-                val path = file.path.replace('\\\\', '/')
+                val path = file.path.replace('\\', '/')
                 if (file.isDirectory) {
                     if (isBlockedDirectory(path)) continue
                     if (file.canRead()) inventoryStack.add(file)
@@ -167,7 +167,7 @@ object DeviceStorageScanner {
             if (children == null) { errors++; continue }
             for (file in children) {
                 if (isCancelled()) { cancelled = true; break@scanLoop }
-                val path = file.path.replace('\\\\', '/')
+                val path = file.path.replace('\\', '/')
                 if (file.isDirectory) {
                     if (isBlockedDirectory(path)) continue
                     if (file.canRead()) stack.add(file)
@@ -251,7 +251,7 @@ object DeviceStorageScanner {
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
-        val normalized = path.replace('\\\\', '/') + "/"
+        val normalized = path.replace('\\', '/') + "/"
         return normalized.contains("/Android/data/") || normalized.contains("/Android/obb/")
     }
 
