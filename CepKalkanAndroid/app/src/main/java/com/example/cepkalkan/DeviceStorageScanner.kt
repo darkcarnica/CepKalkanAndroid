@@ -85,7 +85,7 @@ object DeviceStorageScanner {
                     break
                 }
                 val name = file.name.take(180)
-                val path = file.path.replace('\\\\', '/')
+                val path = file.path.replace('\\', '/')
                 // Android restricts these app-private trees on modern Android; skip them explicitly.
                 if (file.isDirectory) {
                     if (name == "Android" && file.parentFile?.name == null) continue
