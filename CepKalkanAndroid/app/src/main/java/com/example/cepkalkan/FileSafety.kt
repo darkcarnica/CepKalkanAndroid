@@ -96,8 +96,10 @@ object SafFolderScanner {
     // directories cannot consume unbounded time while staying below the file-count limit.
     private const val MAX_ENTRIES = 50_000
     private const val MAX_DEPTH = 20
-    private const val MAX_BYTES_PER_FILE = 64L * 1024L * 1024L
-    private const val MAX_TOTAL_BYTES = 512L * 1024L * 1024L
+    // Stream files in small buffers; allow larger files without loading them into memory.
+    private const val MAX_BYTES_PER_FILE = 512L * 1024L * 1024L
+    // 4 GiB per manual scan; file-count, entry-count and depth limits still bound the work.
+    private const val MAX_TOTAL_BYTES = 4L * 1024L * 1024L * 1024L
     private const val MAX_REPORTED_FINDINGS = 100
 
     fun scan(
