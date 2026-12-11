@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         page.addView(space(12))
         page.addView(label("CİHAZIN GÜVENDE KALSIN", 22f, white, true))
         page.addView(space(7))
-        page.addView(label("Çeri, erişebildiğimiz ortak depolama alanını otomatik kontrol eder.", 13f, muted, false))
+        page.addView(label("Çeri, dahili depolamayı ve bağlı SD kartları otomatik kontrol eder.", 13f, muted, false))
         page.addView(space(18))
 
         val scanPanel = card()
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
 
     private fun showAccessExplanation() {
         val message = if (Build.VERSION.SDK_INT >= 30) {
-            "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin yalnızca ortak depolamadaki dosyaları taramamızı sağlar; diğer uygulamaların özel verilerine erişim vermez. İzin ekranında Çeri için erişimi aç."
+            "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin, bağlı SD kartın erişilebilir dosyalarını da taramamızı sağlar; Android/data ve diğer uygulamaların özel verilerine erişim vermez. İzin ekranında Çeri için erişimi aç."
         } else {
             "Otomatik tarama için paylaşılan depolama okuma izni gerekiyor."
         }
