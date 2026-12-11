@@ -1,4 +1,4 @@
-name: Android signed APK
+name: Çeri Android Release APK
 
 on:
   push:
@@ -31,30 +31,13 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Verify persistent signing secrets
-        env:
-          CERI_KEYSTORE_BASE64: ${{ secrets.CERI_KEYSTORE_BASE64 }}
-          CERI_KEYSTORE_PASSWORD: ${{ secrets.CERI_KEYSTORE_PASSWORD }}
-          CERI_KEY_ALIAS: ${{ secrets.CERI_KEY_ALIAS }}
-          CERI_KEY_PASSWORD: ${{ secrets.CERI_KEY_PASSWORD }}
-        run: |
-          test -n "$CERI_KEYSTORE_BASE64" || (echo "Missing CERI_KEYSTORE_BASE64 repository secret" && exit 1)
-          test -n "$CERI_KEYSTORE_PASSWORD" || (echo "Missing CERI_KEYSTORE_PASSWORD repository secret" && exit 1)
-          test -n "$CERI_KEY_ALIAS" || (echo "Missing CERI_KEY_ALIAS repository secret" && exit 1)
-          test -n "$CERI_KEY_PASSWORD" || (echo "Missing CERI_KEY_PASSWORD repository secret" && exit 1)
-
-      - name: Build persistently signed release APK
-        env:
-          CERI_KEYSTORE_BASE64: ${{ secrets.CERI_KEYSTORE_BASE64 }}
-          CERI_KEYSTORE_PASSWORD: ${{ secrets.CERI_KEYSTORE_PASSWORD }}
-          CERI_KEY_ALIAS: ${{ secrets.CERI_KEY_ALIAS }}
-          CERI_KEY_PASSWORD: ${{ secrets.CERI_KEY_PASSWORD }}
+      - name: Build release APK
         run: gradle -p CepKalkanAndroid assembleRelease --stacktrace
 
-      - name: Upload signed APK
+      - name: Upload unsigned release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ceri-0.5.0-signed-apk
-          path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
+          name: Ceri-0.5.0-release-unsigned
+          path: CepKalkanAndroid/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 30

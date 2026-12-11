@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -71,39 +72,18 @@ class MainActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
 
-        val brandRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val heroImage = ImageView(this).apply {
+            setImageResource(R.drawable.ceri_hero)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "Çeri savaşçısı ve yanında boz kurt"
         }
-        val mark = TextView(this).apply {
-            text = "✦"
-            textSize = 28f
-            setTextColor(mint)
-            gravity = Gravity.CENTER
-            background = rounded(mint, 18, 0x2233E6BE)
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
-        }
-        brandRow.addView(mark)
-        val brandText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, 0, 0)
-        }
-        brandText.addView(label("ÇERİ", 22f, white, true))
-        brandText.addView(label("MOBİL GÜVENLİK MERKEZİ", 10f, muted, true))
-        brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
-        brandRow.addView(TextView(this).apply {
-            text = "● CANLI"
-            textSize = 10f
-            setTextColor(mint)
-            background = rounded(mint, 30, 0x2233E6BE)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-        })
-        page.addView(brandRow)
-        page.addView(space(26))
-        page.addView(label("Cihazın güvende\nkalsın.", 31f, white, true))
-        page.addView(space(8))
-        page.addView(label("Erişebildiğimiz ortak depolama alanını otomatik kontrol ediyoruz.", 14f, muted, false))
-        page.addView(space(22))
+        page.addView(heroImage, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(12))
+        page.addView(label("CİHAZIN GÜVENDE KALSIN", 22f, white, true))
+        page.addView(space(7))
+        page.addView(label("Çeri, erişebildiğimiz ortak depolama alanını otomatik kontrol eder.", 13f, muted, false))
+        page.addView(space(18))
 
         val scanPanel = card()
         scanPanel.setPadding(dp(18), dp(18), dp(18), dp(18))

@@ -184,8 +184,8 @@ object DeviceStorageScanner {
                 try {
                     val digest = MessageDigest.getInstance("SHA-256")
                     var fileCompleted = false
-                    file.inputStream().buffered().use { input ->
-                        val buffer = ByteArray(32 * 1024)
+                    file.inputStream().buffered(256 * 1024).use { input ->
+                        val buffer = ByteArray(256 * 1024)
                         while (true) {
                             if (isCancelled()) { cancelled = true; break }
                             val n = input.read(buffer)
