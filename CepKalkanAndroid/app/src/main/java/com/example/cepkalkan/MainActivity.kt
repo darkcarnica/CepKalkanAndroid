@@ -83,7 +83,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        brandText.addView(label("KALKANX", 22f, white, true))
+        brandText.addView(label("ÇERİ", 22f, white, true))
         brandText.addView(label("MOBİL GÜVENLİK MERKEZİ", 10f, muted, true))
         brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
         brandRow.addView(TextView(this).apply {
@@ -157,7 +157,7 @@ class MainActivity : Activity() {
         resultCard.addView(details)
         page.addView(resultCard)
         page.addView(space(18))
-        page.addView(label("KalkanX yalnızca Android'in erişim izni verdiği ortak depolama alanını tarar. Sistem ve diğer uygulamaların özel verileri kapsam dışıdır. Bu araç profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir.", 11f, muted, false))
+        page.addView(label("Çeri yalnızca Android'in erişim izni verdiği ortak depolama alanını tarar. Sistem ve diğer uygulamaların özel verileri kapsam dışıdır. Bu araç profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir.", 11f, muted, false))
         setContentView(scroll)
         totalValue = (c1.getChildAt(2) as TextView)
         filesValue = (c2.getChildAt(2) as TextView)
@@ -188,12 +188,12 @@ class MainActivity : Activity() {
 
     private fun showAccessExplanation() {
         val message = if (Build.VERSION.SDK_INT >= 30) {
-            "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin yalnızca ortak depolamadaki dosyaları taramamızı sağlar; diğer uygulamaların özel verilerine erişim vermez. İzin ekranında KalkanX için erişimi aç."
+            "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin yalnızca ortak depolamadaki dosyaları taramamızı sağlar; diğer uygulamaların özel verilerine erişim vermez. İzin ekranında Çeri için erişimi aç."
         } else {
             "Otomatik tarama için paylaşılan depolama okuma izni gerekiyor."
         }
         AlertDialog.Builder(this)
-            .setTitle("KalkanX için depolama erişimi")
+            .setTitle("Çeri için depolama erişimi")
             .setMessage(message)
             .setNegativeButton("Şimdi değil", null)
             .setPositiveButton("İzin ekranını aç") { _, _ -> requestStorageAccess() }
@@ -396,7 +396,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val MONITOR = "kalkanx_automatic_scan"
+        private const val MONITOR = "ceri_automatic_scan"
         private const val REQ_STORAGE = 201
         private const val REQ_LEGACY_STORAGE = 202
         private const val REQ_APK = 203
