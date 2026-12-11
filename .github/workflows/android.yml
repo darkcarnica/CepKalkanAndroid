@@ -36,7 +36,24 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Build installable debug APK
+      - name: Restore permanent Çeri signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::error::Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD in Repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/ceri-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          echo "CERI_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build installable APK with permanent signature
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: gradle -p CepKalkanAndroid assembleDebug --stacktrace
 
       - name: Upload installable debug APK
