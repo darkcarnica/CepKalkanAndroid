@@ -35,7 +35,6 @@ data class DeviceScanSummary(
     val appsSeen: Int,
     val appsHashed: Int,
     val cacheHits: Int,
-    val headerChecks: Int,
     val matches: Int,
     val reviewExtensions: Int,
     val readErrors: Int,
@@ -44,7 +43,6 @@ data class DeviceScanSummary(
     val elapsedMillis: Long,
     val storageInventoryComplete: Boolean,
     val cancelled: Boolean,
-    val timeLimitReached: Boolean,
     val findings: List<String>
 ) {
     val isPartial: Boolean
@@ -57,7 +55,6 @@ data class DeviceScanSummary(
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("Tam SHA-256 kontrol edilen dosya: $filesHashed")
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
-        appendLine("Dosya imza başlığı kontrolü: $headerChecks")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada baştan sona okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Yerel tehdit listesi eşleşmesi: $matches")
@@ -78,9 +75,9 @@ data class DeviceScanSummary(
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
     private const val HASH_BUFFER_SIZE = 256 * 1024
-    private const val HEADER_BUFFER_SIZE = 16 * 1024
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
+    private const val CACHE_CHECKPOINT_FILES = 512
 
     private val hashExtensions = setOf(
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
@@ -111,7 +108,6 @@ object DeviceStorageScanner {
         var appsSeen = 0
         var appsHashed = 0
         var cacheHits = 0
-        var headerChecks = 0
         var matches = 0
         var review = 0
         var readErrors = 0
@@ -119,8 +115,9 @@ object DeviceStorageScanner {
         var discoveredBytes = 0L
         var lastProgressAt = 0L
         var cancelled = false
-        var timeLimitReached = false
         var storageInventoryComplete = false
+        var inventoryHadErrors = false
+        var newHashesSinceCheckpoint = 0
         var inventoryHadErrors = false
         var newHashesSinceCheckpoint = 0
 
@@ -344,7 +341,6 @@ object DeviceStorageScanner {
             elapsedMillis = elapsed(),
             storageInventoryComplete = storageInventoryComplete,
             cancelled = cancelled,
-            timeLimitReached = timeLimitReached,
             findings = findings
         )
     }

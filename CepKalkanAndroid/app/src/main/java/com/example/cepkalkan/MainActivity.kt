@@ -285,6 +285,7 @@ class MainActivity : Activity() {
         if (!hasStorageAccess()) { showAccessExplanation(); return }
         isScanning = true
         cancelRequested = false
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scanButton.isEnabled = false
         scanButton.text = "TARAMA SÜRÜYOR…"
         cancelButton.visibility = View.VISIBLE
@@ -294,7 +295,7 @@ class MainActivity : Activity() {
         progressBar.progress = 0
         progressDetails.text = "Hızlı tarama hazırlanıyor…"
         status.text = "Öncelikli klasörler taranıyor…"
-        details.text = "Yüklü uygulama paketleri, çalıştırılabilir dosyalar ve erişilebilir depolama alanı iki dakikalık hızlı tarama hedefiyle incelenir. Veri miktarına göre sonuç tam veya kısmi olabilir."
+        details.text = "Yüklü uygulama paketleri, çalıştırılabilir dosyalar ve erişilebilir depolama alanı erişilebilir tüm dosyalar bitene veya sen durdurana kadar incelenir."
         executor.execute {
             val result = try {
                 DeviceStorageScanner.scan(this, { cancelRequested }) { p ->
@@ -303,6 +304,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) { null }
             runOnUiThread {
                 isScanning = false
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 scanButton.isEnabled = true
                 scanButton.text = "YENİDEN TARA  →"
                 cancelButton.visibility = View.GONE
@@ -314,17 +316,16 @@ class MainActivity : Activity() {
                 } else {
                     status.text = when {
                         result.cancelled -> "Tarama durduruldu"
-                        result.timeLimitReached -> "İki dakikalık tarama süresi doldu"
-                        result.storageInventoryComplete -> "Hızlı kontrol tamamlandı"
+                        result.storageInventoryComplete -> "Depolama taraması tamamlandı"
                         else -> "Tarama kısmi tamamlandı"
                     }
                     progressBar.progress = if (result.isPartial) {
-                        ((result.elapsedMillis * 100L) / 120_000L).toInt().coerceIn(0, 100)
+                        0
                     } else 100
                     progressDetails.text = if (result.isPartial) {
-                        "Süre sınırı içinde bulunanlar kontrol edildi; kalan alanlar sonraki taramaya kalır."
+                        "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
                     } else {
-                        "Yüklü uygulamalar ve erişilebilir depolama envanteri tamamlandı."
+                        "Erişilebilir dosyaların tam içerik kontrolü tamamlandı."
                     }
                     totalValue.text = "${result.contentBytesRead / (1024L * 1024L)} MB"
                     filesValue.text = result.filesSeen.toString()
@@ -344,15 +345,12 @@ class MainActivity : Activity() {
                 progressDetails.text = "Öncelikli klasörler sıralanıyor."
             }
             DeviceScanStage.SCANNING -> {
-                progressBar.isIndeterminate = false
-                val pct = p.percent ?: 0
-                progressBar.progress = pct
+                progressBar.isIndeterminate = true
                 val mbRead = p.bytesDone / (1024L * 1024L)
                 val mbFound = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
-                val remaining = p.etaMillis?.let { formatDuration(it) } ?: "0 sn"
-                status.text = "Hızlı kontrol sürüyor · ${p.appsDone} / ${p.appsTotal} uygulama"
-                progressDetails.text = "${p.filesDone} dosya · ${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Hız: $speed MB/sn · Kalan süre: $remaining"
+                status.text = "Tam tarama sürüyor · ${p.filesDone} dosya"
+                progressDetails.text = "${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Hız: $speed MB/sn · Geçen süre: ${formatDuration(p.elapsedMillis)}"
             }
         }
     }
@@ -460,6 +458,8 @@ class MainActivity : Activity() {
         }
 
     override fun onDestroy() {
+        cancelRequested = true
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         executor.shutdownNow()
         super.onDestroy()
     }
