@@ -5,9 +5,16 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -17,63 +24,277 @@ import android.widget.Toast
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.workDataOf
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var output: TextView
     private lateinit var status: TextView
-    private var selectedTree: Uri? = null
-    private var pendingMonitorStart = false
+    private lateinit var totalValue: TextView
+    private lateinit var filesValue: TextView
+    private lateinit var matchValue: TextView
+    private lateinit var details: TextView
+    private lateinit var scanButton: Button
+    private var isScanning = false
+
+    private val bg = Color.rgb(10, 16, 29)
+    private val panel = Color.rgb(20, 30, 48)
+    private val mint = Color.rgb(81, 231, 190)
+    private val muted = Color.rgb(155, 172, 194)
+    private val white = Color.rgb(239, 246, 255)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedTree = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_TREE_URI, null)?.let(Uri::parse)
-        val root = LinearLayout(this).apply {
+        buildDashboard()
+        if (hasStorageAccess()) {
+            scheduleAutomaticScans()
+            startScan()
+        } else {
+            showAccessExplanation()
+        }
+    }
+
+    private fun buildDashboard() {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 16)
+            setPadding(dp(20), dp(28), dp(20), dp(22))
+            setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply { text = "🛡 CepKalkan 0.2.1"; textSize = 26f })
-        status = TextView(this).apply {
-            text = if (selectedTree == null) "Henüz klasör seçilmedi" else "Klasör seçimi kayıtlı"
-            setPadding(0, 12, 0, 12)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        root.addView(status)
-        addButton(root, "Klasör seç ve tara") { chooseFolder() }
-        addButton(root, "APK seç ve incele") { chooseApk() }
-        addButton(root, "SHA-256 listesi içe aktar") { chooseHashList() }
-        addButton(root, "Arka plan taramasını aç") { startMonitor() }
-        addButton(root, "Arka plan taramasını kapat") {
+        val mark = TextView(this).apply {
+            text = "✦"
+            textSize = 28f
+            setTextColor(mint)
+            gravity = Gravity.CENTER
+            background = rounded(mint, 18, 0x2233E6BE)
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+        }
+        brandRow.addView(mark)
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brandText.addView(label("KALKANX", 22f, white, true))
+        brandText.addView(label("MOBİL GÜVENLİK MERKEZİ", 10f, muted, true))
+        brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
+        brandRow.addView(TextView(this).apply {
+            text = "● CANLI"
+            textSize = 10f
+            setTextColor(mint)
+            background = rounded(mint, 30, 0x2233E6BE)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        })
+        page.addView(brandRow)
+        page.addView(space(26))
+        page.addView(label("Cihazın güvende
+kalsın.", 31f, white, true))
+        page.addView(space(8))
+        page.addView(label("Erişebildiğimiz ortak depolama alanını otomatik kontrol ediyoruz.", 14f, muted, false))
+        page.addView(space(22))
+
+        val scanPanel = card()
+        scanPanel.setPadding(dp(18), dp(18), dp(18), dp(18))
+        scanPanel.addView(label("OTOMATİK KORUMA", 11f, mint, true))
+        scanPanel.addView(space(10))
+        status = label("Depolama erişimi kontrol ediliyor…", 16f, white, true)
+        scanPanel.addView(status)
+        scanPanel.addView(space(14))
+        scanButton = Button(this).apply {
+            text = "ŞİMDİ TARA  →"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(bg)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(mint, 14)
+            setOnClickListener { if (hasStorageAccess()) startScan() else showAccessExplanation() }
+        }
+        scanPanel.addView(scanButton, LinearLayout.LayoutParams(-1, dp(52)))
+        page.addView(scanPanel)
+
+        page.addView(space(14))
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val c1 = metricCard("OKUNAN VERİ", "0 MB")
+        val c2 = metricCard("DOSYA", "0")
+        stats.addView(c1, LinearLayout.LayoutParams(0, dp(100), 1f))
+        stats.addView(spaceView(10))
+        stats.addView(c2, LinearLayout.LayoutParams(0, dp(100), 1f))
+        page.addView(stats)
+        page.addView(space(10))
+        val threat = card()
+        threat.setPadding(dp(16), dp(14), dp(16), dp(14))
+        threat.addView(label("TEHDİT LİSTESİ EŞLEŞMESİ", 10f, muted, true))
+        matchValue = label("0", 27f, mint, true)
+        threat.addView(space(5))
+        threat.addView(matchValue)
+        page.addView(threat)
+
+        page.addView(space(18))
+        page.addView(label("ARAÇLAR", 11f, muted, true))
+        page.addView(space(8))
+        addAction(page, "APK dosyasını incele", "Seçilen APK için temel statik kontrol") { chooseApk() }
+        addAction(page, "SHA-256 tehdit listesi", "Yerel imza listesini içe aktar") { chooseHashList() }
+        addAction(page, "Karantina", "Uygulamanın ayırdığı dosya kopyalarını yönet") { showQuarantine() }
+        addAction(page, "Otomatik taramayı durdur", "Arka plan taramasını kapat") {
             WorkManager.getInstance(this).cancelUniqueWork(MONITOR)
-            status.text = "Arka plan taraması kapalı"
-            append("Arka plan taraması kapatıldı.")
+            status.text = "Otomatik tarama durduruldu"
+            Toast.makeText(this, "Arka plan taraması durduruldu.", Toast.LENGTH_SHORT).show()
         }
-        addButton(root, "Karantina dosyaları") { showQuarantine() }
-        addButton(root, "Korumanın sınırları") {
-            AlertDialog.Builder(this).setTitle("Koruma sınırları")
-                .setMessage("Yalnızca sizin seçtiğiniz klasörler taranır. SHA-256 listesi boş başlar. Bu uygulama profesyonel antivirüs, gerçek zamanlı sistem koruması veya YARA motoru değildir. APK analizi statik ve sınırlıdır.")
-                .setPositiveButton("Tamam", null).show()
-        }
-        output = TextView(this).apply { text = "Başlamak için bir işlem seçin."; textSize = 14f; setTextIsSelectable(true) }
-        root.addView(ScrollView(this).apply { addView(output) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        page.addView(space(18))
+        page.addView(label("SONUÇ VE AYRINTILAR", 11f, muted, true))
+        page.addView(space(8))
+        val resultCard = card()
+        resultCard.setPadding(dp(15), dp(14), dp(15), dp(14))
+        details = label("İlk cihaz taraması başlatılmaya hazır.", 13f, white, false)
+        details.setTextIsSelectable(true)
+        resultCard.addView(details)
+        page.addView(resultCard)
+        page.addView(space(18))
+        page.addView(label("KalkanX yalnızca Android'in erişim izni verdiği ortak depolama alanını tarar. Sistem ve diğer uygulamaların özel verileri kapsam dışıdır. Bu araç profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir.", 11f, muted, false))
+        setContentView(scroll)
+        totalValue = (c1.getChildAt(1) as TextView)
+        filesValue = (c2.getChildAt(1) as TextView)
     }
 
-    private fun addButton(parent: LinearLayout, label: String, action: () -> Unit) {
-        parent.addView(Button(this).apply { text = label; setOnClickListener { action() } },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun metricCard(title: String, initial: String): LinearLayout {
+        val box = card()
+        box.setPadding(dp(14), dp(13), dp(14), dp(13))
+        box.addView(label(title, 10f, muted, true))
+        box.addView(space(8))
+        box.addView(label(initial, 23f, white, true))
+        return box
     }
 
-    private fun chooseFolder() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE)
+    private fun addAction(parent: LinearLayout, title: String, subtitle: String, action: () -> Unit) {
+        val row = card().apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        row.addView(label(title, 14f, white, true))
+        row.addView(space(4))
+        row.addView(label(subtitle, 11f, muted, false))
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    }
+
+    private fun showAccessExplanation() {
+        val message = if (Build.VERSION.SDK_INT >= 30) {
+            "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin yalnızca ortak depolamadaki dosyaları taramamızı sağlar; diğer uygulamaların özel verilerine erişim vermez. İzin ekranında KalkanX için erişimi aç."
+        } else {
+            "Otomatik tarama için paylaşılan depolama okuma izni gerekiyor."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("KalkanX için depolama erişimi")
+            .setMessage(message)
+            .setNegativeButton("Şimdi değil", null)
+            .setPositiveButton("İzin ekranını aç") { _, _ -> requestStorageAccess() }
+            .show()
+    }
+
+    private fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")), REQ_STORAGE)
+            } catch (_: Exception) {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQ_STORAGE)
+            }
+        } else if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQ_LEGACY_STORAGE)
+        } else {
+            scheduleAutomaticScans()
+            startScan()
+        }
+    }
+
+    private fun hasStorageAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
+        Environment.isExternalStorageManager()
+    } else {
+        checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @Deprecated("Activity result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_STORAGE) {
+            if (hasStorageAccess()) {
+                scheduleAutomaticScans()
+                startScan()
+            } else {
+                status.text = "Depolama erişimi verilmedi"
+                Toast.makeText(this, "Otomatik tarama için depolama erişimi gerekiyor.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (resultCode != RESULT_OK || data?.data == null) return
+        val uri = data.data!!
+        when (requestCode) {
+            REQ_APK -> executor.execute {
+                val result = inspectApk(uri)
+                runOnUiThread { details.text = result }
+            }
+            REQ_HASH -> executor.execute {
+                val result = try {
+                    val text = contentResolver.openInputStream(uri)!!.use { readBounded(it, 1_048_576) }
+                    "Tehdit listesi güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
+                } catch (e: Exception) { "Liste içe aktarılamadı: ${e.message}" }
+                runOnUiThread { details.text = result }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LEGACY_STORAGE && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            scheduleAutomaticScans()
+            startScan()
+        } else if (requestCode == REQ_LEGACY_STORAGE) {
+            status.text = "Depolama izni verilmedi"
+        }
+    }
+
+    private fun scheduleAutomaticScans() {
+        val request = PeriodicWorkRequestBuilder<FolderScanWorker>(12, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
+    private fun startScan() {
+        if (isScanning) return
+        if (!hasStorageAccess()) { showAccessExplanation(); return }
+        isScanning = true
+        scanButton.isEnabled = false
+        scanButton.text = "TARAMA SÜRÜYOR…"
+        status.text = "Cihaz depolaması taranıyor…"
+        details.text = "Dosyalar sırayla okunuyor; işlem tamamlanana kadar uygulamayı açık tutabilirsin."
+        executor.execute {
+            val result = try { DeviceStorageScanner.scan(this) }
+            catch (e: Exception) { null }
+            runOnUiThread {
+                isScanning = false
+                scanButton.isEnabled = true
+                scanButton.text = "YENİDEN TARA  →"
+                if (result == null) {
+                    status.text = "Tarama tamamlanamadı"
+                    details.text = "Tarama sırasında beklenmeyen bir hata oluştu."
+                } else {
+                    status.text = if (result.reachedLimit) "Tarama sınırına ulaşıldı" else "Son tarama tamamlandı"
+                    totalValue.text = "${result.bytesRead / (1024L * 1024L)} MB"
+                    filesValue.text = result.filesHashed.toString()
+                    matchValue.text = result.matches.toString()
+                    details.text = result.report()
+                }
+            }
+        }
     }
 
     private fun chooseApk() {
@@ -87,42 +308,6 @@ class MainActivity : Activity() {
     private fun chooseHashList() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "text/plain" }
         startActivityForResult(i, REQ_HASH)
-    }
-
-    @Deprecated("Activity result compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) return
-        val uri = data.data!!
-        when (requestCode) {
-            REQ_TREE -> {
-                try {
-                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Klasör izni kalıcı kaydedilemedi.", Toast.LENGTH_LONG).show()
-                }
-                selectedTree = uri
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TREE_URI, uri.toString()).apply()
-                scanFolder(uri)
-            }
-            REQ_APK -> executor.execute { runOnUiThread { append(inspectApk(uri)) } }
-            REQ_HASH -> executor.execute {
-                val result = try {
-                    val text = contentResolver.openInputStream(uri)!!.use { readBounded(it, 1_048_576) }
-                    "Tehdit listesi güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
-                } catch (e: Exception) { "Liste içe aktarılamadı: ${e.message}" }
-                runOnUiThread { append(result) }
-            }
-        }
-    }
-
-    private fun scanFolder(uri: Uri) {
-        status.text = "Klasör taranıyor…"
-        executor.execute {
-            val report = try { SafFolderScanner.scan(contentResolver, uri, ThreatHashStore.load(filesDir)).toReport() }
-            catch (e: Exception) { "Tarama hatası: ${e.message}" }
-            runOnUiThread { append(report); status.text = "Son tarama tamamlandı" }
-        }
     }
 
     private fun inspectApk(uri: Uri): String {
@@ -149,41 +334,18 @@ class MainActivity : Activity() {
         finally { temp.delete() }
     }
 
-    private fun startMonitor() {
-        val tree = selectedTree
-        if (tree == null) { Toast.makeText(this, "Önce klasör seçin.", Toast.LENGTH_LONG).show(); return }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingMonitorStart = true
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
-        } else enqueueMonitor(tree)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIFICATIONS && pendingMonitorStart) {
-            pendingMonitorStart = false
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) selectedTree?.let { enqueueMonitor(it) }
-            else Toast.makeText(this, "Bildirim izni olmadan arka plan uyarısı açılamaz.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun enqueueMonitor(uri: Uri) {
-        val request = PeriodicWorkRequestBuilder<FolderScanWorker>(15, TimeUnit.MINUTES)
-            .setInputData(workDataOf(FolderScanWorker.KEY_TREE_URI to uri.toString())).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.REPLACE, request)
-        status.text = "Arka plan taraması açık (Android zamanlamasına bağlı)"
-        append("Yalnızca seçilen klasör periyodik taranır.")
-    }
-
     private fun showQuarantine() {
         val dir = File(filesDir, "quarantine")
         val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
-        if (files.isEmpty()) { append("Karantina boş."); return }
+        if (files.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Karantina").setMessage("Karantina boş.").setPositiveButton("Tamam", null).show()
+            return
+        }
         AlertDialog.Builder(this).setTitle("Karantina")
             .setItems(files.map { "${it.name} (${it.length()} bayt)" }.toTypedArray()) { _, i ->
                 AlertDialog.Builder(this).setMessage("Bu kopyayı silmek istiyor musunuz?")
                     .setNegativeButton("Vazgeç", null).setPositiveButton("Sil") { _, _ ->
-                        append(if (files[i].delete()) "Karantina kopyası silindi." else "Silinemedi.")
+                        details.text = if (files[i].delete()) "Karantina kopyası silindi." else "Silinemedi."
                     }.show()
             }.setNegativeButton("Kapat", null).show()
     }
@@ -206,18 +368,40 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun append(message: String) { output.append("\n\n$message") }
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(panel, 18)
+    }
 
-    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
+    private fun spaceView(width: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(width), 1) }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
+    }
 
     companion object {
-        private const val PREFS = "cepkalkan"
-        private const val KEY_TREE_URI = "tree_uri"
-        private const val MONITOR = "cepkalkan_periodic_scan"
-        private const val REQ_TREE = 101
-        private const val REQ_APK = 102
-        private const val REQ_HASH = 103
-        private const val REQ_NOTIFICATIONS = 104
+        private const val MONITOR = "kalkanx_automatic_scan"
+        private const val REQ_STORAGE = 201
+        private const val REQ_LEGACY_STORAGE = 202
+        private const val REQ_APK = 203
+        private const val REQ_HASH = 204
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }
