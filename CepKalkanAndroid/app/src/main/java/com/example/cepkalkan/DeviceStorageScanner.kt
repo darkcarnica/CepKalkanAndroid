@@ -3,6 +3,8 @@ package com.example.cepkalkan
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.os.Build
+import android.os.storage.StorageManager
 import android.os.SystemClock
 import android.system.Os
 import java.io.File
@@ -42,6 +44,7 @@ data class DeviceScanSummary(
     val discoveredBytes: Long,
     val elapsedMillis: Long,
     val storageInventoryComplete: Boolean,
+    val storageVolumes: List<String>,
     val cancelled: Boolean,
     val findings: List<String>
 ) {
@@ -61,6 +64,8 @@ data class DeviceScanSummary(
         appendLine("İncelenmesi önerilen dosya: $reviewExtensions")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
+        appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
+        storageVolumes.forEach { appendLine(" - $it") }
         if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
         if (findings.isNotEmpty()) {
             appendLine()
@@ -68,7 +73,7 @@ data class DeviceScanSummary(
             findings.forEach { appendLine(it) }
         }
         appendLine()
-        appendLine("TARAMA KAPSAMI: Erişilebilir ortak depolama alanındaki dosyalar ve Android’in listelemeye izin verdiği yüklü uygulama APK’ları. Android/data, Android/obb ve diğer uygulamaların özel verileri Android tarafından kısıtlandığı için kapsam dışıdır. İlk tam taramada tüm dosyaların içeriği SHA-256 ile okunur. Sonraki taramalarda dosya boyutu, değiştirilme zamanı, inode ve sistem değişiklik zamanı aynıysa önceki hash sonucu yeniden kullanılır.")
+        appendLine("TARAMA KAPSAMI: Dahili depolama, bağlı SD kart/USB depolama ve Android’in listelemeye izin verdiği yüklü uygulama APK’larının erişilebilir dosyaları. Android/data, Android/obb ve diğer uygulamaların özel verileri Android tarafından kısıtlandığı için kapsam dışıdır. İlk tam taramada tüm dosyaların içeriği SHA-256 ile okunur. Sonraki taramalarda dosya boyutu, değiştirilme zamanı, inode ve sistem değişiklik zamanı aynıysa önceki hash sonucu yeniden kullanılır.")
     }
 }
 
@@ -279,17 +284,17 @@ object DeviceStorageScanner {
             if (cancelled) break
         }
 
-        // Aşama 2: Erişilebilir paylaşılan depolamadaki tüm dosya/dizin girdileri.
+        // Aşama 2: Dahili depolama, SD kart ve bağlı USB depolama kökleri.
+        val roots = storageRoots(context)
         if (!cancelled) {
-            val roots = storageRoots(context)
             val directories = ArrayDeque<File>()
             roots.forEach { root ->
                 priorityFolders.forEach { relative ->
-                    val preferred = File(root, relative)
+                    val preferred = File(root.directory, relative)
                     if (preferred.isDirectory && preferred.canRead()) directories.addLast(preferred)
                 }
             }
-            roots.forEach { directories.addLast(it) }
+            roots.forEach { directories.addLast(it.directory) }
 
             while (directories.isNotEmpty()) {
                 if (isCancelled()) { cancelled = true; break }
@@ -333,6 +338,7 @@ object DeviceStorageScanner {
             discoveredBytes = discoveredBytes,
             elapsedMillis = elapsed(),
             storageInventoryComplete = storageInventoryComplete,
+            storageVolumes = roots.map { it.label },
             cancelled = cancelled,
             findings = findings
         )
@@ -387,15 +393,56 @@ object DeviceStorageScanner {
         }
     }
 
-    private fun storageRoots(context: Context): List<File> {
-        val paths = LinkedHashSet<String>()
-        try { paths.add(Environment.getExternalStorageDirectory().canonicalPath) } catch (_: Exception) { }
-        context.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
-            var volume = appDir
-            repeat(4) { volume = volume.parentFile ?: volume }
-            try { paths.add(volume.canonicalPath) } catch (_: Exception) { }
+    private data class StorageRoot(val directory: File, val label: String)
+
+    private fun storageRoots(context: Context): List<StorageRoot> {
+        val roots = LinkedHashMap<String, String>()
+
+        fun addRoot(candidate: File?, label: String) {
+            if (candidate == null) return
+            try {
+                val root = candidate.canonicalFile
+                if (root.isDirectory && root.canRead()) {
+                    roots.putIfAbsent(root.path, label)
+                }
+            } catch (_: Exception) {
+                // Unmounted or unavailable storage is skipped.
+            }
         }
-        return paths.map { File(it) }.filter { it.isDirectory && it.canRead() }
+
+        addRoot(Environment.getExternalStorageDirectory(), "Dahili depolama")
+
+        // Android 11+ exposes mounted shared volumes, including SD cards and USB OTG.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val manager = context.getSystemService(StorageManager::class.java)
+                manager?.storageVolumes?.forEach { volume ->
+                    val state = volume.state
+                    if (state == Environment.MEDIA_MOUNTED ||
+                        state == Environment.MEDIA_MOUNTED_READ_ONLY
+                    ) {
+                        val label = if (volume.isPrimary) {
+                            "Dahili depolama"
+                        } else {
+                            "Harici: ${volume.getDescription(context)}"
+                        }
+                        addRoot(volume.directory, label)
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep the getExternalFilesDirs fallback below.
+            }
+        }
+
+        // Fallback for older Android versions and devices exposing volumes
+        // through app-specific external directories only.
+        context.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
+            var volumeRoot = appDir
+            repeat(4) { volumeRoot = volumeRoot.parentFile ?: volumeRoot }
+            addRoot(volumeRoot, "Harici depolama")
+        }
+
+        return roots.map { (path, label) -> StorageRoot(File(path), label) }
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
