@@ -1,12 +1,16 @@
 package com.example.cepkalkan
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Environment
 import android.os.SystemClock
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.Properties
 
 enum class DeviceScanStage { COUNTING, SCANNING }
 
@@ -19,228 +23,389 @@ data class DeviceScanProgress(
     val percent: Int?,
     val bytesPerSecond: Long,
     val etaMillis: Long?,
-    val elapsedMillis: Long
+    val elapsedMillis: Long,
+    val appsDone: Int,
+    val appsTotal: Int
 )
 
 data class DeviceScanSummary(
     val filesSeen: Int,
     val filesHashed: Int,
+    val appsSeen: Int,
+    val appsHashed: Int,
+    val cacheHits: Int,
+    val headerChecks: Int,
     val matches: Int,
     val reviewExtensions: Int,
-    val skippedLarge: Int,
     val readErrors: Int,
-    val bytesRead: Long,
-    val totalBytes: Long,
+    val contentBytesRead: Long,
+    val discoveredBytes: Long,
     val elapsedMillis: Long,
+    val storageInventoryComplete: Boolean,
     val cancelled: Boolean,
     val timeLimitReached: Boolean,
-    val byteLimitReached: Boolean,
-    val fileLimitReached: Boolean,
     val findings: List<String>
 ) {
     val isPartial: Boolean
-        get() = cancelled || timeLimitReached || byteLimitReached || fileLimitReached
+        get() = cancelled || timeLimitReached || !storageInventoryComplete
 
     fun report(): String = buildString {
-        appendLine(if (cancelled) "Hızlı tarama kullanıcı tarafından durduruldu" else if (isPartial) "Hızlı tarama sınırına ulaştı" else "Hızlı tarama tamamlandı")
-        appendLine("İncelenen dosya: $filesSeen")
-        appendLine("Tam SHA-256 hesaplanan: $filesHashed")
+        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Hızlı tarama süresi doldu; sonuç kısmi" else "Erişilebilir alanların hızlı kontrolü tamamlandı")
+        appendLine("Yüklü uygulama: $appsSeen")
+        appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
+        appendLine("Depolamada envantere alınan dosya: $filesSeen")
+        appendLine("Tam SHA-256 kontrol edilen dosya: $filesHashed")
+        appendLine("Önceki taramadan yeniden kullanılan hash: $cacheHits")
+        appendLine("Dosya imza başlığı kontrolü: $headerChecks")
+        appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
+        appendLine("Gerçekten okunan içerik: ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Yerel tehdit listesi eşleşmesi: $matches")
-        appendLine("İncelenmesi önerilen uzantı: $reviewExtensions")
-        appendLine("Büyük dosya / kalan bütçeye sığmayan: $skippedLarge")
-        appendLine("Okuma hatası: $readErrors")
-        appendLine("Okunan veri: ${bytesRead / (1024L * 1024L)} MB / 200 MB üst sınır")
-        appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye / 110 saniye üst sınır")
-        if (timeLimitReached) appendLine("Süre sınırına ulaşıldı.")
-        if (byteLimitReached) appendLine("Veri sınırına ulaşıldı.")
-        if (fileLimitReached) appendLine("Dosya sayısı sınırına ulaşıldı.")
+        appendLine("İncelenmesi önerilen dosya: $reviewExtensions")
+        appendLine("Okuma/erişim hatası: $readErrors")
+        appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye / 120 saniye hedef")
+        if (timeLimitReached) appendLine("İki dakikalık süre doldu. Kalan alanlar sonraki taramada yeniden ele alınacak.")
+        if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
         if (findings.isNotEmpty()) {
             appendLine()
             appendLine("BULGULAR")
             findings.forEach { appendLine(it) }
         }
         appendLine()
-        appendLine("ÖNEMLİ: Bu, iki dakikaya sığan hızlı kontroldür; tüm cihazın veya tüm dosyaların tarandığı anlamına gelmez. Yalnızca Android'in erişim izni verdiği ortak depolama alanını kontrol eder. Uzantı uyarısı tek başına zararlı yazılım kanıtı değildir.")
+        appendLine("TARAMA YÖNTEMİ: Yüklü uygulamaların APK'ları ve çalıştırılabilir/kurulum dosyaları tam SHA-256 ile kontrol edilir. Diğer dosyalar hızlı taramada dosya bilgisi ve dosya başlığıyla sınıflandırılır. Fotoğraf, video ve belge gibi her dosyanın tüm baytları baştan sona okunmuş değildir. Android'in özel uygulama alanları işletim sistemi tarafından erişime kapalı olabilir. Yerel tehdit listesi eşleşmesi tüm yeni tehditleri bulmayı garanti etmez.")
     }
 }
 
 object DeviceStorageScanner {
-    private const val MAX_FINDINGS = 120
+    private const val MAX_SCAN_TIME_MS = 120_000L
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val MAX_SCAN_TIME_MS = 110_000L
-    private const val MAX_SCAN_BYTES = 200L * 1024L * 1024L
-    private const val MAX_FILES = 12_000
-    private const val MAX_SINGLE_FILE_BYTES = 64L * 1024L * 1024L
+    private const val HASH_BUFFER_SIZE = 256 * 1024
+    private const val HEADER_BUFFER_SIZE = 16 * 1024
+    private const val MAX_FINDINGS = 150
+    private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
 
-    private val reviewExtensions = listOf(".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1")
-    private val priorityFolders = listOf(
-        "Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music"
+    private val hashExtensions = setOf(
+        ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
+        ".exe", ".bat", ".ps1", ".so", ".bin"
     )
+    private val reviewExtensions = hashExtensions + setOf(".zip", ".rar", ".7z")
+    private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
+    private val suspiciousNameParts = listOf("payload", "dropper", "exploit", "keygen", "crack", "injector")
+    private val hexChars = "0123456789abcdef".toCharArray()
+
+    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long)
 
     fun scan(
         context: Context,
         isCancelled: () -> Boolean = { false },
         onProgress: (DeviceScanProgress) -> Unit = {}
     ): DeviceScanSummary {
-        val scanStart = SystemClock.elapsedRealtime()
-        val deadline = scanStart + MAX_SCAN_TIME_MS
-        val roots = storageRoots(context)
-
-        // Önce indirilenler, belgeler ve medya/uygulama paylaşım klasörleri;
-        // ardından depolamanın kalan erişilebilir dizinleri taranır.
-        val pending = ArrayDeque<File>()
-        roots.forEach { root ->
-            priorityFolders.forEach { relative ->
-                val preferred = File(root, relative)
-                if (preferred.isDirectory && preferred.canRead()) pending.addLast(preferred)
-            }
-        }
-        roots.forEach { pending.addLast(it) }
-
-        val visited = HashSet<String>()
-        val known = ThreatHashStore.load(context.filesDir)
+        val startedAt = SystemClock.elapsedRealtime()
+        val deadline = startedAt + MAX_SCAN_TIME_MS
+        val knownHashes = ThreatHashStore.load(context.filesDir)
+        val cache = loadCache(context)
+        val visitedDirectories = HashSet<String>()
+        val processedPaths = HashSet<String>()
+        val discoveredPaths = HashSet<String>()
         val findings = mutableListOf<String>()
+
         var filesSeen = 0
         var filesHashed = 0
+        var appsSeen = 0
+        var appsHashed = 0
+        var cacheHits = 0
+        var headerChecks = 0
         var matches = 0
         var review = 0
-        var skippedLarge = 0
-        var errors = 0
-        var bytesRead = 0L
-        var lastUpdate = 0L
+        var readErrors = 0
+        var contentBytesRead = 0L
+        var discoveredBytes = 0L
+        var lastProgressAt = 0L
         var cancelled = false
         var timeLimitReached = false
-        var byteLimitReached = false
-        var fileLimitReached = false
+        var storageInventoryComplete = false
 
-        fun addFinding(line: String) {
-            if (findings.size < MAX_FINDINGS) findings.add(line)
+        fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        fun outOfTime(): Boolean = SystemClock.elapsedRealtime() >= deadline
+        fun addFinding(value: String) {
+            if (findings.size < MAX_FINDINGS) findings.add(value)
         }
-
-        fun elapsed(): Long = (SystemClock.elapsedRealtime() - scanStart).coerceAtLeast(0L)
-
-        fun publishProgress(force: Boolean = false) {
+        fun countDiscovered(file: File) {
+            if (!discoveredPaths.add(file.path)) return
+            val size = try { file.length() } catch (_: Exception) { -1L }
+            if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
+        }
+        fun publish(force: Boolean = false) {
             val now = SystemClock.elapsedRealtime()
-            if (!force && now - lastUpdate < PROGRESS_INTERVAL_MS) return
-            lastUpdate = now
+            if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
+            lastProgressAt = now
             val spent = elapsed()
-            val rate = if (spent > 0L) (bytesRead * 1000L) / spent else 0L
-            val timePercent = ((spent * 100L) / MAX_SCAN_TIME_MS).toInt().coerceIn(0, 99)
+            val rate = if (spent > 0L) contentBytesRead * 1000L / spent else 0L
+            val timePercent = (spent * 100L / MAX_SCAN_TIME_MS).toInt().coerceIn(0, 100)
             onProgress(
                 DeviceScanProgress(
                     stage = DeviceScanStage.SCANNING,
-                    filesDone = filesHashed,
-                    totalFiles = MAX_FILES,
-                    bytesDone = bytesRead,
-                    totalBytes = MAX_SCAN_BYTES,
+                    filesDone = filesSeen,
+                    totalFiles = 0,
+                    bytesDone = contentBytesRead,
+                    totalBytes = discoveredBytes,
                     percent = timePercent,
                     bytesPerSecond = rate,
                     etaMillis = (MAX_SCAN_TIME_MS - spent).coerceAtLeast(0L),
-                    elapsedMillis = spent
+                    elapsedMillis = spent,
+                    appsDone = appsHashed + cacheHits,
+                    appsTotal = appsSeen
                 )
             )
         }
-
-        scanLoop@ while (pending.isNotEmpty()) {
-            if (isCancelled()) { cancelled = true; break }
-            if (SystemClock.elapsedRealtime() >= deadline) { timeLimitReached = true; break }
-            if (bytesRead >= MAX_SCAN_BYTES) { byteLimitReached = true; break }
-            if (filesHashed >= MAX_FILES) { fileLimitReached = true; break }
-
-            val dir = pending.removeFirst()
-            val canonical = try { dir.canonicalFile } catch (_: Exception) { errors++; continue }
-            if (!visited.add(canonical.path)) continue
-            val children = try { canonical.listFiles() } catch (_: Exception) { null }
-            if (children == null) { errors++; continue }
-
-            val orderedChildren = children.sortedWith(
-                compareBy<File>(
-                    { child ->
-                        if (child.isFile && reviewExtensions.any { child.name.lowercase(Locale.ROOT).endsWith(it) }) 0
-                        else if (child.isDirectory) 1 else 2
-                    },
-                    { child -> child.name.lowercase(Locale.ROOT) }
-                )
-            )
-
-            for (file in orderedChildren) {
-                if (isCancelled()) { cancelled = true; break@scanLoop }
-                if (SystemClock.elapsedRealtime() >= deadline) { timeLimitReached = true; break@scanLoop }
-                if (bytesRead >= MAX_SCAN_BYTES) { byteLimitReached = true; break@scanLoop }
-                if (filesHashed >= MAX_FILES) { fileLimitReached = true; break@scanLoop }
-
-                val path = file.path.replace('\\', '/')
-                if (file.isDirectory) {
-                    if (!isBlockedDirectory(path) && file.canRead()) pending.addLast(file)
-                    continue
+        fun cacheKey(path: String): String = toHex(
+            MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
+        )
+        fun cachedHash(file: File): String? {
+            val saved = cache.getProperty(cacheKey(file.path)) ?: return null
+            val pieces = saved.split('|')
+            if (pieces.size != 3) return null
+            if (pieces[0].toLongOrNull() != file.length()) return null
+            if (pieces[1].toLongOrNull() != file.lastModified()) return null
+            return pieces[2]
+        }
+        fun rememberHash(file: File, hash: String) {
+            cache.setProperty(cacheKey(file.path), "${file.length()}|${file.lastModified()}|$hash")
+        }
+        fun fullHash(file: File): HashOutcome {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var countRead = 0L
+            var complete = false
+            file.inputStream().buffered(HASH_BUFFER_SIZE).use { input ->
+                val buffer = ByteArray(HASH_BUFFER_SIZE)
+                while (true) {
+                    if (isCancelled() || outOfTime()) break
+                    val count = input.read(buffer)
+                    if (count < 0) {
+                        complete = true
+                        break
+                    }
+                    digest.update(buffer, 0, count)
+                    countRead = safeAdd(countRead, count.toLong())
                 }
-                if (!file.isFile) continue
+            }
+            return HashOutcome(if (complete) toHex(digest.digest()) else null, complete, countRead)
+        }
+        fun inspectFile(file: File, installedApk: Boolean) {
+            if (isCancelled()) { cancelled = true; return }
+            if (outOfTime()) { timeLimitReached = true; return }
+            if (!file.isFile || !file.canRead()) { readErrors++; return }
 
-                filesSeen++
-                val name = file.name.take(180)
-                val lower = name.lowercase(Locale.ROOT)
-                if (reviewExtensions.any { lower.endsWith(it) }) {
-                    review++
-                    addFinding("İNCELE: $name — uzantı kontrolü önerildi.")
+            countDiscovered(file)
+            val lowerName = file.name.lowercase(Locale.ROOT)
+            val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
+            val highRiskType = ext in hashExtensions
+            val suggestedReview = ext in reviewExtensions || suspiciousNameParts.any { lowerName.contains(it) }
+            if (suggestedReview) {
+                review++
+                addFinding("İNCELE: ${file.name.take(160)} — türü veya adı nedeniyle kontrol önerildi.")
+            }
+
+            val oldHash = if (installedApk || highRiskType) cachedHash(file) else null
+            if (oldHash != null) {
+                cacheHits++
+                filesHashed++
+                if (installedApk) appsHashed++
+                if (oldHash in knownHashes) {
+                    matches++
+                    addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: ${file.name.take(160)} (SHA-256: $oldHash)")
                 }
+                return
+            }
 
-                val fileSize = try { file.length() } catch (_: Exception) { -1L }
-                if (fileSize < 0L) { errors++; continue }
-                val remainingBudget = MAX_SCAN_BYTES - bytesRead
-                if (fileSize > MAX_SINGLE_FILE_BYTES || fileSize > remainingBudget) {
-                    skippedLarge++
-                    continue
-                }
-
+            var hashRequired = installedApk || highRiskType
+            if (!hashRequired) {
                 try {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    var complete = false
-                    file.inputStream().buffered(256 * 1024).use { input ->
-                        val buffer = ByteArray(256 * 1024)
-                        while (true) {
-                            if (isCancelled()) { cancelled = true; break }
-                            if (SystemClock.elapsedRealtime() >= deadline) { timeLimitReached = true; break }
-                            val available = (MAX_SCAN_BYTES - bytesRead).coerceAtLeast(0L)
-                            if (available == 0L) { byteLimitReached = true; break }
-                            val readSize = minOf(buffer.size.toLong(), available).toInt()
-                            val count = input.read(buffer, 0, readSize)
-                            if (count < 0) { complete = true; break }
-                            digest.update(buffer, 0, count)
-                            bytesRead = safeAdd(bytesRead, count.toLong())
-                            publishProgress()
-                        }
+                    val header = ByteArray(HEADER_BUFFER_SIZE)
+                    val read = file.inputStream().use { it.read(header) }
+                    if (read > 0) {
+                        contentBytesRead = safeAdd(contentBytesRead, read.toLong())
+                        headerChecks++
+                        hashRequired = isExecutableHeader(header, read)
                     }
-                    if (cancelled || timeLimitReached || byteLimitReached) break@scanLoop
-                    if (complete) {
-                        filesHashed++
-                        val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                        if (hash in known) {
-                            matches++
-                            addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: $name (SHA-256: $hash)")
-                        }
-                    } else {
-                        errors++
-                    }
-                    publishProgress()
                 } catch (_: SecurityException) {
-                    errors++
-                    publishProgress()
+                    readErrors++
+                    return
                 } catch (_: Exception) {
-                    errors++
-                    publishProgress()
+                    readErrors++
+                    return
                 }
+            }
+
+            if (!hashRequired || outOfTime()) {
+                if (outOfTime()) timeLimitReached = true
+                return
+            }
+
+            try {
+                val outcome = fullHash(file)
+                contentBytesRead = safeAdd(contentBytesRead, outcome.bytesRead)
+                if (!outcome.complete) {
+                    if (isCancelled()) cancelled = true else timeLimitReached = true
+                    return
+                }
+                val hash = outcome.hash ?: return
+                filesHashed++
+                if (installedApk) appsHashed++
+                rememberHash(file, hash)
+                if (hash in knownHashes) {
+                    matches++
+                    addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: ${file.name.take(160)} (SHA-256: $hash)")
+                }
+            } catch (_: SecurityException) {
+                readErrors++
+            } catch (_: Exception) {
+                readErrors++
             }
         }
 
+        // Aşama 1: Android'e görünür kurulu uygulamaların APK kaynakları.
+        val applications = try {
+            context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        appsSeen = applications.size
+        for (app in applications) {
+            if (isCancelled()) { cancelled = true; break }
+            if (outOfTime()) { timeLimitReached = true; break }
+            val apkPaths = ArrayList<String>()
+            try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
+            try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            for (path in apkPaths.distinct()) {
+                if (isCancelled()) { cancelled = true; break }
+                if (outOfTime()) { timeLimitReached = true; break }
+                val apk = File(path)
+                if (apk.isFile && processedPaths.add(apk.path)) inspectFile(apk, true)
+                publish()
+            }
+            if (cancelled || timeLimitReached) break
+        }
+
+        // Aşama 2: Erişilebilir paylaşılan depolamadaki tüm dosya/dizin girdileri.
+        if (!cancelled && !timeLimitReached) {
+            val roots = storageRoots(context)
+            val directories = ArrayDeque<File>()
+            roots.forEach { root ->
+                priorityFolders.forEach { relative ->
+                    val preferred = File(root, relative)
+                    if (preferred.isDirectory && preferred.canRead()) directories.addLast(preferred)
+                }
+            }
+            roots.forEach { directories.addLast(it) }
+
+            while (directories.isNotEmpty()) {
+                if (isCancelled()) { cancelled = true; break }
+                if (outOfTime()) { timeLimitReached = true; break }
+                val dir = directories.removeFirst()
+                val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; continue }
+                if (!visitedDirectories.add(canonical.path)) continue
+                val children = try { canonical.listFiles() } catch (_: Exception) { null }
+                if (children == null) { readErrors++; continue }
+
+                val ordered = children.sortedWith(
+                    compareBy<File>(
+                        { child ->
+                            val childExt = child.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
+                            if (child.isFile && childExt in reviewExtensions) 0
+                            else if (child.isDirectory) 1 else 2
+                        },
+                        { child -> child.name.lowercase(Locale.ROOT) }
+                    )
+                )
+
+                for (child in ordered) {
+                    if (isCancelled()) { cancelled = true; break }
+                    if (outOfTime()) { timeLimitReached = true; break }
+                    if (child.isDirectory) {
+                        if (!isBlockedDirectory(child.path) && child.canRead()) directories.addLast(child)
+                    } else if (child.isFile) {
+                        filesSeen++
+                        if (processedPaths.add(child.path)) inspectFile(child, false)
+                        publish()
+                    }
+                }
+                if (cancelled || timeLimitReached) break
+            }
+            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !timeLimitReached
+        }
+
         cancelled = cancelled || isCancelled()
-        val elapsedMs = elapsed().coerceAtMost(MAX_SCAN_TIME_MS)
-        val summary = DeviceScanSummary(
-            filesSeen, filesHashed, matches, review, skippedLarge, errors,
-            bytesRead, MAX_SCAN_BYTES, elapsedMs, cancelled,
-            timeLimitReached, byteLimitReached, fileLimitReached, findings
+        timeLimitReached = timeLimitReached || outOfTime()
+        saveCache(context, cache)
+        publish(force = true)
+
+        return DeviceScanSummary(
+            filesSeen = filesSeen,
+            filesHashed = filesHashed,
+            appsSeen = appsSeen,
+            appsHashed = appsHashed,
+            cacheHits = cacheHits,
+            headerChecks = headerChecks,
+            matches = matches,
+            reviewExtensions = review,
+            readErrors = readErrors,
+            contentBytesRead = contentBytesRead,
+            discoveredBytes = discoveredBytes,
+            elapsedMillis = elapsed(),
+            storageInventoryComplete = storageInventoryComplete,
+            cancelled = cancelled,
+            timeLimitReached = timeLimitReached,
+            findings = findings
         )
-        publishProgress(force = true)
-        return summary
+    }
+
+    private fun isExecutableHeader(bytes: ByteArray, count: Int): Boolean {
+        if (count >= 4 &&
+            bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
+            bytes[2] == 'L'.code.toByte() && bytes[3] == 'F'.code.toByte()
+        ) return true
+        if (count >= 4 &&
+            bytes[0] == 'd'.code.toByte() && bytes[1] == 'e'.code.toByte() &&
+            bytes[2] == 'x'.code.toByte() && bytes[3] == 10.toByte()
+        ) return true
+        if (count >= 2 && bytes[0] == 'M'.code.toByte() && bytes[1] == 'Z'.code.toByte()) return true
+        if (count >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) return true
+        if (count >= 2 && bytes[0] == '#'.code.toByte() && bytes[1] == '!'.code.toByte()) return true
+        return false
+    }
+
+    private fun toHex(bytes: ByteArray): String {
+        val out = CharArray(bytes.size * 2)
+        var index = 0
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xff
+            out[index++] = hexChars[value ushr 4]
+            out[index++] = hexChars[value and 0x0f]
+        }
+        return String(out)
+    }
+
+    private fun loadCache(context: Context): Properties {
+        val properties = Properties()
+        val file = File(context.filesDir, CACHE_FILE_NAME)
+        if (file.isFile) {
+            try { FileInputStream(file).use { properties.load(it) } } catch (_: Exception) { }
+        }
+        return properties
+    }
+
+    private fun saveCache(context: Context, cache: Properties) {
+        val target = File(context.filesDir, CACHE_FILE_NAME)
+        val temp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+        try {
+            FileOutputStream(temp).use { cache.store(it, "Ceri verified file hashes") }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        } catch (_: Exception) {
+            temp.delete()
+        }
     }
 
     private fun storageRoots(context: Context): List<File> {
@@ -255,7 +420,7 @@ object DeviceStorageScanner {
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
-        val normalized = path.replace('\\', '/') + "/"
+        val normalized = path.replace(File.separatorChar, '/') + "/"
         return normalized.contains("/Android/data/") || normalized.contains("/Android/obb/")
     }
 
