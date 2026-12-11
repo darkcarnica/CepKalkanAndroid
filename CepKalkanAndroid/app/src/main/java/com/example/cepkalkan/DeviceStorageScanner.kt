@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
 import android.os.SystemClock
+import android.system.Os
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -47,23 +48,22 @@ data class DeviceScanSummary(
     val findings: List<String>
 ) {
     val isPartial: Boolean
-        get() = cancelled || timeLimitReached || !storageInventoryComplete
+        get() = cancelled || !storageInventoryComplete
 
     fun report(): String = buildString {
-        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Hızlı tarama süresi doldu; sonuç kısmi" else "Erişilebilir alanların hızlı kontrolü tamamlandı")
+        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
-        appendLine("Depolamada envantere alınan dosya: $filesSeen")
+        appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("Tam SHA-256 kontrol edilen dosya: $filesHashed")
-        appendLine("Önceki taramadan yeniden kullanılan hash: $cacheHits")
+        appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Dosya imza başlığı kontrolü: $headerChecks")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
-        appendLine("Gerçekten okunan içerik: ${contentBytesRead / (1024L * 1024L)} MB")
+        appendLine("Bu taramada baştan sona okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Yerel tehdit listesi eşleşmesi: $matches")
         appendLine("İncelenmesi önerilen dosya: $reviewExtensions")
         appendLine("Okuma/erişim hatası: $readErrors")
-        appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye / 120 saniye hedef")
-        if (timeLimitReached) appendLine("İki dakikalık süre doldu. Kalan alanlar sonraki taramada yeniden ele alınacak.")
+        appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
         if (findings.isNotEmpty()) {
             appendLine()
@@ -71,12 +71,11 @@ data class DeviceScanSummary(
             findings.forEach { appendLine(it) }
         }
         appendLine()
-        appendLine("TARAMA YÖNTEMİ: Yüklü uygulamaların APK'ları ve çalıştırılabilir/kurulum dosyaları tam SHA-256 ile kontrol edilir. Diğer dosyalar hızlı taramada dosya bilgisi ve dosya başlığıyla sınıflandırılır. Fotoğraf, video ve belge gibi her dosyanın tüm baytları baştan sona okunmuş değildir. Android'in özel uygulama alanları işletim sistemi tarafından erişime kapalı olabilir. Yerel tehdit listesi eşleşmesi tüm yeni tehditleri bulmayı garanti etmez.")
+        appendLine("TARAMA KAPSAMI: Erişilebilir ortak depolama alanındaki dosyalar ve Android’in listelemeye izin verdiği yüklü uygulama APK’ları. Android/data, Android/obb ve diğer uygulamaların özel verileri Android tarafından kısıtlandığı için kapsam dışıdır. İlk tam taramada tüm dosyaların içeriği SHA-256 ile okunur. Sonraki taramalarda dosya boyutu, değiştirilme zamanı, inode ve sistem değişiklik zamanı aynıysa önceki hash sonucu yeniden kullanılır.")
     }
 }
 
 object DeviceStorageScanner {
-    private const val MAX_SCAN_TIME_MS = 120_000L
     private const val PROGRESS_INTERVAL_MS = 400L
     private const val HASH_BUFFER_SIZE = 256 * 1024
     private const val HEADER_BUFFER_SIZE = 16 * 1024
@@ -100,7 +99,6 @@ object DeviceStorageScanner {
         onProgress: (DeviceScanProgress) -> Unit = {}
     ): DeviceScanSummary {
         val startedAt = SystemClock.elapsedRealtime()
-        val deadline = startedAt + MAX_SCAN_TIME_MS
         val knownHashes = ThreatHashStore.load(context.filesDir)
         val cache = loadCache(context)
         val visitedDirectories = HashSet<String>()
@@ -123,9 +121,10 @@ object DeviceStorageScanner {
         var cancelled = false
         var timeLimitReached = false
         var storageInventoryComplete = false
+        var inventoryHadErrors = false
+        var newHashesSinceCheckpoint = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
-        fun outOfTime(): Boolean = SystemClock.elapsedRealtime() >= deadline
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
@@ -140,7 +139,6 @@ object DeviceStorageScanner {
             lastProgressAt = now
             val spent = elapsed()
             val rate = if (spent > 0L) contentBytesRead * 1000L / spent else 0L
-            val timePercent = (spent * 100L / MAX_SCAN_TIME_MS).toInt().coerceIn(0, 100)
             onProgress(
                 DeviceScanProgress(
                     stage = DeviceScanStage.SCANNING,
@@ -148,11 +146,11 @@ object DeviceStorageScanner {
                     totalFiles = 0,
                     bytesDone = contentBytesRead,
                     totalBytes = discoveredBytes,
-                    percent = timePercent,
+                    percent = null,
                     bytesPerSecond = rate,
-                    etaMillis = (MAX_SCAN_TIME_MS - spent).coerceAtLeast(0L),
+                    etaMillis = null,
                     elapsedMillis = spent,
-                    appsDone = appsHashed + cacheHits,
+                    appsDone = appsHashed,
                     appsTotal = appsSeen
                 )
             )
@@ -160,16 +158,30 @@ object DeviceStorageScanner {
         fun cacheKey(path: String): String = toHex(
             MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
         )
-        fun cachedHash(file: File): String? {
-            val saved = cache.getProperty(cacheKey(file.path)) ?: return null
-            val pieces = saved.split('|')
-            if (pieces.size != 3) return null
-            if (pieces[0].toLongOrNull() != file.length()) return null
-            if (pieces[1].toLongOrNull() != file.lastModified()) return null
-            return pieces[2]
+        fun fileFingerprint(file: File): String? {
+            return try {
+                val stat = Os.stat(file.absolutePath)
+                "${file.length()}|${file.lastModified()}|${stat.st_ino}|${stat.st_ctime}"
+            } catch (_: Exception) {
+                null
+            }
         }
-        fun rememberHash(file: File, hash: String) {
-            cache.setProperty(cacheKey(file.path), "${file.length()}|${file.lastModified()}|$hash")
+        fun cachedHash(file: File, fingerprint: String?): String? {
+            if (fingerprint == null) return null
+            val saved = cache.getProperty(cacheKey(file.path)) ?: return null
+            val separator = saved.lastIndexOf('|')
+            if (separator <= 0) return null
+            if (saved.substring(0, separator) != fingerprint) return null
+            return saved.substring(separator + 1).takeIf { it.length == 64 }
+        }
+        fun rememberHash(file: File, fingerprint: String?, hash: String) {
+            if (fingerprint == null) return
+            cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
+            newHashesSinceCheckpoint++
+            if (newHashesSinceCheckpoint >= 512) {
+                saveCache(context, cache)
+                newHashesSinceCheckpoint = 0
+            }
         }
         fun fullHash(file: File): HashOutcome {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -178,7 +190,7 @@ object DeviceStorageScanner {
             file.inputStream().buffered(HASH_BUFFER_SIZE).use { input ->
                 val buffer = ByteArray(HASH_BUFFER_SIZE)
                 while (true) {
-                    if (isCancelled() || outOfTime()) break
+                    if (isCancelled()) break
                     val count = input.read(buffer)
                     if (count < 0) {
                         complete = true
@@ -192,20 +204,19 @@ object DeviceStorageScanner {
         }
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
-            if (outOfTime()) { timeLimitReached = true; return }
-            if (!file.isFile || !file.canRead()) { readErrors++; return }
+            if (!file.isFile || !file.canRead()) { readErrors++; inventoryHadErrors = true; return }
 
             countDiscovered(file)
             val lowerName = file.name.lowercase(Locale.ROOT)
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
-            val highRiskType = ext in hashExtensions
             val suggestedReview = ext in reviewExtensions || suspiciousNameParts.any { lowerName.contains(it) }
             if (suggestedReview) {
                 review++
                 addFinding("İNCELE: ${file.name.take(160)} — türü veya adı nedeniyle kontrol önerildi.")
             }
 
-            val oldHash = if (installedApk || highRiskType) cachedHash(file) else null
+            val beforeFingerprint = fileFingerprint(file)
+            val oldHash = cachedHash(file, beforeFingerprint)
             if (oldHash != null) {
                 cacheHits++
                 filesHashed++
@@ -217,49 +228,34 @@ object DeviceStorageScanner {
                 return
             }
 
-            var hashRequired = installedApk || highRiskType
-            if (!hashRequired) {
-                try {
-                    val header = ByteArray(HEADER_BUFFER_SIZE)
-                    val read = file.inputStream().use { it.read(header) }
-                    if (read > 0) {
-                        contentBytesRead = safeAdd(contentBytesRead, read.toLong())
-                        headerChecks++
-                        hashRequired = isExecutableHeader(header, read)
-                    }
-                } catch (_: SecurityException) {
-                    readErrors++
-                    return
-                } catch (_: Exception) {
-                    readErrors++
-                    return
-                }
-            }
-
-            if (!hashRequired || outOfTime()) {
-                if (outOfTime()) timeLimitReached = true
-                return
-            }
-
             try {
                 val outcome = fullHash(file)
                 contentBytesRead = safeAdd(contentBytesRead, outcome.bytesRead)
                 if (!outcome.complete) {
-                    if (isCancelled()) cancelled = true else timeLimitReached = true
+                    if (isCancelled()) cancelled = true else {
+                        readErrors++
+                        inventoryHadErrors = true
+                    }
                     return
                 }
                 val hash = outcome.hash ?: return
-                filesHashed++
-                if (installedApk) appsHashed++
-                rememberHash(file, hash)
+                val afterFingerprint = fileFingerprint(file)
+                if (beforeFingerprint != null && beforeFingerprint == afterFingerprint) {
+                    rememberHash(file, afterFingerprint, hash)
+                } else {
+                    inventoryHadErrors = true
+                }
+                if (installedApk) appsHashed++ else filesHashed++
                 if (hash in knownHashes) {
                     matches++
                     addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: ${file.name.take(160)} (SHA-256: $hash)")
                 }
             } catch (_: SecurityException) {
                 readErrors++
+                inventoryHadErrors = true
             } catch (_: Exception) {
                 readErrors++
+                inventoryHadErrors = true
             }
         }
 
@@ -272,22 +268,20 @@ object DeviceStorageScanner {
         appsSeen = applications.size
         for (app in applications) {
             if (isCancelled()) { cancelled = true; break }
-            if (outOfTime()) { timeLimitReached = true; break }
             val apkPaths = ArrayList<String>()
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
-                if (outOfTime()) { timeLimitReached = true; break }
                 val apk = File(path)
                 if (apk.isFile && processedPaths.add(apk.path)) inspectFile(apk, true)
                 publish()
             }
-            if (cancelled || timeLimitReached) break
+            if (cancelled) break
         }
 
         // Aşama 2: Erişilebilir paylaşılan depolamadaki tüm dosya/dizin girdileri.
-        if (!cancelled && !timeLimitReached) {
+        if (!cancelled) {
             val roots = storageRoots(context)
             val directories = ArrayDeque<File>()
             roots.forEach { root ->
@@ -300,12 +294,11 @@ object DeviceStorageScanner {
 
             while (directories.isNotEmpty()) {
                 if (isCancelled()) { cancelled = true; break }
-                if (outOfTime()) { timeLimitReached = true; break }
                 val dir = directories.removeFirst()
-                val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; continue }
+                val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; inventoryHadErrors = true; continue }
                 if (!visitedDirectories.add(canonical.path)) continue
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
-                if (children == null) { readErrors++; continue }
+                if (children == null) { readErrors++; inventoryHadErrors = true; continue }
 
                 val ordered = children.sortedWith(
                     compareBy<File>(
@@ -320,7 +313,6 @@ object DeviceStorageScanner {
 
                 for (child in ordered) {
                     if (isCancelled()) { cancelled = true; break }
-                    if (outOfTime()) { timeLimitReached = true; break }
                     if (child.isDirectory) {
                         if (!isBlockedDirectory(child.path) && child.canRead()) directories.addLast(child)
                     } else if (child.isFile) {
@@ -329,13 +321,12 @@ object DeviceStorageScanner {
                         publish()
                     }
                 }
-                if (cancelled || timeLimitReached) break
+                if (cancelled) break
             }
-            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !timeLimitReached
+            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !inventoryHadErrors
         }
 
         cancelled = cancelled || isCancelled()
-        timeLimitReached = timeLimitReached || outOfTime()
         saveCache(context, cache)
         publish(force = true)
 
@@ -345,7 +336,6 @@ object DeviceStorageScanner {
             appsSeen = appsSeen,
             appsHashed = appsHashed,
             cacheHits = cacheHits,
-            headerChecks = headerChecks,
             matches = matches,
             reviewExtensions = review,
             readErrors = readErrors,
