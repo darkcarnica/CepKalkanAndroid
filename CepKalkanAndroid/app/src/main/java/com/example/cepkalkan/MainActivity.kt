@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         resultCard.addView(details)
         page.addView(resultCard)
         page.addView(space(18))
-        page.addView(label("Çeri iki dakikalık hızlı kontrol hedefiyle yüklü uygulamaları ve Android'in erişime açtığı depolama alanını inceler. Süre yetmezse taramanın eksik kalan kısmı sonuçta açıkça belirtilir.", 11f, muted, false))
+        page.addView(label("Çeri, Android'in erişime açtığı ortak depolama alanındaki dosyaları ve erişilebilir yüklü uygulama paketlerini süre sınırı olmadan inceler. Android'in koruduğu özel uygulama verileri kapsam dışıdır.", 11f, muted, false))
         setContentView(scroll)
         totalValue = (c1.getChildAt(2) as TextView)
         filesValue = (c2.getChildAt(2) as TextView)
