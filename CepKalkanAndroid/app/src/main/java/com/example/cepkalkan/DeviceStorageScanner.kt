@@ -178,20 +178,24 @@ object DeviceStorageScanner {
                 newHashesSinceCheckpoint = 0
             }
         }
+        // Tek tamponu tarama boyunca yeniden kullan: her dosyada bellek ayırma
+        // ve ikinci BufferedInputStream tamponu oluşturma maliyetini önler.
+        val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
+
         fun fullHash(file: File): HashOutcome {
             val digest = MessageDigest.getInstance("SHA-256")
             var countRead = 0L
             var complete = false
-            file.inputStream().buffered(HASH_BUFFER_SIZE).use { input ->
-                val buffer = ByteArray(HASH_BUFFER_SIZE)
+            FileInputStream(file).use { input ->
                 while (true) {
                     if (isCancelled()) break
-                    val count = input.read(buffer)
+                    val count = input.read(hashBuffer)
                     if (count < 0) {
                         complete = true
                         break
                     }
-                    digest.update(buffer, 0, count)
+                    if (count == 0) continue
+                    digest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
                 }
             }
@@ -295,18 +299,9 @@ object DeviceStorageScanner {
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) { readErrors++; inventoryHadErrors = true; continue }
 
-                val ordered = children.sortedWith(
-                    compareBy<File>(
-                        { child ->
-                            val childExt = child.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
-                            if (child.isFile && childExt in reviewExtensions) 0
-                            else if (child.isDirectory) 1 else 2
-                        },
-                        { child -> child.name.lowercase(Locale.ROOT) }
-                    )
-                )
-
-                for (child in ordered) {
+                // listFiles() sırasını koru; tüm girdileri alfabetik sıralamak
+                // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
+                for (child in children) {
                     if (isCancelled()) { cancelled = true; break }
                     if (child.isDirectory) {
                         if (!isBlockedDirectory(child.path) && child.canRead()) directories.addLast(child)
