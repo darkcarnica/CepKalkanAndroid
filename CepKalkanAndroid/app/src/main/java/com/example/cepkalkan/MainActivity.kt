@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         resultCard.addView(details)
         page.addView(resultCard)
         page.addView(space(18))
-        page.addView(label("Hızlı tarama en fazla 110 saniye ve 200 MB veriyle sınırlıdır; tüm dosyaların tarandığı anlamına gelmez. Android'in erişime açtığı ortak depolama alanı kontrol edilir.", 11f, muted, false))
+        page.addView(label("Çeri iki dakikalık hızlı kontrol hedefiyle yüklü uygulamaları ve Android'in erişime açtığı depolama alanını inceler. Süre yetmezse taramanın eksik kalan kısmı sonuçta açıkça belirtilir.", 11f, muted, false))
         setContentView(scroll)
         totalValue = (c1.getChildAt(2) as TextView)
         filesValue = (c2.getChildAt(2) as TextView)
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
         progressBar.progress = 0
         progressDetails.text = "Hızlı tarama hazırlanıyor…"
         status.text = "Öncelikli klasörler taranıyor…"
-        details.text = "Önce indirilenler ve belgeler gibi önemli klasörler kontrol edilir. Tarama 110 saniye veya 200 MB sınırında durur."
+        details.text = "Yüklü uygulama paketleri, çalıştırılabilir dosyalar ve erişilebilir depolama alanı iki dakikalık hızlı tarama hedefiyle incelenir. Veri miktarına göre sonuç tam veya kısmi olabilir."
         executor.execute {
             val result = try {
                 DeviceStorageScanner.scan(this, { cancelRequested }) { p ->
