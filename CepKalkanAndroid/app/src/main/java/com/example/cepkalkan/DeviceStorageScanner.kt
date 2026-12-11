@@ -39,10 +39,10 @@ data class DeviceScanSummary(
 }
 
 object DeviceStorageScanner {
-    private const val MAX_FILES = 50_000
-    private const val MAX_ENTRIES = 100_000
-    private const val MAX_TOTAL_BYTES = 4L * 1024L * 1024L * 1024L
-    private const val MAX_FILE_BYTES = 512L * 1024L * 1024L
+    private const val MAX_FILES = Int.MAX_VALUE
+    private const val MAX_ENTRIES = Int.MAX_VALUE
+    private const val MAX_TOTAL_BYTES = Long.MAX_VALUE
+    private const val MAX_FILE_BYTES = Long.MAX_VALUE
     private const val MAX_FINDINGS = 120
     private val reviewExtensions = listOf(".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1")
 
