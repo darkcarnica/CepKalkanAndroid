@@ -118,8 +118,6 @@ object DeviceStorageScanner {
         var storageInventoryComplete = false
         var inventoryHadErrors = false
         var newHashesSinceCheckpoint = 0
-        var inventoryHadErrors = false
-        var newHashesSinceCheckpoint = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
