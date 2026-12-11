@@ -206,13 +206,13 @@ object DeviceStorageScanner {
                     } else {
                         errors++
                     }
-                    publishProgress(force = true)
+                    publishProgress()
                 } catch (_: SecurityException) {
                     errors++
-                    publishProgress(force = true)
+                    publishProgress()
                 } catch (_: Exception) {
                     errors++
-                    publishProgress(force = true)
+                    publishProgress()
                 }
             }
         }
@@ -234,7 +234,7 @@ object DeviceStorageScanner {
                 0L
             ))
         } else {
-            publishProgress(force = true)
+            publishProgress()
         }
         return summary
     }
