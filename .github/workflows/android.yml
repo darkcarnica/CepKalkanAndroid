@@ -1,4 +1,5 @@
 name: Çeri Android Release APK
+run-name: Çeri Android Release APK - fresh build
 
 on:
   push:
