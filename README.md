@@ -1,11 +1,11 @@
 # CepKalkan Android
 
-Kaynak proje: **CepKalkan 0.2.1**
+Kaynak proje sürümü: **0.2.1**
 
-Bu depoda Android Studio projesinin tam kaynak arşivi bulunur:
-- `CepKalkanAndroid_0.2.1_Source.zip`
+Bu depo şu anda proje tanıtımını ve kurulum notlarını içerir. Kaynak arşivi henüz depoya yüklenmemiştir.
 
-Arşivi indirip çıkardıktan sonra içindeki `CepKalkanAndroid` klasörünü Android Studio ile açın.
+## Kaynak arşivini ekleme
+`CepKalkanAndroid_0.2.1_Source.zip` dosyasını GitHub deposunun ana sayfasından **Add file → Upload files** ile yükleyip commit edin. Ardından ZIP'i indirip çıkararak içindeki `CepKalkanAndroid` klasörünü Android Studio ile açabilirsiniz.
 
 ## Gereksinimler
 - JDK 17 veya üzeri
@@ -13,5 +13,8 @@ Arşivi indirip çıkardıktan sonra içindeki `CepKalkanAndroid` klasörünü A
 - Android Gradle Plugin 8.6.1
 - Kotlin Android plugin 2.0.20
 
-## Önemli not
-Bu depo bir kaynak kod teslimidir; hazır APK değildir. 0.2.1 doğrulama raporunda belirtildiği üzere Android SDK/Gradle bulunmadığından gerçek APK derlemesi ve fiziksel cihaz/emülatör testi henüz yapılmamıştır. Uygulama profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir; yalnızca kullanıcının izin verdiği SAF klasörlerini inceler.
+## Doğrulama durumu
+Bu teslim hazır APK değildir. 0.2.1 doğrulama raporunda AndroidManifest XML kontrolü ve Kotlin/JVM mantık testlerinin geçtiği; gerçek APK derlemesi ile emülatör/fiziksel cihaz testinin henüz yapılmadığı belirtilmiştir.
+
+## Uygulamanın sınırları
+CepKalkan profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir. Yalnızca kullanıcının Android dosya seçicisiyle erişim verdiği klasörleri tarayabilir. YARA/libyara motoru bu sürümde bulunmaz.
