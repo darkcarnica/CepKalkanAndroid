@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -39,6 +40,10 @@ class MainActivity : Activity() {
     private lateinit var matchValue: TextView
     private lateinit var details: TextView
     private lateinit var scanButton: Button
+    private lateinit var cancelButton: Button
+    private lateinit var progressBar: ProgressBar
+    private lateinit var progressDetails: TextView
+    @Volatile private var cancelRequested = false
     private var isScanning = false
 
     private val bg = Color.rgb(10, 16, 29)
@@ -106,7 +111,19 @@ class MainActivity : Activity() {
         scanPanel.addView(space(10))
         status = label("Depolama erişimi kontrol ediliyor…", 16f, white, true)
         scanPanel.addView(status)
-        scanPanel.addView(space(14))
+        scanPanel.addView(space(12))
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(mint)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF35445A.toInt())
+            visibility = View.GONE
+        }
+        scanPanel.addView(progressBar, LinearLayout.LayoutParams(-1, dp(8)))
+        scanPanel.addView(space(7))
+        progressDetails = label("Tarama henüz başlamadı.", 11f, muted, false)
+        scanPanel.addView(progressDetails)
+        scanPanel.addView(space(12))
         scanButton = Button(this).apply {
             text = "ŞİMDİ TARA  →"
             textSize = 14f
@@ -117,6 +134,22 @@ class MainActivity : Activity() {
             setOnClickListener { if (hasStorageAccess()) startScan() else showAccessExplanation() }
         }
         scanPanel.addView(scanButton, LinearLayout.LayoutParams(-1, dp(52)))
+        cancelButton = Button(this).apply {
+            text = "TARAMAYI DURDUR"
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(white)
+            background = rounded(Color.rgb(150, 55, 70), 14)
+            visibility = View.GONE
+            setOnClickListener {
+                cancelRequested = true
+                text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
+                isEnabled = false
+                status.text = "Tarama güvenli şekilde durduruluyor…"
+            }
+        }
+        scanPanel.addView(space(8))
+        scanPanel.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(46)))
         page.addView(scanPanel)
 
         page.addView(space(14))
@@ -271,22 +304,39 @@ class MainActivity : Activity() {
         if (isScanning) return
         if (!hasStorageAccess()) { showAccessExplanation(); return }
         isScanning = true
+        cancelRequested = false
         scanButton.isEnabled = false
         scanButton.text = "TARAMA SÜRÜYOR…"
+        cancelButton.visibility = View.VISIBLE
+        cancelButton.isEnabled = true
+        cancelButton.text = "TARAMAYI DURDUR"
+        progressBar.visibility = View.VISIBLE
+        progressBar.progress = 0
+        progressDetails.text = "Dosyalar sayılıyor…"
         status.text = "Cihaz depolaması taranıyor…"
-        details.text = "Dosyalar sırayla okunuyor; işlem tamamlanana kadar uygulamayı açık tutabilirsin."
+        details.text = "Önce erişilebilir dosyalar sayılıyor, ardından içerikleri SHA-256 ile taranıyor."
         executor.execute {
-            val result = try { DeviceStorageScanner.scan(this) }
-            catch (e: Exception) { null }
+            val result = try {
+                DeviceStorageScanner.scan(this, { cancelRequested }) { p ->
+                    runOnUiThread { updateProgress(p) }
+                }
+            } catch (e: Exception) { null }
             runOnUiThread {
                 isScanning = false
                 scanButton.isEnabled = true
                 scanButton.text = "YENİDEN TARA  →"
+                cancelButton.visibility = View.GONE
+                cancelButton.isEnabled = true
                 if (result == null) {
                     status.text = "Tarama tamamlanamadı"
+                    progressDetails.text = "Tarama sırasında beklenmeyen bir hata oluştu."
                     details.text = "Tarama sırasında beklenmeyen bir hata oluştu."
                 } else {
-                    status.text = if (result.reachedLimit) "Tarama sınırına ulaşıldı" else "Son tarama tamamlandı"
+                    status.text = when {
+                        result.cancelled -> "Tarama durduruldu"
+                        else -> "Tarama tamamlandı"
+                    }
+                    if (!result.cancelled) progressBar.progress = 100
                     totalValue.text = "${result.bytesRead / (1024L * 1024L)} MB"
                     filesValue.text = result.filesHashed.toString()
                     matchValue.text = result.matches.toString()
@@ -294,6 +344,36 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun updateProgress(p: DeviceScanProgress) {
+        if (!isScanning) return
+        when (p.stage) {
+            DeviceScanStage.COUNTING -> {
+                status.text = "Depolama alanı ve dosyalar sayılıyor…"
+                progressDetails.text = "Bulunan dosya: ${p.filesDone} · toplam boyut hesaplanıyor"
+                progressBar.isIndeterminate = true
+            }
+            DeviceScanStage.SCANNING -> {
+                progressBar.isIndeterminate = false
+                val pct = p.percent ?: 0
+                progressBar.progress = pct
+                val mbDone = p.bytesDone / (1024L * 1024L)
+                val mbTotal = p.totalBytes / (1024L * 1024L)
+                val speed = p.bytesPerSecond / (1024L * 1024L)
+                val eta = p.etaMillis?.let { formatDuration(it) } ?: "hesaplanıyor"
+                status.text = "Tarama sürüyor · %$pct"
+                progressDetails.text = "${p.filesDone} / ${p.totalFiles} dosya  ·  $mbDone / $mbTotal MB\nHız: $speed MB/sn  ·  Kalan: $eta"
+            }
+        }
+    }
+
+    private fun formatDuration(millis: Long): String {
+        val seconds = (millis / 1000L).coerceAtLeast(0L)
+        val hours = seconds / 3600L
+        val minutes = (seconds % 3600L) / 60L
+        val secs = seconds % 60L
+        return if (hours > 0L) "${hours} sa ${minutes} dk" else if (minutes > 0L) "${minutes} dk ${secs} sn" else "${secs} sn"
     }
 
     private fun chooseApk() {
