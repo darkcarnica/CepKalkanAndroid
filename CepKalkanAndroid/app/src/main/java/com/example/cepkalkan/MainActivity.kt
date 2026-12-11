@@ -95,8 +95,7 @@ class MainActivity : Activity() {
         })
         page.addView(brandRow)
         page.addView(space(26))
-        page.addView(label("Cihazın güvende
-kalsın.", 31f, white, true))
+        page.addView(label("Cihazın güvende\nkalsın.", 31f, white, true))
         page.addView(space(8))
         page.addView(label("Erişebildiğimiz ortak depolama alanını otomatik kontrol ediyoruz.", 14f, muted, false))
         page.addView(space(22))
