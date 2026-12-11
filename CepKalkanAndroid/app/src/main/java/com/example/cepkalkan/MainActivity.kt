@@ -49,7 +49,7 @@ class MainActivity : Activity() {
 
     private val bg = Color.rgb(10, 16, 29)
     private val panel = Color.rgb(20, 30, 48)
-    private val mint = Color.rgb(81, 231, 190)
+    private val mint = Color.rgb(42, 190, 255)
     private val muted = Color.rgb(155, 172, 194)
     private val white = Color.rgb(239, 246, 255)
 
@@ -87,7 +87,7 @@ class MainActivity : Activity() {
 
         val scanPanel = card()
         scanPanel.setPadding(dp(18), dp(18), dp(18), dp(18))
-        scanPanel.addView(label("OTOMATİK KORUMA", 11f, mint, true))
+        scanPanel.addView(label("HIZLI KORUMA", 11f, mint, true))
         scanPanel.addView(space(10))
         status = label("Depolama erişimi kontrol ediliyor…", 16f, white, true)
         scanPanel.addView(status)
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         resultCard.addView(details)
         page.addView(resultCard)
         page.addView(space(18))
-        page.addView(label("Çeri yalnızca Android'in erişim izni verdiği ortak depolama alanını tarar. Sistem ve diğer uygulamaların özel verileri kapsam dışıdır. Bu araç profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir.", 11f, muted, false))
+        page.addView(label("Hızlı tarama en fazla 110 saniye ve 200 MB veriyle sınırlıdır; tüm dosyaların tarandığı anlamına gelmez. Android'in erişime açtığı ortak depolama alanı kontrol edilir.", 11f, muted, false))
         setContentView(scroll)
         totalValue = (c1.getChildAt(2) as TextView)
         filesValue = (c2.getChildAt(2) as TextView)
@@ -292,9 +292,9 @@ class MainActivity : Activity() {
         cancelButton.text = "TARAMAYI DURDUR"
         progressBar.visibility = View.VISIBLE
         progressBar.progress = 0
-        progressDetails.text = "Dosyalar sayılıyor…"
-        status.text = "Cihaz depolaması taranıyor…"
-        details.text = "Önce erişilebilir dosyalar sayılıyor, ardından içerikleri SHA-256 ile taranıyor."
+        progressDetails.text = "Hızlı tarama hazırlanıyor…"
+        status.text = "Öncelikli klasörler taranıyor…"
+        details.text = "Önce indirilenler ve belgeler gibi önemli klasörler kontrol edilir. Tarama 110 saniye veya 200 MB sınırında durur."
         executor.execute {
             val result = try {
                 DeviceStorageScanner.scan(this, { cancelRequested }) { p ->
@@ -314,9 +314,19 @@ class MainActivity : Activity() {
                 } else {
                     status.text = when {
                         result.cancelled -> "Tarama durduruldu"
-                        else -> "Tarama tamamlandı"
+                        result.timeLimitReached -> "110 saniyelik süre sınırına ulaşıldı"
+                        result.byteLimitReached -> "200 MB hızlı tarama sınırına ulaşıldı"
+                        result.fileLimitReached -> "Dosya sayısı sınırına ulaşıldı"
+                        else -> "Hızlı tarama tamamlandı"
                     }
-                    if (!result.cancelled) progressBar.progress = 100
+                    progressBar.progress = if (result.isPartial) {
+                        ((result.elapsedMillis * 100L) / 110_000L).toInt().coerceIn(0, 100)
+                    } else 100
+                    progressDetails.text = if (result.isPartial) {
+                        "Kısmi hızlı tarama · tüm dosyalar kontrol edilmedi."
+                    } else {
+                        "Öncelikli erişilebilir klasörlerin hızlı taraması tamamlandı."
+                    }
                     totalValue.text = "${result.bytesRead / (1024L * 1024L)} MB"
                     filesValue.text = result.filesHashed.toString()
                     matchValue.text = result.matches.toString()
@@ -330,9 +340,9 @@ class MainActivity : Activity() {
         if (!isScanning) return
         when (p.stage) {
             DeviceScanStage.COUNTING -> {
-                status.text = "Depolama alanı ve dosyalar sayılıyor…"
-                progressDetails.text = "Bulunan dosya: ${p.filesDone} · toplam boyut hesaplanıyor"
-                progressBar.isIndeterminate = true
+                progressBar.isIndeterminate = false
+                status.text = "Hızlı tarama hazırlanıyor…"
+                progressDetails.text = "Öncelikli klasörler sıralanıyor."
             }
             DeviceScanStage.SCANNING -> {
                 progressBar.isIndeterminate = false
@@ -341,9 +351,9 @@ class MainActivity : Activity() {
                 val mbDone = p.bytesDone / (1024L * 1024L)
                 val mbTotal = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
-                val eta = p.etaMillis?.let { formatDuration(it) } ?: "hesaplanıyor"
-                status.text = "Tarama sürüyor · %$pct"
-                progressDetails.text = "${p.filesDone} / ${p.totalFiles} dosya  ·  $mbDone / $mbTotal MB\nHız: $speed MB/sn  ·  Kalan: $eta"
+                val remaining = p.etaMillis?.let { formatDuration(it) } ?: "0 sn"
+                status.text = "Hızlı tarama sürüyor · süre %$pct"
+                progressDetails.text = "${p.filesDone} dosya · $mbDone / $mbTotal MB\nHız: $speed MB/sn · Geçen: ${formatDuration(p.elapsedMillis)} · Süre hakkı: $remaining"
             }
         }
     }
