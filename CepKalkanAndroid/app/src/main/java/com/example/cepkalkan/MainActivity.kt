@@ -160,8 +160,8 @@ kalsın.", 31f, white, true))
         page.addView(space(18))
         page.addView(label("KalkanX yalnızca Android'in erişim izni verdiği ortak depolama alanını tarar. Sistem ve diğer uygulamaların özel verileri kapsam dışıdır. Bu araç profesyonel antivirüs veya gerçek zamanlı sistem koruması değildir.", 11f, muted, false))
         setContentView(scroll)
-        totalValue = (c1.getChildAt(1) as TextView)
-        filesValue = (c2.getChildAt(1) as TextView)
+        totalValue = (c1.getChildAt(2) as TextView)
+        filesValue = (c2.getChildAt(2) as TextView)
     }
 
     private fun metricCard(title: String, initial: String): LinearLayout {
