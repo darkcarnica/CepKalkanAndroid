@@ -74,7 +74,7 @@ data class DeviceScanSummary(
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val HASH_BUFFER_SIZE = 256 * 1024
+    private const val HASH_BUFFER_SIZE = 1024 * 1024
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
     private const val CACHE_CHECKPOINT_FILES = 512
