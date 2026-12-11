@@ -314,21 +314,20 @@ class MainActivity : Activity() {
                 } else {
                     status.text = when {
                         result.cancelled -> "Tarama durduruldu"
-                        result.timeLimitReached -> "110 saniyelik süre sınırına ulaşıldı"
-                        result.byteLimitReached -> "200 MB hızlı tarama sınırına ulaşıldı"
-                        result.fileLimitReached -> "Dosya sayısı sınırına ulaşıldı"
-                        else -> "Hızlı tarama tamamlandı"
+                        result.timeLimitReached -> "İki dakikalık tarama süresi doldu"
+                        result.storageInventoryComplete -> "Hızlı kontrol tamamlandı"
+                        else -> "Tarama kısmi tamamlandı"
                     }
                     progressBar.progress = if (result.isPartial) {
-                        ((result.elapsedMillis * 100L) / 110_000L).toInt().coerceIn(0, 100)
+                        ((result.elapsedMillis * 100L) / 120_000L).toInt().coerceIn(0, 100)
                     } else 100
                     progressDetails.text = if (result.isPartial) {
-                        "Kısmi hızlı tarama · tüm dosyalar kontrol edilmedi."
+                        "Süre sınırı içinde bulunanlar kontrol edildi; kalan alanlar sonraki taramaya kalır."
                     } else {
-                        "Öncelikli erişilebilir klasörlerin hızlı taraması tamamlandı."
+                        "Yüklü uygulamalar ve erişilebilir depolama envanteri tamamlandı."
                     }
-                    totalValue.text = "${result.bytesRead / (1024L * 1024L)} MB"
-                    filesValue.text = result.filesHashed.toString()
+                    totalValue.text = "${result.contentBytesRead / (1024L * 1024L)} MB"
+                    filesValue.text = result.filesSeen.toString()
                     matchValue.text = result.matches.toString()
                     details.text = result.report()
                 }
@@ -348,12 +347,12 @@ class MainActivity : Activity() {
                 progressBar.isIndeterminate = false
                 val pct = p.percent ?: 0
                 progressBar.progress = pct
-                val mbDone = p.bytesDone / (1024L * 1024L)
-                val mbTotal = p.totalBytes / (1024L * 1024L)
+                val mbRead = p.bytesDone / (1024L * 1024L)
+                val mbFound = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
                 val remaining = p.etaMillis?.let { formatDuration(it) } ?: "0 sn"
-                status.text = "Hızlı tarama sürüyor · süre %$pct"
-                progressDetails.text = "${p.filesDone} dosya · $mbDone / $mbTotal MB\nHız: $speed MB/sn · Geçen: ${formatDuration(p.elapsedMillis)} · Süre hakkı: $remaining"
+                status.text = "Hızlı kontrol sürüyor · ${p.appsDone} / ${p.appsTotal} uygulama"
+                progressDetails.text = "${p.filesDone} dosya · ${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Hız: $speed MB/sn · Kalan süre: $remaining"
             }
         }
     }
