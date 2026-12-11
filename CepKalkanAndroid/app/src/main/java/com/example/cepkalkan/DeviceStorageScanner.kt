@@ -169,7 +169,7 @@ object DeviceStorageScanner {
                 if (bytesRead >= MAX_SCAN_BYTES) { byteLimitReached = true; break@scanLoop }
                 if (filesHashed >= MAX_FILES) { fileLimitReached = true; break@scanLoop }
 
-                val path = file.path.replace('\\\\', '/')
+                val path = file.path.replace('\\', '/')
                 if (file.isDirectory) {
                     if (!isBlockedDirectory(path) && file.canRead()) pending.addLast(file)
                     continue
@@ -255,7 +255,7 @@ object DeviceStorageScanner {
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
-        val normalized = path.replace('\\\\', '/') + "/"
+        val normalized = path.replace('\\', '/') + "/"
         return normalized.contains("/Android/data/") || normalized.contains("/Android/obb/")
     }
 
