@@ -39,21 +39,21 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "KalkanX güvenlik uyarıları", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(CHANNEL_ID, "Çeri güvenlik uyarıları", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, CHANNEL_ID)
         else Notification.Builder(applicationContext)
         manager.notify(NOTIFICATION_ID, builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("KalkanX: tehdit listesi eşleşmesi")
+            .setContentTitle("Çeri: tehdit listesi eşleşmesi")
             .setContentText("$matches eşleşme bulundu; $filesSeen dosya incelendi.")
             .setAutoCancel(true)
             .build())
     }
 
     companion object {
-        private const val CHANNEL_ID = "kalkanx_scan_alerts"
+        private const val CHANNEL_ID = "ceri_scan_alerts"
         private const val NOTIFICATION_ID = 5102
     }
 }
