@@ -79,10 +79,10 @@ data class DeviceScanSummary(
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val HASH_BUFFER_SIZE = 1024 * 1024
+    private const val HASH_BUFFER_SIZE = 2 * 1024 * 1024
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
-    private const val CACHE_CHECKPOINT_FILES = 512
+    private const val CACHE_CHECKPOINT_FILES = 4096
 
     private val hashExtensions = setOf(
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
@@ -155,13 +155,19 @@ object DeviceStorageScanner {
                 )
             )
         }
-        fun cacheKey(path: String): String = toHex(
-            MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
-        )
+        // Reuse digest engines as well as the read buffer: one scanner thread
+        // processes files sequentially, so no per-file MessageDigest allocation is needed.
+        val pathDigest = MessageDigest.getInstance("SHA-256")
+        val contentDigest = MessageDigest.getInstance("SHA-256")
+
+        fun cacheKey(path: String): String {
+            pathDigest.reset()
+            return toHex(pathDigest.digest(path.toByteArray(Charsets.UTF_8)))
+        }
         fun fileFingerprint(file: File): String? {
             return try {
                 val stat = Os.stat(file.absolutePath)
-                "${file.length()}|${file.lastModified()}|${stat.st_ino}|${stat.st_ctime}"
+                "${stat.st_size}|${file.lastModified()}|${stat.st_ino}|${stat.st_ctime}"
             } catch (_: Exception) {
                 null
             }
@@ -178,7 +184,7 @@ object DeviceStorageScanner {
             if (fingerprint == null) return
             cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
             newHashesSinceCheckpoint++
-            if (newHashesSinceCheckpoint >= 512) {
+            if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
                 saveCache(context, cache)
                 newHashesSinceCheckpoint = 0
             }
@@ -188,7 +194,7 @@ object DeviceStorageScanner {
         val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
 
         fun fullHash(file: File): HashOutcome {
-            val digest = MessageDigest.getInstance("SHA-256")
+            contentDigest.reset()
             var countRead = 0L
             var complete = false
             FileInputStream(file).use { input ->
@@ -200,11 +206,11 @@ object DeviceStorageScanner {
                         break
                     }
                     if (count == 0) continue
-                    digest.update(hashBuffer, 0, count)
+                    contentDigest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
                 }
             }
-            return HashOutcome(if (complete) toHex(digest.digest()) else null, complete, countRead)
+            return HashOutcome(if (complete) toHex(contentDigest.digest()) else null, complete, countRead)
         }
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
