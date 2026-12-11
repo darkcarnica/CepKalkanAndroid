@@ -1,18 +1,18 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    
 }
 
 android {
     namespace = "com.example.cepkalkan"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.cepkalkan"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 13
-        versionName = "0.9.0"
+        targetSdk = 37
+        versionCode = 14
+        versionName = "1.0.0"
     }
 
     buildTypes {
@@ -26,8 +26,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
     }
 }
 
