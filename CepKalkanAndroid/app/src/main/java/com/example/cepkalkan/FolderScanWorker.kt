@@ -6,10 +6,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Environment
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import androidx.work.ForegroundInfo
+import java.util.concurrent.TimeUnit
 
 /** Scheduled device-wide shared-storage scan. Android still controls when periodic work runs. */
 class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
@@ -21,7 +24,8 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         }
         if (!hasAccess) return Result.failure()
         return try {
-            val result = DeviceStorageScanner.scan(applicationContext)
+            setForegroundAsync(createForegroundInfo()).get(10, TimeUnit.SECONDS)
+            val result = DeviceStorageScanner.scan(applicationContext, { isStopped })
             if (result.matches > 0) notifyFinding(result.matches, result.filesHashed)
             Result.success()
         } catch (_: SecurityException) {
@@ -29,6 +33,25 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         } catch (_: Exception) {
             Result.retry()
         }
+    }
+
+    private fun createForegroundInfo(): ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Çeri güvenlik taramaları", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, CHANNEL_ID)
+        else Notification.Builder(applicationContext)
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setContentTitle("Çeri güvenlik taraması")
+            .setContentText("Depolama ve uygulama dosyaları inceleniyor.")
+            .setOngoing(true)
+            .build()
+        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+        return ForegroundInfo(NOTIFICATION_ID + 1, notification, type)
     }
 
     @Suppress("DEPRECATION")
