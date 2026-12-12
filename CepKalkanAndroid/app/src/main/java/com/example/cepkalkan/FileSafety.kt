@@ -23,16 +23,17 @@ object ThreatHashStore {
     private const val MANUAL_FILE_NAME = "threat-hashes.txt"
     private const val MAX_FEED_AGE_MILLIS = 14L * 24L * 60L * 60L * 1000L
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+    private val databaseLock = Any()
 
     fun file(filesDir: File): File = File(filesDir, MANUAL_FILE_NAME)
     private fun onlineFile(filesDir: File): File = File(filesDir, ONLINE_FILE_NAME)
 
     /** SHA-256 entries from both trusted online feed and user-imported list. */
-    fun load(filesDir: File): Set<String> {
+    fun load(filesDir: File): Set<String> = synchronized(databaseLock) {
         val result = LinkedHashSet<String>()
         result.addAll(readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES))
         result.addAll(readHashes(onlineFile(filesDir), MAX_ONLINE_DATABASE_BYTES))
-        return result
+        result
     }
 
     fun replace(filesDir: File, text: String): Int {
@@ -114,7 +115,7 @@ object ThreatHashStore {
             System.currentTimeMillis() - database.lastModified() >= DAY_MILLIS
     }
 
-    fun describe(filesDir: File): String {
+    fun describe(filesDir: File): String = synchronized(databaseLock) {
         val manualCount = readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES).size
         val online = onlineFile(filesDir)
         val onlineHashes = readHashes(online, MAX_ONLINE_DATABASE_BYTES)
@@ -127,7 +128,7 @@ object ThreatHashStore {
         val downloaded = online.useLines { lines ->
             lines.firstOrNull { it.startsWith("# Downloaded:") }?.substringAfter(':')?.trim()
         } ?: "Bilinmiyor"
-        return "Çevrimiçi tehdit imzası: ${onlineHashes.size} SHA-256\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
+        "Çevrimiçi tehdit imzası: ${onlineHashes.size} SHA-256\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
     }
 
     private fun readHashes(file: File, maxBytes: Long): Set<String> {
@@ -142,7 +143,7 @@ object ThreatHashStore {
         }
     }
 
-    private fun atomicReplace(target: File, contents: String) {
+    private fun atomicReplace(target: File, contents: String) = synchronized(databaseLock) {
         val parent = target.parentFile ?: error("Veri tabanı klasörü bulunamadı.")
         if (!parent.exists() && !parent.mkdirs()) error("Veri tabanı klasörü oluşturulamadı.")
         val temp = File(parent, target.name + ".tmp")
