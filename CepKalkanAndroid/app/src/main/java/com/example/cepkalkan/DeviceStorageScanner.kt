@@ -240,7 +240,7 @@ object DeviceStorageScanner {
             if (hash in knownHashes) {
                 matches++
                 if (isApk) apkThreats++
-                addFinding("TEHDİT TESPİT EDİLDİ: \${file.name.take(160)} — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                addFinding("TEHDİT TESPİT EDİLDİ: ${file.name.take(160)} — SHA-256 bilinen zararlı göstergeyle eşleşti.")
                 return
             }
             if (!isApk) return
@@ -248,16 +248,18 @@ object DeviceStorageScanner {
             when (assessment.verdict) {
                 ApkVerdict.KNOWN_THREAT -> {
                     apkThreats++
-                    addFinding("TEHDİT TESPİT EDİLDİ: \${file.name.take(160)} — bilinen tehdit imzası.")
+                    addFinding("TEHDİT TESPİT EDİLDİ: ${file.name.take(160)} — bilinen tehdit imzası.")
                 }
                 ApkVerdict.SUSPICIOUS -> {
                     apkSuspicious++
-                    addFinding("ŞÜPHELİ APK: \${file.name.take(160)} | Paket: \${assessment.packageName ?: "bilinmiyor"} | Risk puanı: \${assessment.riskScore} | \${assessment.riskReasons.joinToString("; ")}. Bu bulgu kesin virüs kanıtı değildir.")
+                    val packageLabel = assessment.packageName ?: "bilinmiyor"
+                    val riskDetails = assessment.riskReasons.joinToString("; ")
+                    addFinding("ŞÜPHELİ APK: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu kesin virüs kanıtı değildir.")
                 }
                 ApkVerdict.NO_KNOWN_THREAT -> apkNoKnownThreat++
                 ApkVerdict.UNVERIFIED -> {
                     apkUnverified++
-                    addFinding("APK DOĞRULANAMADI: \${file.name.take(160)} — paket içeriği okunamadı; zararlı olduğu sonucuna varılmadı.")
+                    addFinding("APK DOĞRULANAMADI: ${file.name.take(160)} — paket içeriği okunamadı; zararlı olduğu sonucuna varılmadı.")
                 }
             }
         }
