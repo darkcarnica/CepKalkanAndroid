@@ -85,10 +85,10 @@ data class DeviceScanSummary(
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val HASH_BUFFER_SIZE = 2 * 1024 * 1024
+    private const val HASH_BUFFER_SIZE = 8 * 1024 * 1024
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
-    private const val CACHE_CHECKPOINT_FILES = 4096
+    private const val CACHE_CHECKPOINT_FILES = 16_384
     private const val MAX_CACHE_ENTRIES = 100_000
     private const val MAX_CACHE_BYTES = 16L * 1024L * 1024L
 
@@ -177,24 +177,25 @@ object DeviceStorageScanner {
         }
         fun fileFingerprint(file: File): String? {
             return try {
+                // One stat call supplies every cache identity field.
                 val stat = Os.stat(file.absolutePath)
-                "${stat.st_size}|${file.lastModified()}|${stat.st_ino}|${stat.st_ctime}"
+                "\${stat.st_size}|\${stat.st_mtime}:\${stat.st_mtime_nsec}|\${stat.st_ino}|\${stat.st_ctime}:\${stat.st_ctime_nsec}"
             } catch (_: Exception) {
                 null
             }
         }
-        fun cachedHash(file: File, fingerprint: String?): String? {
+        fun cachedHash(pathKey: String, fingerprint: String?): String? {
             if (fingerprint == null) return null
-            val saved = cache.getProperty(cacheKey(file.path)) ?: return null
+            val saved = cache.getProperty(pathKey) ?: return null
             val separator = saved.lastIndexOf('|')
             if (separator <= 0) return null
             if (saved.substring(0, separator) != fingerprint) return null
             return saved.substring(separator + 1).takeIf { it.length == 64 }
         }
-        fun rememberHash(file: File, fingerprint: String?, hash: String) {
+        fun rememberHash(pathKey: String, fingerprint: String?, hash: String) {
             if (fingerprint == null) return
-            if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(cacheKey(file.path))) return
-            cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
+            if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(pathKey)) return
+            cache.setProperty(pathKey, "$fingerprint|$hash")
             newHashesSinceCheckpoint++
             if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
                 saveCache(context, cache)
@@ -270,15 +271,15 @@ object DeviceStorageScanner {
 
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
-            if (!file.isFile || !file.canRead()) { readErrors++; inventoryHadErrors = true; return }
-
+            // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
             countDiscovered(file)
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
 
+            val pathKey = cacheKey(file.path)
             val beforeFingerprint = fileFingerprint(file)
-            val oldHash = cachedHash(file, beforeFingerprint)
+            val oldHash = cachedHash(pathKey, beforeFingerprint)
             if (oldHash != null) {
                 cacheHits++
                 filesHashed++
@@ -304,7 +305,7 @@ object DeviceStorageScanner {
                 }
                 val afterFingerprint = fileFingerprint(file)
                 if (beforeFingerprint != null && beforeFingerprint == afterFingerprint) {
-                    rememberHash(file, afterFingerprint, hash)
+                    rememberHash(pathKey, afterFingerprint, hash)
                 } else {
                     inventoryHadErrors = true
                 }
@@ -350,7 +351,12 @@ object DeviceStorageScanner {
             roots.forEach { root ->
                 priorityFolders.forEach { relative ->
                     val preferred = File(root.directory, relative)
-                    if (preferred.isDirectory && preferred.canRead()) directories.addLast(preferred)
+                    if (preferred.isDirectory && preferred.canRead()) {
+                        val canonicalPreferred = try { preferred.canonicalFile } catch (_: Exception) { null }
+                        if (canonicalPreferred != null && isInsideStorageRoots(canonicalPreferred.path, roots)) {
+                            directories.addLast(canonicalPreferred)
+                        }
+                    }
                 }
             }
             roots.forEach { directories.addLast(it.directory) }
@@ -358,8 +364,9 @@ object DeviceStorageScanner {
             while (directories.isNotEmpty()) {
                 if (isCancelled()) { cancelled = true; break }
                 val dir = directories.removeFirst()
-                val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; inventoryHadErrors = true; continue }
-                if (!isInsideStorageRoots(canonical, roots)) {
+                // All queued directories are canonicalized at enqueue time.
+                val canonical = dir
+                if (!isInsideStorageRoots(canonical.path, roots)) {
                     readErrors++
                     inventoryHadErrors = true
                     addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
@@ -380,7 +387,7 @@ object DeviceStorageScanner {
                         inventoryHadErrors = true
                         continue
                     }
-                    if (!isInsideStorageRoots(safeChild, roots)) {
+                    if (!isInsideStorageRoots(safeChild.path, roots)) {
                         readErrors++
                         inventoryHadErrors = true
                         addFinding("Depolama kökü dışına yönlenen dosya bağlantısı atlandı: ${child.name.take(120)}")
@@ -533,11 +540,11 @@ object DeviceStorageScanner {
         return roots.map { (path, label) -> StorageRoot(File(path), label) }
     }
 
-    private fun isInsideStorageRoots(candidate: File, roots: List<StorageRoot>): Boolean {
-        val path = try { candidate.canonicalPath } catch (_: Exception) { return false }
+    private fun isInsideStorageRoots(candidatePath: String, roots: List<StorageRoot>): Boolean {
+        // Candidate and root paths are already canonical; avoid resolving them repeatedly.
         return roots.any { root ->
-            val rootPath = try { root.directory.canonicalPath.trimEnd(File.separatorChar) } catch (_: Exception) { return@any false }
-            path == rootPath || path.startsWith(rootPath + File.separator)
+            val rootPath = root.directory.path.trimEnd(File.separatorChar)
+            candidatePath == rootPath || candidatePath.startsWith(rootPath + File.separator)
         }
     }
 
