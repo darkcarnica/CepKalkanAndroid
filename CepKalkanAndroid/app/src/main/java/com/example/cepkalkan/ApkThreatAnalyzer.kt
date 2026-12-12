@@ -118,5 +118,5 @@ object ApkThreatAnalyzer {
             ApkVerdict.NO_KNOWN_THREAT
         }
         return ApkThreatAssessment(verdict, packageName, score, reasons)
-    }}
+    }
 }
