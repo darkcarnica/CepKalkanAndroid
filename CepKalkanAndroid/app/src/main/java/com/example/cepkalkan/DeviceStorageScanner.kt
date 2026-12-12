@@ -179,7 +179,19 @@ object DeviceStorageScanner {
             return try {
                 // One stat call supplies every cache identity field.
                 val stat = Os.stat(file.absolutePath)
-                "\${stat.st_size}|\${stat.st_mtime}:\${stat.st_mtime_nsec}|\${stat.st_ino}|\${stat.st_ctime}:\${stat.st_ctime_nsec}"
+                // Nanosecond timestamps are exposed from API 27. Keep API 24-26
+                // compatible while avoiding extra metadata syscalls on current Android.
+                val modified = if (Build.VERSION.SDK_INT >= 27) {
+                    "${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}"
+                } else {
+                    file.lastModified().toString()
+                }
+                val changed = if (Build.VERSION.SDK_INT >= 27) {
+                    "${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}"
+                } else {
+                    stat.st_ctime.toString()
+                }
+                "${stat.st_size}|$modified|${stat.st_ino}|$changed"
             } catch (_: Exception) {
                 null
             }
