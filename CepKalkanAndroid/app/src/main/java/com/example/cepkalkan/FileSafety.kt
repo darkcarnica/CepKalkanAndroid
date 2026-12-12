@@ -120,7 +120,7 @@ object ThreatHashStore {
         val online = onlineFile(filesDir)
         val onlineHashes = readHashes(online, MAX_ONLINE_DATABASE_BYTES)
         if (!online.isFile || onlineHashes.isEmpty()) {
-            return "Çevrimiçi tehdit veri tabanı henüz indirilmedi.\nElle eklenen SHA-256 kaydı: $manualCount"
+            return@synchronized "Çevrimiçi tehdit veri tabanı henüz indirilmedi.\nElle eklenen SHA-256 kaydı: $manualCount"
         }
         val generated = online.useLines { lines ->
             lines.firstOrNull { it.startsWith("# Generated:") }?.substringAfter(':')?.trim()
