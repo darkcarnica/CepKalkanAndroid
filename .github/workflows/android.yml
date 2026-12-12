@@ -40,7 +40,7 @@ jobs:
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build Çeri test APK
-        run: gradle -p CepKalkanAndroid assembleDebug --stacktrace
+        run: gradle -p CepKalkanAndroid testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify APK alignment and signature
         run: |
