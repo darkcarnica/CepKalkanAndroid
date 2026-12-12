@@ -1,5 +1,5 @@
 name: Çeri Android Release APK
-run-name: Çeri Android Test APK
+run-name: Çeri Android 1.0.3 Security Update Test APK
 
 on:
   push:
@@ -37,13 +37,19 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Build test APK with automatic debug signature
+      - name: Build Çeri test APK
         run: gradle -p CepKalkanAndroid assembleDebug --stacktrace
+
+      - name: Verify APK alignment and signature
+        run: |
+          APK="CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -v 4 "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
 
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ceri-1.0.2-android17-test-apk
+          name: Ceri-1.0.3-android17-test-apk
           path: CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
