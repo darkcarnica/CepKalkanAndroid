@@ -31,12 +31,13 @@ android {
     }
 
     buildTypes {
+        // Temporary test APK: use Android's automatic debug signing.
         getByName("debug") {
-            check(hasCeriSigning) {
-                "Permanent Çeri signing key missing. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD GitHub Actions secrets."
+            if (hasCeriSigning) {
+                signingConfig = signingConfigs.getByName("ceriStable")
             }
-            signingConfig = signingConfigs.getByName("ceriStable")
         }
+        // Production release still requires the permanent Çeri signing key.
         getByName("release") {
             isMinifyEnabled = false
             check(hasCeriSigning) {
