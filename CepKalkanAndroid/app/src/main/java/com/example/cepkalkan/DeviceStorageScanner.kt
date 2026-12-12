@@ -93,7 +93,7 @@ object DeviceStorageScanner {
     private val suspiciousNameParts = listOf("payload", "dropper", "exploit", "keygen", "crack", "injector")
     private val hexChars = "0123456789abcdef".toCharArray()
 
-    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long)
+    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
 
     fun scan(
         context: Context,
@@ -197,6 +197,8 @@ object DeviceStorageScanner {
             contentDigest.reset()
             var countRead = 0L
             var complete = false
+            val prefix = ByteArray(4)
+            var prefixCount = 0
             FileInputStream(file).use { input ->
                 while (true) {
                     if (isCancelled()) break
@@ -206,11 +208,21 @@ object DeviceStorageScanner {
                         break
                     }
                     if (count == 0) continue
+                    if (prefixCount < prefix.size) {
+                        val copied = minOf(prefix.size - prefixCount, count)
+                        System.arraycopy(hashBuffer, 0, prefix, prefixCount, copied)
+                        prefixCount += copied
+                    }
                     contentDigest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
                 }
             }
-            return HashOutcome(if (complete) toHex(contentDigest.digest()) else null, complete, countRead)
+            return HashOutcome(
+                if (complete) toHex(contentDigest.digest()) else null,
+                complete,
+                countRead,
+                complete && isExecutableHeader(prefix, prefixCount)
+            )
         }
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
@@ -249,6 +261,10 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
+                if (outcome.executableHeader && ext !in setOf(".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1")) {
+                    review++
+                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
+                }
                 val afterFingerprint = fileFingerprint(file)
                 if (beforeFingerprint != null && beforeFingerprint == afterFingerprint) {
                     rememberHash(file, afterFingerprint, hash)
@@ -306,6 +322,12 @@ object DeviceStorageScanner {
                 if (isCancelled()) { cancelled = true; break }
                 val dir = directories.removeFirst()
                 val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; inventoryHadErrors = true; continue }
+                if (!isInsideStorageRoots(canonical, roots)) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
+                    continue
+                }
                 if (!visitedDirectories.add(canonical.path)) continue
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) { readErrors++; inventoryHadErrors = true; continue }
@@ -314,11 +336,24 @@ object DeviceStorageScanner {
                 // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
                 for (child in children) {
                     if (isCancelled()) { cancelled = true; break }
-                    if (child.isDirectory) {
-                        if (!isBlockedDirectory(child.path) && child.canRead()) directories.addLast(child)
-                    } else if (child.isFile) {
+                    val safeChild = try {
+                        child.canonicalFile
+                    } catch (_: Exception) {
+                        readErrors++
+                        inventoryHadErrors = true
+                        continue
+                    }
+                    if (!isInsideStorageRoots(safeChild, roots)) {
+                        readErrors++
+                        inventoryHadErrors = true
+                        addFinding("Depolama kökü dışına yönlenen dosya bağlantısı atlandı: ${child.name.take(120)}")
+                        continue
+                    }
+                    if (safeChild.isDirectory) {
+                        if (!isBlockedDirectory(safeChild.path) && safeChild.canRead()) directories.addLast(safeChild)
+                    } else if (safeChild.isFile) {
                         filesSeen++
-                        if (processedPaths.add(child.path)) inspectFile(child, false)
+                        if (processedPaths.add(safeChild.path)) inspectFile(safeChild, false)
                         publish()
                     }
                 }
@@ -360,7 +395,6 @@ object DeviceStorageScanner {
             bytes[2] == 'x'.code.toByte() && bytes[3] == 10.toByte()
         ) return true
         if (count >= 2 && bytes[0] == 'M'.code.toByte() && bytes[1] == 'Z'.code.toByte()) return true
-        if (count >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) return true
         if (count >= 2 && bytes[0] == '#'.code.toByte() && bytes[1] == '!'.code.toByte()) return true
         return false
     }
@@ -449,6 +483,14 @@ object DeviceStorageScanner {
         }
 
         return roots.map { (path, label) -> StorageRoot(File(path), label) }
+    }
+
+    private fun isInsideStorageRoots(candidate: File, roots: List<StorageRoot>): Boolean {
+        val path = try { candidate.canonicalPath } catch (_: Exception) { return false }
+        return roots.any { root ->
+            val rootPath = try { root.directory.canonicalPath.trimEnd(File.separatorChar) } catch (_: Exception) { return@any false }
+            path == rootPath || path.startsWith(rootPath + File.separator)
+        }
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
