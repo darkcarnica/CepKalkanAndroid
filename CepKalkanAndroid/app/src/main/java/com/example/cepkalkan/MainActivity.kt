@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -31,6 +32,7 @@ import androidx.work.WorkManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
@@ -49,7 +51,15 @@ class MainActivity : Activity() {
     private lateinit var progressDetails: TextView
     @Volatile private var cancelRequested = false
     private var isScanning = false
+    private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
+
+    private data class ApkInspectionResult(
+        val report: String,
+        val threatMatch: Boolean,
+        val hash: String,
+        val fileName: String
+    )
 
     private val bg = Color.rgb(10, 16, 29)
     private val panel = Color.rgb(20, 30, 48)
@@ -263,7 +273,29 @@ class MainActivity : Activity() {
         when (requestCode) {
             REQ_APK -> executor.execute {
                 val result = inspectApk(uri)
-                runOnUiThread { details.text = result }
+                runOnUiThread {
+                    details.text = result.report
+                    if (result.threatMatch && !isFinishing && !isDestroyed) {
+                        promptQuarantine(uri, result)
+                    }
+                }
+            }
+            REQ_RESTORE -> {
+                val source = pendingRestoreFile
+                pendingRestoreFile = null
+                if (source == null || resultCode != RESULT_OK || data?.data == null) return
+                val destination = data.data!!
+                executor.execute {
+                    val message = try {
+                        contentResolver.openOutputStream(destination)?.use { output ->
+                            source.inputStream().use { input -> copyBounded(input, output, MAX_APK) }
+                        } ?: error("Geri yükleme hedefi açılamadı.")
+                        "Karantina kopyası seçtiğin konuma geri yüklendi. Karantina kopyası ayrıca duruyor."
+                    } catch (e: Exception) {
+                        "Geri yükleme başarısız: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
+                }
             }
             REQ_HASH -> executor.execute {
                 val result = try {
@@ -430,13 +462,20 @@ class MainActivity : Activity() {
         startActivityForResult(i, REQ_HASH)
     }
 
-    private fun inspectApk(uri: Uri): String {
-        val temp = File(cacheDir, "inspect.apk")
+    private fun inspectApk(uri: Uri): ApkInspectionResult {
+        val temp = File.createTempFile("ceri-inspect-", ".apk", cacheDir)
+        val fileName = (uri.lastPathSegment?.substringAfterLast('/') ?: "secilen.apk")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(100)
+            .ifBlank { "secilen.apk" }
         return try {
-            contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(temp).use { copyBounded(input, it, MAX_APK) } }
-                ?: error("APK okunamadı")
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(temp).use { output -> copyBounded(input, output, MAX_APK) }
+            } ?: error("APK okunamadı")
+
             val digest = sha256File(temp)
             val known = ThreatHashStore.load(filesDir)
+            val threatMatch = digest in known
             var entries = 0
             var manifest = false
             var dex = false
@@ -449,25 +488,153 @@ class MainActivity : Activity() {
                     if (Regex("classes(\\d*)\\.dex").matches(name)) dex = true
                 }
             }
-            "APK incelemesi\nSHA-256: $digest\nYerel liste: ${if (digest in known) "EŞLEŞME VAR" else "eşleşme yok"}\nZIP girdisi: $entries\nManifest: $manifest\nDEX: $dex\nNot: Bu temel statik kontroldür; güvenli olduğunun kanıtı değildir."
-        } catch (e: Exception) { "APK incelenemedi: ${e.message}" }
-        finally { temp.delete() }
+
+            val flags = PackageManager.GET_PERMISSIONS or
+                if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
+            val packageInfo = packageManager.getPackageArchiveInfo(temp.absolutePath, flags)
+            val requested = packageInfo?.requestedPermissions?.toList().orEmpty()
+            val noteworthyPermissions = setOf(
+                "android.permission.READ_SMS",
+                "android.permission.RECEIVE_SMS",
+                "android.permission.SEND_SMS",
+                "android.permission.READ_CALL_LOG",
+                "android.permission.WRITE_CALL_LOG",
+                "android.permission.RECORD_AUDIO",
+                "android.permission.CAMERA",
+                "android.permission.READ_CONTACTS",
+                "android.permission.WRITE_CONTACTS",
+                "android.permission.REQUEST_INSTALL_PACKAGES",
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.READ_PHONE_STATE",
+                "android.permission.ACCESS_FINE_LOCATION"
+            )
+            val sensitive = requested.filter { it in noteworthyPermissions }
+            val signerFingerprint = if (Build.VERSION.SDK_INT >= 28) {
+                packageInfo?.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()?.let { cert ->
+                    MessageDigest.getInstance("SHA-256").digest(cert)
+                        .joinToString("") { "%02X".format(it) }
+                }
+            } else null
+
+            val report = buildString {
+                appendLine("APK incelemesi")
+                appendLine("Dosya: $fileName")
+                appendLine("SHA-256: $digest")
+                appendLine("Yerel tehdit listesi: ${if (threatMatch) "EŞLEŞME VAR" else "eşleşme yok"}")
+                appendLine("ZIP girdisi: $entries")
+                appendLine("AndroidManifest: $manifest")
+                appendLine("DEX: $dex")
+                appendLine("Paket: ${packageInfo?.packageName ?: "okunamadı"}")
+                appendLine("Sürüm: ${packageInfo?.versionName ?: "bilinmiyor"}")
+                appendLine("İmzalayan sertifika SHA-256: ${signerFingerprint ?: "okunamadı"}")
+                appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
+                sensitive.forEach { appendLine(" - $it") }
+                appendLine("Not: Hassas izinler kötü amaçlılık kanıtı değildir. Bu inceleme tam davranış analizi veya YARA taraması değildir.")
+            }
+            ApkInspectionResult(report, threatMatch, digest, fileName)
+        } catch (e: Exception) {
+            ApkInspectionResult("APK incelenemedi: ${e.message ?: e.javaClass.simpleName}", false, "", fileName)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun promptQuarantine(uri: Uri, result: ApkInspectionResult) {
+        AlertDialog.Builder(this)
+            .setTitle("Bilinen tehdit eşleşmesi")
+            .setMessage(
+                "Seçilen APK'nın SHA-256 değeri çevrimiçi/yerel tehdit listesinde bulundu. " +
+                    "Dosyayı uygulamanın özel karantina alanına kopyalamak ve ardından orijinali silmeyi denemek ister misin? " +
+                    "Yanlış pozitif olasılığı nedeniyle işlem yalnızca onayından sonra yapılır.\n\nSHA-256: ${result.hash}"
+            )
+            .setNegativeButton("Şimdilik bırak", null)
+            .setPositiveButton("Karantinaya taşı") { _, _ ->
+                details.text = "Dosya özel karantinaya alınıyor…"
+                executor.execute {
+                    val message = try {
+                        quarantineSelectedApk(uri, result)
+                    } catch (e: Exception) {
+                        "Karantinaya alma başarısız: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
+                }
+            }
+            .show()
+    }
+
+    private fun quarantineSelectedApk(uri: Uri, result: ApkInspectionResult): String {
+        val directory = File(filesDir, "quarantine")
+        if (!directory.exists() && !directory.mkdirs()) error("Özel karantina klasörü oluşturulamadı.")
+        val safeName = result.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val target = File(directory, "threat-${result.hash.take(12)}-$safeName")
+        val temp = File(directory, target.name + ".tmp")
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(temp).use { output -> copyBounded(input, output, MAX_APK) }
+            } ?: error("Seçilen dosya yeniden açılamadı.")
+            if (sha256File(temp) != result.hash) {
+                error("Dosya kopyalanırken değişti; güvenlik için karantina tamamlanmadı.")
+            }
+            if (target.exists()) target.delete()
+            if (!temp.renameTo(target)) error("Karantina dosyası kaydedilemedi.")
+        } finally {
+            temp.delete()
+        }
+
+        val originalDeleted = try {
+            if (DocumentsContract.isDocumentUri(this, uri)) {
+                DocumentsContract.deleteDocument(contentResolver, uri)
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+        return if (originalDeleted) {
+            "Dosya özel karantinaya taşındı. Orijinal dosya silindi. Karantina kopyası: ${target.name}"
+        } else {
+            "Dosyanın doğrulanmış kopyası özel karantinaya alındı; ancak Android dosya sağlayıcısı orijinali silmeye izin vermedi. Orijinal dosya ayrıca duruyor. Karantina kopyası: ${target.name}"
+        }
     }
 
     private fun showQuarantine() {
         val dir = File(filesDir, "quarantine")
-        val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: emptyList()
         if (files.isEmpty()) {
-            AlertDialog.Builder(this).setTitle("Karantina").setMessage("Karantina boş.").setPositiveButton("Tamam", null).show()
+            AlertDialog.Builder(this).setTitle("Karantina")
+                .setMessage("Karantina boş. Bilinen tehdit eşleşmesi olan bir APK'yı inceleyip onaylayarak buraya taşıyabilirsin.")
+                .setPositiveButton("Tamam", null).show()
             return
         }
         AlertDialog.Builder(this).setTitle("Karantina")
             .setItems(files.map { "${it.name} (${it.length()} bayt)" }.toTypedArray()) { _, i ->
-                AlertDialog.Builder(this).setMessage("Bu kopyayı silmek istiyor musunuz?")
-                    .setNegativeButton("Vazgeç", null).setPositiveButton("Sil") { _, _ ->
-                        details.text = if (files[i].delete()) "Karantina kopyası silindi." else "Silinemedi."
+                val selected = files[i]
+                AlertDialog.Builder(this)
+                    .setTitle(selected.name)
+                    .setItems(arrayOf("Geri yükle…", "Kalıcı olarak sil", "Vazgeç")) { _, action ->
+                        when (action) {
+                            0 -> restoreQuarantineFile(selected)
+                            1 -> AlertDialog.Builder(this)
+                                .setMessage("Bu karantina kopyasını kalıcı olarak silmek istiyor musun?")
+                                .setNegativeButton("Vazgeç", null)
+                                .setPositiveButton("Sil") { _, _ ->
+                                    details.text = if (selected.delete()) "Karantina kopyası silindi." else "Silinemedi."
+                                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                                }.show()
+                        }
                     }.show()
             }.setNegativeButton("Kapat", null).show()
+    }
+
+    private fun restoreQuarantineFile(file: File) {
+        pendingRestoreFile = file
+        val suggestedName = file.name.substringAfter('-', file.name).substringAfter('-', file.name)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_TITLE, suggestedName)
+        }
+        startActivityForResult(intent, REQ_RESTORE)
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Long): String {
@@ -525,6 +692,7 @@ class MainActivity : Activity() {
         private const val REQ_LEGACY_STORAGE = 202
         private const val REQ_APK = 203
         private const val REQ_HASH = 204
+        private const val REQ_RESTORE = 205
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }
