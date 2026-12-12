@@ -38,6 +38,10 @@ data class DeviceScanSummary(
     val appsHashed: Int,
     val cacheHits: Int,
     val matches: Int,
+    val apkThreats: Int,
+    val apkSuspicious: Int,
+    val apkNoKnownThreat: Int,
+    val apkUnverified: Int,
     val reviewExtensions: Int,
     val readErrors: Int,
     val contentBytesRead: Long,
@@ -60,8 +64,10 @@ data class DeviceScanSummary(
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada baştan sona okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
-        appendLine("Yerel tehdit listesi eşleşmesi: $matches")
-        appendLine("İncelenmesi önerilen dosya: $reviewExtensions")
+        appendLine("Bilinen tehdit eşleşmesi: $matches")
+        appendLine("APK otomatik sınıflandırma: $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
+        appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
+        appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
@@ -90,9 +96,8 @@ object DeviceStorageScanner {
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
         ".exe", ".bat", ".ps1", ".so", ".bin"
     )
-    private val reviewExtensions = hashExtensions + setOf(".zip", ".rar", ".7z")
+    private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
     private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
-    private val suspiciousNameParts = listOf("payload", "dropper", "exploit", "keygen", "crack", "injector")
     private val hexChars = "0123456789abcdef".toCharArray()
 
     private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
@@ -116,6 +121,10 @@ object DeviceStorageScanner {
         var appsHashed = 0
         var cacheHits = 0
         var matches = 0
+        var apkThreats = 0
+        var apkSuspicious = 0
+        var apkNoKnownThreat = 0
+        var apkUnverified = 0
         var review = 0
         var readErrors = 0
         var contentBytesRead = 0L
@@ -227,18 +236,40 @@ object DeviceStorageScanner {
                 complete && isExecutableHeader(prefix, prefixCount)
             )
         }
+        fun recordVerdict(file: File, hash: String, isApk: Boolean) {
+            if (hash in knownHashes) {
+                matches++
+                if (isApk) apkThreats++
+                addFinding("TEHDİT TESPİT EDİLDİ: \${file.name.take(160)} — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                return
+            }
+            if (!isApk) return
+            val assessment = ApkThreatAnalyzer.assess(context, file, hash, knownHashes)
+            when (assessment.verdict) {
+                ApkVerdict.KNOWN_THREAT -> {
+                    apkThreats++
+                    addFinding("TEHDİT TESPİT EDİLDİ: \${file.name.take(160)} — bilinen tehdit imzası.")
+                }
+                ApkVerdict.SUSPICIOUS -> {
+                    apkSuspicious++
+                    addFinding("ŞÜPHELİ APK: \${file.name.take(160)} | Paket: \${assessment.packageName ?: "bilinmiyor"} | Risk puanı: \${assessment.riskScore} | \${assessment.riskReasons.joinToString("; ")}. Bu bulgu kesin virüs kanıtı değildir.")
+                }
+                ApkVerdict.NO_KNOWN_THREAT -> apkNoKnownThreat++
+                ApkVerdict.UNVERIFIED -> {
+                    apkUnverified++
+                    addFinding("APK DOĞRULANAMADI: \${file.name.take(160)} — paket içeriği okunamadı; zararlı olduğu sonucuna varılmadı.")
+                }
+            }
+        }
+
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
             if (!file.isFile || !file.canRead()) { readErrors++; inventoryHadErrors = true; return }
 
             countDiscovered(file)
-            val lowerName = file.name.lowercase(Locale.ROOT)
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
-            val suggestedReview = ext in reviewExtensions || suspiciousNameParts.any { lowerName.contains(it) }
-            if (suggestedReview) {
-                review++
-                addFinding("İNCELE: ${file.name.take(160)} — türü veya adı nedeniyle kontrol önerildi.")
-            }
+            val isApk = ext == ".apk"
+            if (ext in reviewExtensions) review++
 
             val beforeFingerprint = fileFingerprint(file)
             val oldHash = cachedHash(file, beforeFingerprint)
@@ -246,10 +277,7 @@ object DeviceStorageScanner {
                 cacheHits++
                 filesHashed++
                 if (installedApk) appsHashed++
-                if (oldHash in knownHashes) {
-                    matches++
-                    addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: ${file.name.take(160)} (SHA-256: $oldHash)")
-                }
+                recordVerdict(file, oldHash, isApk)
                 return
             }
 
@@ -275,10 +303,7 @@ object DeviceStorageScanner {
                     inventoryHadErrors = true
                 }
                 if (installedApk) appsHashed++ else filesHashed++
-                if (hash in knownHashes) {
-                    matches++
-                    addFinding("TEHDİT LİSTESİ EŞLEŞMESİ: ${file.name.take(160)} (SHA-256: $hash)")
-                }
+                recordVerdict(file, hash, isApk)
             } catch (_: SecurityException) {
                 readErrors++
                 inventoryHadErrors = true
@@ -379,6 +404,10 @@ object DeviceStorageScanner {
             appsHashed = appsHashed,
             cacheHits = cacheHits,
             matches = matches,
+            apkThreats = apkThreats,
+            apkSuspicious = apkSuspicious,
+            apkNoKnownThreat = apkNoKnownThreat,
+            apkUnverified = apkUnverified,
             reviewExtensions = review,
             readErrors = readErrors,
             contentBytesRead = contentBytesRead,
