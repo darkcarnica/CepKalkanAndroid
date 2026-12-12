@@ -184,7 +184,7 @@ object DeviceStorageScanner {
         }
         fun rememberHash(file: File, fingerprint: String?, hash: String) {
             if (fingerprint == null) return
-            if (cache.size() >= MAX_CACHE_ENTRIES && !cache.containsKey(cacheKey(file.path))) return
+            if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(cacheKey(file.path))) return
             cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
             newHashesSinceCheckpoint++
             if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
