@@ -18,8 +18,8 @@ object ThreatFeedUpdater {
     const val FEED_URL =
         "https://raw.githubusercontent.com/Jam0k/Public-Feeds-IOCs/main/feeds/hashes.txt"
 
-    private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val READ_TIMEOUT_MS = 30_000
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 12_000
     private const val MAX_DOWNLOAD_BYTES = 2_097_152
 
     @Throws(IOException::class)
