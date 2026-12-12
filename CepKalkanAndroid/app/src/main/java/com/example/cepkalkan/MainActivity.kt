@@ -39,6 +39,7 @@ import java.util.zip.ZipFile
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val databaseExecutor = Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var totalValue: TextView
     private lateinit var filesValue: TextView
@@ -345,7 +346,7 @@ class MainActivity : Activity() {
         }
         isThreatUpdateRunning = true
         details.text = "Çevrimiçi tehdit veri tabanı kontrol ediliyor…"
-        executor.execute {
+        databaseExecutor.execute {
             val result = try {
                 ThreatFeedUpdater.update(applicationContext).message
             } catch (e: Exception) {
@@ -682,6 +683,7 @@ class MainActivity : Activity() {
         cancelRequested = true
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         executor.shutdownNow()
+        databaseExecutor.shutdownNow()
         super.onDestroy()
     }
 
