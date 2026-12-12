@@ -31,19 +31,19 @@ android {
     }
 
     buildTypes {
-        // Temporary test APK: use Android's automatic debug signing.
+        // Test APKs use Android's automatic debug signing unless a stable key is present.
         getByName("debug") {
             if (hasCeriSigning) {
                 signingConfig = signingConfigs.getByName("ceriStable")
             }
         }
-        // Production release still requires the permanent Çeri signing key.
+        // Apply the permanent signature to release builds only when its key is available.
+        // Do not fail configuration of a debug-only build when the release key is absent.
         getByName("release") {
             isMinifyEnabled = false
-            check(hasCeriSigning) {
-                "Permanent Çeri signing key missing. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD GitHub Actions secrets."
+            if (hasCeriSigning) {
+                signingConfig = signingConfigs.getByName("ceriStable")
             }
-            signingConfig = signingConfigs.getByName("ceriStable")
         }
     }
 
