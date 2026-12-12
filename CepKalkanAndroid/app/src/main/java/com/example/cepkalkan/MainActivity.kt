@@ -23,7 +23,9 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.io.ByteArrayOutputStream
@@ -40,12 +42,14 @@ class MainActivity : Activity() {
     private lateinit var filesValue: TextView
     private lateinit var matchValue: TextView
     private lateinit var details: TextView
+    private lateinit var databaseStatusText: TextView
     private lateinit var scanButton: Button
     private lateinit var cancelButton: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var progressDetails: TextView
     @Volatile private var cancelRequested = false
     private var isScanning = false
+    @Volatile private var isThreatUpdateRunning = false
 
     private val bg = Color.rgb(10, 16, 29)
     private val panel = Color.rgb(20, 30, 48)
@@ -56,6 +60,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
+        scheduleThreatDatabaseUpdates()
+        refreshThreatDatabase(force = false)
         if (hasStorageAccess()) {
             scheduleAutomaticScans()
             startScan()
@@ -148,12 +154,16 @@ class MainActivity : Activity() {
         threat.addView(space(5))
         threat.addView(matchValue)
         page.addView(threat)
+        page.addView(space(8))
+        databaseStatusText = label(ThreatHashStore.describe(filesDir), 11f, muted, false)
+        page.addView(databaseStatusText)
 
         page.addView(space(18))
         page.addView(label("ARAÇLAR", 11f, muted, true))
         page.addView(space(8))
+        addAction(page, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
         addAction(page, "APK dosyasını incele", "Seçilen APK için temel statik kontrol") { chooseApk() }
-        addAction(page, "SHA-256 tehdit listesi", "Yerel imza listesini içe aktar") { chooseHashList() }
+        addAction(page, "SHA-256 tehdit listesi", "Ek bir yerel imza listesini içe aktar") { chooseHashList() }
         addAction(page, "Karantina", "Uygulamanın ayırdığı dosya kopyalarını yönet") { showQuarantine() }
         addAction(page, "Otomatik taramayı durdur", "Arka plan taramasını kapat") {
             WorkManager.getInstance(this).cancelUniqueWork(MONITOR)
@@ -258,9 +268,12 @@ class MainActivity : Activity() {
             REQ_HASH -> executor.execute {
                 val result = try {
                     val text = contentResolver.openInputStream(uri)!!.use { readBounded(it, 1_048_576) }
-                    "Tehdit listesi güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
+                    "Elle içe aktarılan liste güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
                 } catch (e: Exception) { "Liste içe aktarılamadı: ${e.message}" }
-                runOnUiThread { details.text = result }
+                runOnUiThread {
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                    details.text = result
+                }
             }
         }
     }
@@ -272,6 +285,47 @@ class MainActivity : Activity() {
             startScan()
         } else if (requestCode == REQ_LEGACY_STORAGE) {
             status.text = "Depolama izni verilmedi"
+        }
+    }
+
+    private fun scheduleThreatDatabaseUpdates() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<ThreatDatabaseUpdateWorker>(24, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            THREAT_DATABASE_WORK,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+    }
+
+    private fun refreshThreatDatabase(force: Boolean) {
+        if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir)) {
+            databaseStatusText.text = ThreatHashStore.describe(filesDir)
+            return
+        }
+        if (isThreatUpdateRunning) {
+            if (force) details.text = "Tehdit veri tabanı güncellemesi zaten sürüyor."
+            return
+        }
+        isThreatUpdateRunning = true
+        details.text = "Çevrimiçi tehdit veri tabanı kontrol ediliyor…"
+        executor.execute {
+            val result = try {
+                ThreatFeedUpdater.update(applicationContext).message
+            } catch (e: Exception) {
+                "Tehdit verisi güncellenemedi: ${e.message ?: e.javaClass.simpleName}. Önceki veri tabanı korundu."
+            }
+            runOnUiThread {
+                isThreatUpdateRunning = false
+                if (!isFinishing && !isDestroyed) {
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                    details.text = result
+                }
+            }
         }
     }
 
@@ -466,6 +520,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val MONITOR = "ceri_automatic_scan"
+        private const val THREAT_DATABASE_WORK = "ceri_daily_threat_database_update"
         private const val REQ_STORAGE = 201
         private const val REQ_LEGACY_STORAGE = 202
         private const val REQ_APK = 203
