@@ -43,6 +43,21 @@ object ApkThreatAnalyzer {
         )
 
         val permissions = info.requestedPermissions?.toSet().orEmpty()
+        val accessibilityService = info.services.orEmpty().any {
+            it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE"
+        }
+        return assessDeclaredCapabilities(info.packageName, permissions, accessibilityService)
+    }
+
+    /**
+     * Pure capability assessment, separated from PackageManager so the risk
+     * thresholds can be unit-tested on every CI build.
+     */
+    internal fun assessDeclaredCapabilities(
+        packageName: String?,
+        permissions: Set<String>,
+        accessibilityService: Boolean
+    ): ApkThreatAssessment {
         val reasons = mutableListOf<String>()
         var score = 0
         var categories = 0
@@ -89,10 +104,6 @@ object ApkThreatAnalyzer {
             categories++
             reasons += "Kamera erişimi"
         }
-
-        val accessibilityService = info.services.orEmpty().any {
-            it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE"
-        }
         if (accessibilityService) {
             score += 3
             categories++
@@ -106,6 +117,6 @@ object ApkThreatAnalyzer {
         } else {
             ApkVerdict.NO_KNOWN_THREAT
         }
-        return ApkThreatAssessment(verdict, info.packageName, score, reasons)
-    }
+        return ApkThreatAssessment(verdict, packageName, score, reasons)
+    }}
 }
