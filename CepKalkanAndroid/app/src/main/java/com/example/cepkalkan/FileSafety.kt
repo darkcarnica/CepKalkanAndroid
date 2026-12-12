@@ -5,30 +5,40 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
-/** Local SHA-256 deny-list. Empty by default: no unknown/third-party reputation service is contacted. */
+/**
+ * Keeps manually imported and online SHA-256 indicators separate.
+ * A failed or incomplete online refresh never replaces the last known-good database.
+ */
 object ThreatHashStore {
-    private const val MAX_DATABASE_BYTES = 1_048_576L
+    private const val MAX_MANUAL_DATABASE_BYTES = 1_048_576L
+    private const val MAX_ONLINE_DATABASE_BYTES = 2_097_152L
+    private const val MIN_ONLINE_SHA256_HASHES = 50
+    private const val MAX_ONLINE_SHA256_HASHES = 100_000
+    private const val ONLINE_FILE_NAME = "threat-hashes-online.txt"
+    private const val MANUAL_FILE_NAME = "threat-hashes.txt"
+    private const val MAX_FEED_AGE_MILLIS = 14L * 24L * 60L * 60L * 1000L
+    private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+    private val databaseLock = Any()
 
-    fun file(filesDir: File): File = File(filesDir, "threat-hashes.txt")
+    fun file(filesDir: File): File = File(filesDir, MANUAL_FILE_NAME)
+    private fun onlineFile(filesDir: File): File = File(filesDir, ONLINE_FILE_NAME)
 
-    fun load(filesDir: File): Set<String> {
-        val db = file(filesDir)
-        if (!db.isFile || db.length() > MAX_DATABASE_BYTES) return emptySet()
-        return try {
-            db.readLines(Charsets.UTF_8)
-                .map { it.substringBefore('#').trim().lowercase(Locale.ROOT) }
-                .filter { it.matches(Regex("[0-9a-f]{64}")) }
-                .toSet()
-        } catch (_: Exception) {
-            emptySet()
-        }
+    /** SHA-256 entries from both trusted online feed and user-imported list. */
+    fun load(filesDir: File): Set<String> = synchronized(databaseLock) {
+        val result = LinkedHashSet<String>()
+        result.addAll(readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES))
+        result.addAll(readHashes(onlineFile(filesDir), MAX_ONLINE_DATABASE_BYTES))
+        result
     }
 
     fun replace(filesDir: File, text: String): Int {
-        require(text.toByteArray(Charsets.UTF_8).size <= MAX_DATABASE_BYTES) {
-            "İmza listesi en fazla 1 MB olabilir."
+        require(text.toByteArray(Charsets.UTF_8).size <= MAX_MANUAL_DATABASE_BYTES) {
+            "Elle içe aktarılan imza listesi en fazla 1 MB olabilir."
         }
         val hashes = text.lineSequence()
             .map { it.substringBefore('#').trim().lowercase(Locale.ROOT) }
@@ -37,25 +47,126 @@ object ThreatHashStore {
         val invalid = hashes.filterNot { it.matches(Regex("[0-9a-f]{64}")) }
         require(invalid.isEmpty()) { "Geçersiz SHA-256 satırı var: ${invalid.firstOrNull() ?: "bilinmiyor"}" }
         require(hashes.isNotEmpty()) { "Listede geçerli SHA-256 kaydı bulunamadı." }
+        val unique = hashes.distinct()
+        atomicReplace(file(filesDir), unique.joinToString("\n", postfix = "\n"))
+        return unique.size
+    }
 
-        val target = file(filesDir)
-        val temp = File(filesDir, "threat-hashes.tmp")
-        val backup = File(filesDir, "threat-hashes.bak")
-        temp.writeText(hashes.distinct().joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+    /**
+     * Accepts the published ThreatCluster plain-text hash feed.
+     * Only SHA-256 rows are used; MD5 and SHA-1 rows are deliberately ignored.
+     */
+    fun replaceOnline(filesDir: File, text: String): Int {
+        require(text.toByteArray(Charsets.UTF_8).size in 1..MAX_ONLINE_DATABASE_BYTES) {
+            "Çevrimiçi veri tabanı boyut sınırını aşıyor veya boş."
+        }
+
+        val generatedLine = text.lineSequence().firstOrNull { it.startsWith("# Generated:") }
+            ?: error("Kaynak veri tabanında oluşturulma tarihi bulunamadı.")
+        val generatedText = generatedLine.substringAfter(':').trim().removeSuffix(" UTC").trim()
+        val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        val generatedAt = parser.parse(generatedText)?.time
+            ?: error("Kaynak veri tabanının tarihi okunamadı.")
+        val now = System.currentTimeMillis()
+        require(generatedAt <= now + DAY_MILLIS) { "Kaynak veri tabanının tarihi gelecekte görünüyor." }
+        require(now - generatedAt <= MAX_FEED_AGE_MILLIS) { "Kaynak veri tabanı 14 günden eski; eski liste korunuyor." }
+
+        val allHashes = ArrayList<String>()
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim().lowercase(Locale.ROOT)
+            if (line.isEmpty() || line.startsWith("#")) continue
+            require(line.matches(Regex("[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}"))) {
+                "Kaynak dosyada geçersiz gösterge satırı var; eski liste korunuyor."
+            }
+            if (line.length == 64) allHashes.add(line)
+        }
+
+        val unique = allHashes.distinct()
+        require(unique.size in MIN_ONLINE_SHA256_HASHES..MAX_ONLINE_SHA256_HASHES) {
+            "Kaynakta beklenen aralıkta SHA-256 kaydı yok (${unique.size}); eski liste korunuyor."
+        }
+
+        val oldCount = readHashes(onlineFile(filesDir), MAX_ONLINE_DATABASE_BYTES).size
+        if (oldCount >= MIN_ONLINE_SHA256_HASHES && unique.size < oldCount / 4) {
+            error("Yeni liste önceki listenin dörtte birinden küçük; olası kaynak hatası nedeniyle eski liste korundu.")
+        }
+
+        val downloadedAt = formatUtc(now)
+        val generatedAtText = formatUtc(generatedAt)
+        val payload = buildString {
+            appendLine("# Çeri online threat hash database")
+            appendLine("# Source: ThreatCluster Public Feeds / Jam0k Public-Feeds-IOCs")
+            appendLine("# License: GPL-3.0; attribution retained")
+            appendLine("# Generated: $generatedAtText")
+            appendLine("# Downloaded: $downloadedAt")
+            appendLine("# SHA-256 count: ${unique.size}")
+            unique.forEach { appendLine(it) }
+        }
+        atomicReplace(onlineFile(filesDir), payload)
+        return unique.size
+    }
+
+    fun shouldRefreshOnline(filesDir: File): Boolean {
+        val database = onlineFile(filesDir)
+        return !database.isFile || database.length() == 0L ||
+            System.currentTimeMillis() - database.lastModified() >= DAY_MILLIS
+    }
+
+    fun describe(filesDir: File): String = synchronized(databaseLock) {
+        val manualCount = readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES).size
+        val online = onlineFile(filesDir)
+        val onlineHashes = readHashes(online, MAX_ONLINE_DATABASE_BYTES)
+        if (!online.isFile || onlineHashes.isEmpty()) {
+            return@synchronized "Çevrimiçi tehdit veri tabanı henüz indirilmedi.\nElle eklenen SHA-256 kaydı: $manualCount"
+        }
+        val generated = online.useLines { lines ->
+            lines.firstOrNull { it.startsWith("# Generated:") }?.substringAfter(':')?.trim()
+        } ?: "Bilinmiyor"
+        val downloaded = online.useLines { lines ->
+            lines.firstOrNull { it.startsWith("# Downloaded:") }?.substringAfter(':')?.trim()
+        } ?: "Bilinmiyor"
+        "Çevrimiçi tehdit imzası: ${onlineHashes.size} SHA-256\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
+    }
+
+    private fun readHashes(file: File, maxBytes: Long): Set<String> {
+        if (!file.isFile || file.length() !in 1..maxBytes) return emptySet()
+        return try {
+            file.readLines(Charsets.UTF_8)
+                .map { it.substringBefore('#').trim().lowercase(Locale.ROOT) }
+                .filter { it.matches(Regex("[0-9a-f]{64}")) }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun atomicReplace(target: File, contents: String) = synchronized(databaseLock) {
+        val parent = target.parentFile ?: error("Veri tabanı klasörü bulunamadı.")
+        if (!parent.exists() && !parent.mkdirs()) error("Veri tabanı klasörü oluşturulamadı.")
+        val temp = File(parent, target.name + ".tmp")
+        val backup = File(parent, target.name + ".bak")
+        temp.writeText(contents, Charsets.UTF_8)
         if (backup.exists()) backup.delete()
         val hadOldFile = target.exists()
         if (hadOldFile && !target.renameTo(backup)) {
             temp.delete()
-            error("Eski imza listesi güvenli biçimde yedeklenemedi.")
+            error("Önceki veri tabanı güvenli biçimde yedeklenemedi.")
         }
         if (!temp.renameTo(target)) {
             temp.delete()
             if (hadOldFile) backup.renameTo(target)
-            error("Yeni imza listesi kaydedilemedi; önceki liste geri alındı.")
+            error("Yeni veri tabanı kaydedilemedi; eski liste geri yüklendi.")
         }
         backup.delete()
-        return hashes.distinct().size
     }
+
+    private fun formatUtc(millis: Long): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(millis))
 }
 
 data class FolderScanSummary(

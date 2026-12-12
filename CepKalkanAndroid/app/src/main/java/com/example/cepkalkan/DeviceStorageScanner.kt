@@ -83,6 +83,8 @@ object DeviceStorageScanner {
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
     private const val CACHE_CHECKPOINT_FILES = 4096
+    private const val MAX_CACHE_ENTRIES = 100_000
+    private const val MAX_CACHE_BYTES = 16L * 1024L * 1024L
 
     private val hashExtensions = setOf(
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
@@ -93,7 +95,7 @@ object DeviceStorageScanner {
     private val suspiciousNameParts = listOf("payload", "dropper", "exploit", "keygen", "crack", "injector")
     private val hexChars = "0123456789abcdef".toCharArray()
 
-    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long)
+    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
 
     fun scan(
         context: Context,
@@ -182,6 +184,7 @@ object DeviceStorageScanner {
         }
         fun rememberHash(file: File, fingerprint: String?, hash: String) {
             if (fingerprint == null) return
+            if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(cacheKey(file.path))) return
             cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
             newHashesSinceCheckpoint++
             if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
@@ -197,6 +200,8 @@ object DeviceStorageScanner {
             contentDigest.reset()
             var countRead = 0L
             var complete = false
+            val prefix = ByteArray(4)
+            var prefixCount = 0
             FileInputStream(file).use { input ->
                 while (true) {
                     if (isCancelled()) break
@@ -206,11 +211,21 @@ object DeviceStorageScanner {
                         break
                     }
                     if (count == 0) continue
+                    if (prefixCount < prefix.size) {
+                        val copied = minOf(prefix.size - prefixCount, count)
+                        System.arraycopy(hashBuffer, 0, prefix, prefixCount, copied)
+                        prefixCount += copied
+                    }
                     contentDigest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
                 }
             }
-            return HashOutcome(if (complete) toHex(contentDigest.digest()) else null, complete, countRead)
+            return HashOutcome(
+                if (complete) toHex(contentDigest.digest()) else null,
+                complete,
+                countRead,
+                complete && isExecutableHeader(prefix, prefixCount)
+            )
         }
         fun inspectFile(file: File, installedApk: Boolean) {
             if (isCancelled()) { cancelled = true; return }
@@ -249,6 +264,10 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
+                if (outcome.executableHeader && ext !in setOf(".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1")) {
+                    review++
+                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
+                }
                 val afterFingerprint = fileFingerprint(file)
                 if (beforeFingerprint != null && beforeFingerprint == afterFingerprint) {
                     rememberHash(file, afterFingerprint, hash)
@@ -272,7 +291,10 @@ object DeviceStorageScanner {
         // Aşama 1: Android'e görünür kurulu uygulamaların APK kaynakları.
         val applications = try {
             context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            readErrors++
+            inventoryHadErrors = true
+            addFinding("Yüklü uygulama listesi okunamadı: ${e.javaClass.simpleName}")
             emptyList()
         }
         appsSeen = applications.size
@@ -306,6 +328,12 @@ object DeviceStorageScanner {
                 if (isCancelled()) { cancelled = true; break }
                 val dir = directories.removeFirst()
                 val canonical = try { dir.canonicalFile } catch (_: Exception) { readErrors++; inventoryHadErrors = true; continue }
+                if (!isInsideStorageRoots(canonical, roots)) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
+                    continue
+                }
                 if (!visitedDirectories.add(canonical.path)) continue
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) { readErrors++; inventoryHadErrors = true; continue }
@@ -314,11 +342,24 @@ object DeviceStorageScanner {
                 // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
                 for (child in children) {
                     if (isCancelled()) { cancelled = true; break }
-                    if (child.isDirectory) {
-                        if (!isBlockedDirectory(child.path) && child.canRead()) directories.addLast(child)
-                    } else if (child.isFile) {
+                    val safeChild = try {
+                        child.canonicalFile
+                    } catch (_: Exception) {
+                        readErrors++
+                        inventoryHadErrors = true
+                        continue
+                    }
+                    if (!isInsideStorageRoots(safeChild, roots)) {
+                        readErrors++
+                        inventoryHadErrors = true
+                        addFinding("Depolama kökü dışına yönlenen dosya bağlantısı atlandı: ${child.name.take(120)}")
+                        continue
+                    }
+                    if (safeChild.isDirectory) {
+                        if (!isBlockedDirectory(safeChild.path) && safeChild.canRead()) directories.addLast(safeChild)
+                    } else if (safeChild.isFile) {
                         filesSeen++
-                        if (processedPaths.add(child.path)) inspectFile(child, false)
+                        if (processedPaths.add(safeChild.path)) inspectFile(safeChild, false)
                         publish()
                     }
                 }
@@ -360,7 +401,6 @@ object DeviceStorageScanner {
             bytes[2] == 'x'.code.toByte() && bytes[3] == 10.toByte()
         ) return true
         if (count >= 2 && bytes[0] == 'M'.code.toByte() && bytes[1] == 'Z'.code.toByte()) return true
-        if (count >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) return true
         if (count >= 2 && bytes[0] == '#'.code.toByte() && bytes[1] == '!'.code.toByte()) return true
         return false
     }
@@ -379,8 +419,10 @@ object DeviceStorageScanner {
     private fun loadCache(context: Context): Properties {
         val properties = Properties()
         val file = File(context.filesDir, CACHE_FILE_NAME)
-        if (file.isFile) {
+        if (file.isFile && file.length() <= MAX_CACHE_BYTES) {
             try { FileInputStream(file).use { properties.load(it) } } catch (_: Exception) { }
+        } else if (file.exists()) {
+            file.delete()
         }
         return properties
     }
@@ -390,6 +432,11 @@ object DeviceStorageScanner {
         val temp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
         try {
             FileOutputStream(temp).use { cache.store(it, "Ceri verified file hashes") }
+            if (temp.length() > MAX_CACHE_BYTES) {
+                temp.delete()
+                target.delete()
+                return
+            }
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
@@ -449,6 +496,14 @@ object DeviceStorageScanner {
         }
 
         return roots.map { (path, label) -> StorageRoot(File(path), label) }
+    }
+
+    private fun isInsideStorageRoots(candidate: File, roots: List<StorageRoot>): Boolean {
+        val path = try { candidate.canonicalPath } catch (_: Exception) { return false }
+        return roots.any { root ->
+            val rootPath = try { root.directory.canonicalPath.trimEnd(File.separatorChar) } catch (_: Exception) { return@any false }
+            path == rootPath || path.startsWith(rootPath + File.separator)
+        }
     }
 
     private fun isBlockedDirectory(path: String): Boolean {
