@@ -442,7 +442,7 @@ class MainActivity : Activity() {
                 val mbFound = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
                 status.text = "Tam tarama sürüyor · ${p.filesDone} dosya"
-                progressDetails.text = "${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Hız: $speed MB/sn · Geçen süre: ${formatDuration(p.elapsedMillis)}"
+                progressDetails.text = "${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Anlık okuma: $speed MB/sn · Geçen süre: ${formatDuration(p.elapsedMillis)}"
             }
         }
     }
