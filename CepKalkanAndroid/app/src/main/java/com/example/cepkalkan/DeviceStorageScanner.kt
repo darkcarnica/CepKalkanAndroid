@@ -256,7 +256,11 @@ object DeviceStorageScanner {
                     val riskDetails = assessment.riskReasons.joinToString("; ")
                     addFinding("ŞÜPHELİ APK: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu kesin virüs kanıtı değildir.")
                 }
-                ApkVerdict.NO_KNOWN_THREAT -> apkNoKnownThreat++
+                ApkVerdict.NO_KNOWN_THREAT -> {
+                    apkNoKnownThreat++
+                    val packageLabel = assessment.packageName ?: "paket adı okunamadı"
+                    addFinding("APK DEĞERLENDİRİLDİ: ${file.name.take(120)} | Paket: $packageLabel — bilinen tehdit imzası veya yüksek riskli izin kombinasyonu bulunamadı. Kesin güvenlik garantisi değildir.")
+                }
                 ApkVerdict.UNVERIFIED -> {
                     apkUnverified++
                     addFinding("APK DOĞRULANAMADI: ${file.name.take(160)} — paket içeriği okunamadı; zararlı olduğu sonucuna varılmadı.")
