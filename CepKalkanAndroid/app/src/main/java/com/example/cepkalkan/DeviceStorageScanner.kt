@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.storage.StorageManager
 import android.os.SystemClock
 import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -112,7 +114,6 @@ object DeviceStorageScanner {
         val cache = loadCache(context)
         val visitedDirectories = HashSet<String>()
         val processedPaths = HashSet<String>()
-        val discoveredPaths = HashSet<String>()
         val findings = mutableListOf<String>()
 
         var filesSeen = 0
@@ -130,6 +131,9 @@ object DeviceStorageScanner {
         var contentBytesRead = 0L
         var discoveredBytes = 0L
         var lastProgressAt = 0L
+        var speedSampleAt = startedAt
+        var speedSampleBytes = 0L
+        var currentBytesPerSecond = 0L
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -139,9 +143,7 @@ object DeviceStorageScanner {
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
-        fun countDiscovered(file: File) {
-            if (!discoveredPaths.add(file.path)) return
-            val size = try { file.length() } catch (_: Exception) { -1L }
+        fun countDiscovered(size: Long) {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
         }
         fun publish(force: Boolean = false) {
@@ -149,7 +151,13 @@ object DeviceStorageScanner {
             if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
             lastProgressAt = now
             val spent = elapsed()
-            val rate = if (spent > 0L) contentBytesRead * 1000L / spent else 0L
+            val sampleElapsed = now - speedSampleAt
+            if (sampleElapsed >= 1_000L) {
+                val sampleBytes = (contentBytesRead - speedSampleBytes).coerceAtLeast(0L)
+                currentBytesPerSecond = sampleBytes * 1000L / sampleElapsed
+                speedSampleAt = now
+                speedSampleBytes = contentBytesRead
+            }
             onProgress(
                 DeviceScanProgress(
                     stage = DeviceScanStage.SCANNING,
@@ -158,7 +166,7 @@ object DeviceStorageScanner {
                     bytesDone = contentBytesRead,
                     totalBytes = discoveredBytes,
                     percent = null,
-                    bytesPerSecond = rate,
+                    bytesPerSecond = currentBytesPerSecond,
                     etaMillis = null,
                     elapsedMillis = spent,
                     appsDone = appsHashed,
@@ -175,20 +183,14 @@ object DeviceStorageScanner {
             pathDigest.reset()
             return toHex(pathDigest.digest(path.toByteArray(Charsets.UTF_8)))
         }
-        fun fileFingerprint(file: File): String? {
-            return try {
-                // One stat call supplies every cache identity field.
-                val stat = Os.stat(file.absolutePath)
-                // Keep the existing cache fingerprint format so saved scan results survive this update.
-                val modifiedMillis = if (Build.VERSION.SDK_INT >= 27) {
-                    stat.st_mtim.tv_sec * 1000L + stat.st_mtim.tv_nsec / 1_000_000L
-                } else {
-                    file.lastModified()
-                }
-                "${stat.st_size}|$modifiedMillis|${stat.st_ino}|${stat.st_ctime}"
-            } catch (_: Exception) {
-                null
+        fun fileFingerprint(stat: StructStat): String {
+            // Reuse the stat already obtained while enumerating the directory.
+            val modifiedMillis = if (Build.VERSION.SDK_INT >= 27) {
+                stat.st_mtim.tv_sec * 1000L + stat.st_mtim.tv_nsec / 1_000_000L
+            } else {
+                stat.st_mtime * 1000L
             }
+            return "${stat.st_size}|$modifiedMillis|${stat.st_ino}|${stat.st_ctime}"
         }
         fun cachedHash(pathKey: String, fingerprint: String?): String? {
             if (fingerprint == null) return null
@@ -275,16 +277,16 @@ object DeviceStorageScanner {
             }
         }
 
-        fun inspectFile(file: File, installedApk: Boolean) {
+        fun inspectFile(file: File, installedApk: Boolean, initialStat: StructStat) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
-            countDiscovered(file)
+            countDiscovered(initialStat.st_size)
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
 
             val pathKey = cacheKey(file.path)
-            val beforeFingerprint = fileFingerprint(file)
+            val beforeFingerprint = fileFingerprint(initialStat)
             val oldHash = cachedHash(pathKey, beforeFingerprint)
             if (oldHash != null) {
                 cacheHits++
@@ -309,8 +311,8 @@ object DeviceStorageScanner {
                     review++
                     addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
                 }
-                val afterFingerprint = fileFingerprint(file)
-                if (beforeFingerprint != null && beforeFingerprint == afterFingerprint) {
+                val afterFingerprint = try { fileFingerprint(Os.stat(file.absolutePath)) } catch (_: Exception) { null }
+                if (afterFingerprint != null && beforeFingerprint == afterFingerprint) {
                     rememberHash(pathKey, afterFingerprint, hash)
                 } else {
                     inventoryHadErrors = true
@@ -344,7 +346,11 @@ object DeviceStorageScanner {
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
-                if (apk.isFile && processedPaths.add(apk.path)) inspectFile(apk, true)
+                val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
+                if (apkStat != null &&
+                    (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG &&
+                    processedPaths.add(apk.path)
+                ) inspectFile(apk, true, apkStat)
                 publish()
             }
             if (cancelled) break
@@ -386,24 +392,56 @@ object DeviceStorageScanner {
                 // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
                 for (child in children) {
                     if (isCancelled()) { cancelled = true; break }
-                    val safeChild = try {
-                        child.canonicalFile
+                    // lstat tells us whether the entry is a symlink and provides size/metadata
+                    // in one call. Normal files no longer need canonicalPath + repeated stat calls.
+                    val childStat = try {
+                        Os.lstat(child.absolutePath)
                     } catch (_: Exception) {
                         readErrors++
                         inventoryHadErrors = true
                         continue
                     }
+                    val childType = childStat.st_mode.toInt() and OsConstants.S_IFMT
+                    val isSymlink = childType == OsConstants.S_IFLNK
+                    val safeChild: File
+                    val effectiveStat: StructStat
+                    if (isSymlink) {
+                        safeChild = try {
+                            child.canonicalFile
+                        } catch (_: Exception) {
+                            readErrors++
+                            inventoryHadErrors = true
+                            continue
+                        }
+                        if (!isInsideStorageRoots(safeChild.path, roots)) {
+                            readErrors++
+                            inventoryHadErrors = true
+                            addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
+                            continue
+                        }
+                        effectiveStat = try {
+                            Os.stat(safeChild.absolutePath)
+                        } catch (_: Exception) {
+                            readErrors++
+                            inventoryHadErrors = true
+                            continue
+                        }
+                    } else {
+                        safeChild = child
+                        effectiveStat = childStat
+                    }
                     if (!isInsideStorageRoots(safeChild.path, roots)) {
                         readErrors++
                         inventoryHadErrors = true
-                        addFinding("Depolama kökü dışına yönlenen dosya bağlantısı atlandı: ${child.name.take(120)}")
+                        addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
                         continue
                     }
-                    if (safeChild.isDirectory) {
-                        if (!isBlockedDirectory(safeChild.path) && safeChild.canRead()) directories.addLast(safeChild)
-                    } else if (safeChild.isFile) {
+                    val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
+                    if (entryType == OsConstants.S_IFDIR) {
+                        if (!isBlockedDirectory(safeChild.path)) directories.addLast(safeChild)
+                    } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen++
-                        if (processedPaths.add(safeChild.path)) inspectFile(safeChild, false)
+                        if (processedPaths.add(safeChild.path)) inspectFile(safeChild, false, effectiveStat)
                         publish()
                     }
                 }
