@@ -363,6 +363,11 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleAutomaticScans() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+        }
         val request = PeriodicWorkRequestBuilder<FolderScanWorker>(12, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -695,6 +700,7 @@ class MainActivity : Activity() {
         private const val REQ_APK = 203
         private const val REQ_HASH = 204
         private const val REQ_RESTORE = 205
+        private const val REQ_NOTIFICATIONS = 206
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }
