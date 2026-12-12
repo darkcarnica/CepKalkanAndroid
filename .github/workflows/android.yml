@@ -4,6 +4,8 @@ run-name: Çeri Android 1.0.3 Security Update Test APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
