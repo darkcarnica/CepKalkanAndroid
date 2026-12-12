@@ -83,6 +83,8 @@ object DeviceStorageScanner {
     private const val MAX_FINDINGS = 150
     private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
     private const val CACHE_CHECKPOINT_FILES = 4096
+    private const val MAX_CACHE_ENTRIES = 100_000
+    private const val MAX_CACHE_BYTES = 16L * 1024L * 1024L
 
     private val hashExtensions = setOf(
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
@@ -182,6 +184,7 @@ object DeviceStorageScanner {
         }
         fun rememberHash(file: File, fingerprint: String?, hash: String) {
             if (fingerprint == null) return
+            if (cache.size() >= MAX_CACHE_ENTRIES && !cache.containsKey(cacheKey(file.path))) return
             cache.setProperty(cacheKey(file.path), "$fingerprint|$hash")
             newHashesSinceCheckpoint++
             if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
@@ -288,7 +291,10 @@ object DeviceStorageScanner {
         // Aşama 1: Android'e görünür kurulu uygulamaların APK kaynakları.
         val applications = try {
             context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            readErrors++
+            inventoryHadErrors = true
+            addFinding("Yüklü uygulama listesi okunamadı: ${e.javaClass.simpleName}")
             emptyList()
         }
         appsSeen = applications.size
@@ -413,8 +419,10 @@ object DeviceStorageScanner {
     private fun loadCache(context: Context): Properties {
         val properties = Properties()
         val file = File(context.filesDir, CACHE_FILE_NAME)
-        if (file.isFile) {
+        if (file.isFile && file.length() <= MAX_CACHE_BYTES) {
             try { FileInputStream(file).use { properties.load(it) } } catch (_: Exception) { }
+        } else if (file.exists()) {
+            file.delete()
         }
         return properties
     }
@@ -424,6 +432,11 @@ object DeviceStorageScanner {
         val temp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
         try {
             FileOutputStream(temp).use { cache.store(it, "Ceri verified file hashes") }
+            if (temp.length() > MAX_CACHE_BYTES) {
+                temp.delete()
+                target.delete()
+                return
+            }
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
