@@ -330,7 +330,7 @@ class MainActivity : Activity() {
             .build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             THREAT_DATABASE_WORK,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.KEEP,
             request
         )
     }
