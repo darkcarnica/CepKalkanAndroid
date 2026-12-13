@@ -32,14 +32,12 @@ android {
     }
 
     buildTypes {
-        // Test APKs use Android's automatic debug signing unless a stable key is present.
+        // Debug/test APKs always use Android's dedicated debug key.
+        // Never expose the Play upload certificate on test APK artifacts.
         getByName("debug") {
-            if (hasCeriSigning) {
-                signingConfig = signingConfigs.getByName("ceriStable")
-            }
+            // Keep the Android Gradle Plugin's default debug signing configuration.
         }
-        // Apply the permanent signature to release builds only when its key is available.
-        // Do not fail configuration of a debug-only build when the release key is absent.
+        // Only Play release bundles use the private upload key.
         getByName("release") {
             isMinifyEnabled = false
             if (hasCeriSigning) {
