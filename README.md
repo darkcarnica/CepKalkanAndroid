@@ -1,6 +1,6 @@
 # Çeri Android
 
-**Çeri 1.2.0** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
+**Çeri 1.3.0** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
@@ -17,6 +17,7 @@
 - Installed-app security audit: explainable risk combinations across sensitive permissions, accessibility services, debug/test flags, old target API levels, exposed components, install source, and signing-certificate SHA-256 fingerprints.
 - Native YARA-X scans APK/ZIP container files and selected inner entries (AndroidManifest, DEX, native libraries and assets) using local Android capability-correlation rules and user-imported `.yar` files. These are review signals, not malware verdicts; a harmless built-in marker validates the engine.
 - Local URL heuristics and optional Google Web Risk lookup. API key is encrypted with Android Keystore; full URL is sent only after user confirmation.
+- A redesigned security-center dashboard with a one-touch Smart Scan, explainable protection modules, scan telemetry, and a separate advanced-tools area.
 - Wi-Fi encryption/connectivity audit, local notification-preview scam heuristics, opt-in Download-folder monitoring for newly written APK/archive files, and opt-in IPv4/UDP DNS filter VPN using DNS-over-TLS and a user-imported domain blocklist.
 - APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, shared package-risk scoring, and signing-certificate SHA-256 fingerprint.
 - Manual, user-confirmed APK quarantine into app-private storage; restore/export and delete controls.
