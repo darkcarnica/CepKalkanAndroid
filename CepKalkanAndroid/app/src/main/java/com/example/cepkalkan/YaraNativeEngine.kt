@@ -28,10 +28,11 @@ internal data class YaraScanResult(
  */
 internal object YaraNativeEngine {
     private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
-    private const val SCAN_TIMEOUT_SECONDS = 4
-    private const val MAX_ARCHIVE_ENTRY_BYTES = 48L * 1024L * 1024L
-    private const val MAX_ARCHIVE_TOTAL_BYTES = 128L * 1024L * 1024L
-    private const val MAX_ARCHIVE_ENTRIES = 64
+    private const val SCAN_TIMEOUT_SECONDS = 3
+    private const val MAX_ARCHIVE_ENTRY_BYTES = 32L * 1024L * 1024L
+    private const val MAX_ARCHIVE_TOTAL_BYTES = 64L * 1024L * 1024L
+    private const val MAX_ARCHIVE_ENTRIES = 32
+    private const val MAX_ARCHIVE_SCAN_TIME_MS = 15_000L
     private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip")
     private val candidateExtensions = setOf(
         "apk", "apks", "xapk", "dex", "jar", "so", "elf", "exe", "dll",
@@ -155,7 +156,7 @@ internal object YaraNativeEngine {
         }
     }
 
-    private data class ArchiveBudget(var entries: Int = 0, var bytes: Long = 0L)
+    private data class ArchiveBudget(var entries: Int = 0, var bytes: Long = 0L, val startedAtMs: Long = System.currentTimeMillis())
 
     fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
@@ -216,6 +217,7 @@ internal object YaraNativeEngine {
                     val entry = entries.nextElement()
                     if (entry.isDirectory) continue
                     if (budget.entries >= MAX_ARCHIVE_ENTRIES) break
+                    if (System.currentTimeMillis() - budget.startedAtMs >= MAX_ARCHIVE_SCAN_TIME_MS) break
                     if (!shouldScanArchiveEntry(entry)) continue
                     if (entry.size > MAX_ARCHIVE_ENTRY_BYTES) continue
                     if (budget.bytes >= MAX_ARCHIVE_TOTAL_BYTES) break

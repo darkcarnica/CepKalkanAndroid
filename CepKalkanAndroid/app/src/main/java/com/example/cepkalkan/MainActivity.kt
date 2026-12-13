@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var isScanning = false
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
+    private var pendingDownloadProtectionStart = false
     @Volatile private var isAppAuditRunning = false
 
     private data class ApkInspectionResult(
@@ -384,6 +385,15 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATIONS && pendingDownloadProtectionStart) {
+            pendingDownloadProtectionStart = false
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                startDownloadProtectionNow()
+            } else {
+                details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
+            }
+            return
+        }
         if (requestCode == REQ_LEGACY_STORAGE && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             scheduleAutomaticScans()
             startScan()
@@ -742,6 +752,18 @@ class MainActivity : Activity() {
             showAccessExplanation()
             return
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownloadProtectionStart = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+            details.text = "İndirme uyarılarının görünebilmesi için bildirim izni gerekiyor."
+            return
+        }
+        startDownloadProtectionNow()
+    }
+
+    private fun startDownloadProtectionNow() {
         val intent = Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         details.text = "Çeri indirilenler koruması başlatılıyor. Kapsam: erişilebilir ortak Download klasörleri ve alt klasörleri. Bu, tüm uygulamalar için sistem çapında on-access koruma değildir."
