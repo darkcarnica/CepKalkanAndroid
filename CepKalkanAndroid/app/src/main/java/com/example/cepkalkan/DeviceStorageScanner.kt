@@ -192,7 +192,7 @@ object DeviceStorageScanner {
                 currentCpuPercentTotal = (currentCpuPercentOneCore / cpuCores).coerceIn(0, 100)
                 cpuSampleAt = now
                 cpuSampleTimeMs = processCpuNow
-                currentMemoryPssMb = Debug.getPss().coerceAtLeast(0) / 1024
+                currentMemoryPssMb = (Debug.getPss().coerceAtLeast(0L) / 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 currentMemoryPercentRam = ((currentMemoryPssMb.toLong() * 1024L * 1024L * 100L) / totalRamBytes).toInt().coerceIn(0, 100)
             }
             onProgress(
