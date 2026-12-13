@@ -6,10 +6,15 @@ import org.revengi.abhi.yarax.Compiler
 import org.revengi.abhi.yarax.Rules
 import org.revengi.abhi.yarax.Scanner
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 
 internal data class YaraRuleMatch(
     val ruleName: String,
-    val severity: String
+    val severity: String,
+    val sourceName: String? = null
 )
 
 internal data class YaraScanResult(
@@ -24,6 +29,10 @@ internal data class YaraScanResult(
 internal object YaraNativeEngine {
     private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
     private const val SCAN_TIMEOUT_SECONDS = 4
+    private const val MAX_ARCHIVE_ENTRY_BYTES = 48L * 1024L * 1024L
+    private const val MAX_ARCHIVE_TOTAL_BYTES = 128L * 1024L * 1024L
+    private const val MAX_ARCHIVE_ENTRIES = 64
+    private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip")
     private val candidateExtensions = setOf(
         "apk", "apks", "xapk", "dex", "jar", "so", "elf", "exe", "dll",
         "bin", "sh", "js", "vbs", "ps1", "hta", "msi", "zip", "7z"
@@ -120,12 +129,24 @@ internal object YaraNativeEngine {
         if (!initialize(context)) return "YARA-X başlatılamadı: " + (initializationError ?: "bilinmeyen hata")
         val testFile = File(context.cacheDir, "ceri-yara-engine-self-test.bin")
         return try {
-            testFile.writeText("Çeri harmless scanner validation: EICAR-STANDARD-ANTIVIRUS-TEST-FILE", Charsets.US_ASCII)
-            val result = scanFile(testFile)
-            if (result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }) {
-                "YARA-X motoru çalışıyor. Zararsız test işareti bulundu; bu gerçek zararlı yazılım testi değildir."
+            testFile.writeText(
+                "EICAR-STANDARD-ANTIVIRUS-TEST-FILE\\n" +
+                    "android.permission.SEND_SMS\\n" +
+                    "android.permission.READ_SMS\\n" +
+                    "android.permission.SYSTEM_ALERT_WINDOW\\n" +
+                    "android.permission.BIND_ACCESSIBILITY_SERVICE\\n" +
+                    "dalvik/system/DexClassLoader\\n" +
+                    "android.permission.REQUEST_INSTALL_PACKAGES",
+                Charsets.US_ASCII
+            )
+            val result = scanFile(context, testFile)
+            val markerFound = result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }
+            val androidRuleFound = result.matches.any { it.ruleName == "Ceri_Android_SMS_Overlay_Accessibility_Combination" }
+            if (markerFound && androidRuleFound) {
+                "YARA-X motoru çalışıyor. Zararsız test dosyasında test imzası ve Android risk kuralı bulundu; bu gerçek zararlı yazılım testi değildir."
             } else {
-                "YARA-X testi tamamlandı fakat test kuralı eşleşmedi: " + (result.error ?: "eşleşme yok")
+                "YARA-X testi tamamlandı ancak beklenen kuralların tamamı eşleşmedi. EICAR test=" +
+                    markerFound + ", Android kural testi=" + androidRuleFound + ", hata=" + (result.error ?: "yok")
             }
         } catch (e: Exception) {
             "YARA-X test hatası: " + (e.message ?: e.javaClass.simpleName)
@@ -134,42 +155,147 @@ internal object YaraNativeEngine {
         }
     }
 
-    fun scanFile(file: File): YaraScanResult {
+    private data class ArchiveBudget(var entries: Int = 0, var bytes: Long = 0L)
+
+    fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
         val rules = compiledRules
             ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı")
         return try {
-            var scanner = scannerLocal.get()
-            if (scanner == null || !scanner.isOpen) {
-                scanner = Scanner(rules)
-                scanner.setTimeout(SCAN_TIMEOUT_SECONDS)
-                scanner.setMaxMatchesPerPattern(16)
-                scanner.useMmap(true)
-                scannerLocal.set(scanner)
-            }
-            val result = JSONObject(scanner.scanFile(file.absolutePath))
-            if (result.has("error")) {
-                YaraScanResult(emptyList(), result.optString("error"))
-            } else {
-                val array = result.optJSONArray("matches")
-                val matches = buildList {
-                    if (array != null) {
-                        for (index in 0 until array.length()) {
-                            val item = array.optJSONObject(index) ?: continue
-                            val metadata = item.optJSONObject("metadata")
-                            add(
-                                YaraRuleMatch(
-                                    ruleName = item.optString("identifier", "unknown").take(120),
-                                    severity = metadata?.optString("ceri_severity", "review")?.take(24) ?: "review"
-                                )
-                            )
-                        }
-                    }
-                }
-                YaraScanResult(matches.distinctBy { it.ruleName })
-            }
+            val scanner = scannerFor(rules)
+            val extractDir = File(context.cacheDir, "yara-extract")
+            if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
+            val matches = linkedMapOf<String, YaraRuleMatch>()
+            val raw = scanPath(scanner, file, matches, ArchiveBudget(), depth = 0, tempDir = extractDir)
+            YaraScanResult(
+                matches.values.toList(),
+                raw
+            )
         } catch (error: Throwable) {
             YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun scannerFor(rules: Rules): Scanner {
+        var scanner = scannerLocal.get()
+        if (scanner == null || !scanner.isOpen) {
+            scanner = Scanner(rules)
+            scanner.setTimeout(SCAN_TIMEOUT_SECONDS)
+            scanner.setMaxMatchesPerPattern(16)
+            scanner.useMmap(true)
+            scannerLocal.set(scanner)
+        }
+        return scanner
+    }
+
+    private fun scanPath(
+        scanner: Scanner,
+        file: File,
+        matches: MutableMap<String, YaraRuleMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File
+    ): String? {
+        addMatches(matches, scanner.scanFile(file.absolutePath), null)
+        if (depth >= 2 || file.extension.lowercase() !in archiveExtensions) return null
+        return scanArchive(scanner, file, matches, budget, depth, tempDir)
+    }
+
+    private fun scanArchive(
+        scanner: Scanner,
+        archive: File,
+        matches: MutableMap<String, YaraRuleMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File
+    ): String? {
+        try {
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    if (budget.entries >= MAX_ARCHIVE_ENTRIES) break
+                    if (!shouldScanArchiveEntry(entry)) continue
+                    if (entry.size > MAX_ARCHIVE_ENTRY_BYTES) continue
+                    if (budget.bytes >= MAX_ARCHIVE_TOTAL_BYTES) break
+
+                    budget.entries++
+                    val remaining = (MAX_ARCHIVE_TOTAL_BYTES - budget.bytes)
+                        .coerceAtMost(MAX_ARCHIVE_ENTRY_BYTES)
+                    val suffix = entry.name.substringAfterLast('.', "bin")
+                        .lowercase()
+                        .filter { it.isLetterOrDigit() }
+                        .take(8)
+                        .ifBlank { "bin" }
+                    val temp = File.createTempFile("entry-", ".$suffix", tempDir)
+                    try {
+                        var written = 0L
+                        val copied = zip.getInputStream(entry).use { input ->
+                            FileOutputStream(temp).use { output ->
+                                val buffer = ByteArray(32 * 1024)
+                                var valid = true
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    written += count
+                                    if (written > remaining) {
+                                        valid = false
+                                        break
+                                    }
+                                    output.write(buffer, 0, count)
+                                }
+                                valid
+                            }
+                        }
+                        if (!copied) continue
+                        budget.bytes += written
+                        addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                        if (temp.extension.lowercase() in archiveExtensions && depth < 1) {
+                            scanArchive(scanner, temp, matches, budget, depth + 1, tempDir)
+                        }
+                    } finally {
+                        temp.delete()
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            return "YARA arşiv içeriği taranamadı: " + (error.message ?: error.javaClass.simpleName)
+        }
+        return null
+    }
+
+    private fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
+        val name = entry.name.lowercase()
+        return name == "androidmanifest.xml" ||
+            name.endsWith(".dex") ||
+            name.endsWith(".so") ||
+            name.endsWith(".jar") ||
+            name.endsWith(".apk") ||
+            name.startsWith("assets/")
+    }
+
+    private fun addMatches(
+        destination: MutableMap<String, YaraRuleMatch>,
+        json: String,
+        sourceName: String?
+    ) {
+        val result = JSONObject(json)
+        if (result.has("error")) return
+        val array = result.optJSONArray("matches") ?: return
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val metadata = item.optJSONObject("metadata")
+            val name = item.optString("identifier", "unknown").take(120)
+            val key = if (sourceName == null) name else "$name@$sourceName"
+            destination.putIfAbsent(
+                key,
+                YaraRuleMatch(
+                    ruleName = name,
+                    severity = metadata?.optString("ceri_severity", "review")?.take(24) ?: "review",
+                    sourceName = sourceName
+                )
+            )
         }
     }
 
