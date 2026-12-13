@@ -115,7 +115,6 @@ object DeviceStorageScanner {
         val knownHashes = ThreatHashStore.load(context.filesDir)
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
-        val processedPaths = HashSet<String>()
         val findings = mutableListOf<String>()
 
         var filesSeen = 0
@@ -365,7 +364,6 @@ object DeviceStorageScanner {
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat != null &&
                     (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG &&
-                    processedPaths.add(apk.path)
                 ) inspectFile(apk, true, apkStat)
                 publish()
             }
@@ -457,7 +455,7 @@ object DeviceStorageScanner {
                         if (!isBlockedDirectory(safeChild.path)) directories.addLast(safeChild)
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen++
-                        if (processedPaths.add(safeChild.path)) inspectFile(safeChild, false, effectiveStat)
+                        inspectFile(safeChild, false, effectiveStat)
                         publish()
                     }
                 }
