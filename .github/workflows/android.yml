@@ -81,10 +81,10 @@ jobs:
               echo "Persistent Çeri signing key configured."
             else
               rm -f "$KEYSTORE"
-              echo "::warning::The signing secret could not be decoded or verified. Using a temporary CI debug key for this build."
+              echo "::notice::The signing secret could not be decoded or verified; this test APK uses a temporary CI debug key."
             fi
           else
-            echo "::warning::Persistent signing secrets are not available; this APK will use a temporary CI debug key."
+            echo "::notice::Persistent signing secrets are not configured; this test APK uses a temporary CI debug key. Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD to enable stable update signing."
           fi
 
       - name: Prepare empty optional YARA-X annotation metadata
@@ -124,7 +124,7 @@ jobs:
             echo "KVM hardware acceleration is available."
           else
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
-            echo "::warning::KVM is unavailable. Allowing Android Emulator software CPU emulation (TCG) as a fallback."
+            echo "::notice::KVM is unavailable; the emulator is using the software CPU emulation (TCG) fallback."
           fi
 
       - name: Run native YARA-X instrumentation tests on emulator
@@ -138,16 +138,7 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set +e
-            gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations connectedDebugAndroidTest --stacktrace --info > "$GITHUB_WORKSPACE/ceri-emulator-test.log" 2>&1
-            TEST_STATUS=$?
-            cat "$GITHUB_WORKSPACE/ceri-emulator-test.log"
-            if [ "$TEST_STATUS" -ne 0 ]; then
-              adb logcat -d -t 10000 > "$GITHUB_WORKSPACE/ceri-emulator-logcat.txt" 2>&1 || true
-              find CepKalkanAndroid/app/build -type f \( -name '*.xml' -o -name '*.html' \) -path '*androidTest*' -print || true
-            fi
-            exit "$TEST_STATUS"
+          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
 
       - name: Upload Android instrumentation test reports
         if: always()
@@ -157,9 +148,7 @@ jobs:
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
-            ceri-emulator-test.log
-            ceri-emulator-logcat.txt
-          if-no-files-found: warn
+           if-no-files-found: warn
           retention-days: 14
 
 
