@@ -11,8 +11,7 @@ internal object DomainBlocklist {
     private const val MAX_BYTES = 2L * 1024L * 1024L
     private const val MAX_DOMAINS = 100_000
     private val lock = Any()
-    @Volatile private var cachedModified = Long.MIN_VALUE
-    @Volatile private var cachedDomains: Set<String> = emptySet()
+    private val fileCache = HashMap<String, Pair<Long, Set<String>>>()
 
     fun replace(context: Context, contents: String): Int {
         require(contents.toByteArray(Charsets.UTF_8).size in 1..MAX_BYTES) {
@@ -22,23 +21,17 @@ internal object DomainBlocklist {
         require(domains.isNotEmpty()) { "Listede geçerli alan adı bulunamadı." }
         require(domains.size <= MAX_DOMAINS) { "Alan adı listesi 100.000 kaydı aşıyor." }
         atomicWrite(file(context), domains.sorted().joinToString("\n", postfix = "\n"))
-        synchronized(lock) {
-            cachedDomains = domains
-            cachedModified = file(context).lastModified()
-        }
+        invalidate(file(context))
         return domains.size
     }
 
     fun add(context: Context, rawDomain: String): Boolean {
         val domain = normalize(rawDomain) ?: return false
-        val set = load(context).toMutableSet()
-        if (!set.add(domain)) return false
+        val set = loadFile(file(context)).toMutableSet()
+        if (domain in loadFile(onlineFile(context)) || !set.add(domain)) return false
         require(set.size <= MAX_DOMAINS) { "Alan adı listesi 100.000 kaydı aşıyor." }
         atomicWrite(file(context), set.sorted().joinToString("\n", postfix = "\n"))
-        synchronized(lock) {
-            cachedDomains = set
-            cachedModified = file(context).lastModified()
-        }
+        invalidate(file(context))
         return true
     }
 
@@ -57,22 +50,93 @@ internal object DomainBlocklist {
 
     fun count(context: Context): Int = load(context).size
 
-    private fun load(context: Context): Set<String> {
-        val target = file(context)
+    private fun load(context: Context): Set<String> =
+        loadFile(file(context)) + loadFile(onlineFile(context))
+
+    private fun loadFile(target: File): Set<String> {
+        val key = target.absolutePath
         val modified = target.lastModified()
-        if (modified == cachedModified) return cachedDomains
         synchronized(lock) {
-            val latest = target.lastModified()
-            if (latest == cachedModified) return cachedDomains
-            cachedDomains = if (target.isFile && target.length() <= MAX_BYTES) {
+            val cached = fileCache[key]
+            if (cached != null && cached.first == modified) return cached.second
+            val domains = if (target.isFile && target.length() <= MAX_BYTES) {
                 runCatching { target.readLines(Charsets.UTF_8).flatMap { parseLine(it) }.toSet() }.getOrDefault(emptySet())
             } else emptySet()
-            cachedModified = latest
-            return cachedDomains
+            fileCache[key] = modified to domains
+            return domains
         }
     }
 
+    /** Replaces only the online list; manually imported and blocked domains remain separate. */
+    fun replaceOnline(context: Context, contents: String): Int {
+        require(contents.toByteArray(Charsets.UTF_8).size in 1..MAX_BYTES) {
+            "Çevrimiçi alan adı listesi boş veya 2 MB sınırını aşıyor."
+        }
+        val generatedLine = contents.lineSequence().firstOrNull { it.startsWith("# Generated:") }
+            ?: error("Alan adı kaynağında üretim tarihi bulunamadı.")
+        val generatedText = generatedLine.substringAfter(':').trim().removeSuffix(" UTC").trim()
+        val parser = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        val generatedAt = parser.parse(generatedText)?.time ?: error("Alan adı listesi tarihi okunamadı.")
+        val now = System.currentTimeMillis()
+        require(generatedAt <= now + 24L * 60L * 60L * 1000L) { "Alan adı listesi tarihi gelecekte görünüyor." }
+        require(now - generatedAt <= 14L * 24L * 60L * 60L * 1000L) {
+            "Alan adı listesi 14 günden eski; önceki çalışan liste korunuyor."
+        }
+        val domains = contents.lineSequence()
+            .flatMap { parseLine(it).asSequence() }
+            .filterNot { isIpAddress(it) }
+            .distinct()
+            .toList()
+        require(domains.size in 50..100_000) {
+            "Kaynakta beklenen aralıkta alan adı bulunamadı (${domains.size}); önceki liste korunuyor."
+        }
+        val target = onlineFile(context)
+        val previousCount = loadFile(target).size
+        if (previousCount >= 50 && domains.size < previousCount / 4) {
+            error("Yeni alan adı listesi önceki listenin dörtte birinden küçük; önceki liste korundu.")
+        }
+        val downloaded = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date(now))
+        val payload = buildString {
+            appendLine("# Çeri online domain protection feed")
+            appendLine("# Source: ThreatCluster / Jam0k Public-Feeds-IOCs")
+            appendLine("# License: GPL-3.0; TLP:CLEAR")
+            appendLine("# Generated: ${generatedText} UTC")
+            appendLine("# Downloaded: ${downloaded}")
+            appendLine("# Domain count: ${domains.size}")
+            domains.forEach { appendLine(it) }
+        }
+        atomicWrite(target, payload)
+        invalidate(target)
+        return domains.size
+    }
+
+    fun shouldRefreshOnline(context: Context): Boolean {
+        val target = onlineFile(context)
+        return !target.isFile || target.length() == 0L ||
+            System.currentTimeMillis() - target.lastModified() >= 24L * 60L * 60L * 1000L
+    }
+
+    fun describe(context: Context): String {
+        val online = onlineFile(context)
+        val onlineCount = loadFile(online).size
+        val manualCount = loadFile(file(context)).size
+        if (onlineCount == 0) return "Çevrimiçi alan adı engel listesi henüz indirilmedi.\nElle eklenen alan adı: ${manualCount}"
+        val generated = online.useLines { it.firstOrNull { line -> line.startsWith("# Generated:") }?.substringAfter(':')?.trim() } ?: "Bilinmiyor"
+        val downloaded = online.useLines { it.firstOrNull { line -> line.startsWith("# Downloaded:") }?.substringAfter(':')?.trim() } ?: "Bilinmiyor"
+        return "Çevrimiçi zararlı alan adı: ${onlineCount}\nKaynak verinin tarihi: ${generated}\nSon indirme: ${downloaded}\nElle eklenen alan adı: ${manualCount}"
+    }
+
+    private fun invalidate(target: File) = synchronized(lock) {
+        fileCache.remove(target.absolutePath)
+    }
+
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
+    private fun onlineFile(context: Context) = File(context.filesDir, "ceri-online-domains.txt")
 
     private fun parseLine(raw: String): List<String> {
         val line = raw.substringBefore('#').trim()

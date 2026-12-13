@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
+    private var pendingMessageFraudAccess = false
     private var pendingSmartScanStart = false
     @Volatile private var isAppAuditRunning = false
 
@@ -319,7 +320,7 @@ class MainActivity : Activity() {
         val databaseCard = card().apply { setPadding(dp(14), dp(13), dp(14), dp(13)) }
         databaseCard.addView(label("TEHDİT VERİTABANI", 10f, mint, true))
         databaseCard.addView(space(5))
-        databaseStatusText = label(ThreatHashStore.describe(filesDir), 11f, muted, false)
+        databaseStatusText = label(ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this), 11f, muted, false)
         databaseCard.addView(databaseStatusText)
         page.addView(databaseCard)
         page.addView(space(20))
@@ -345,6 +346,7 @@ class MainActivity : Activity() {
         advancedTools.addView(space(9))
         addAction(advancedTools, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
         addAction(advancedTools, "Yüklü uygulamaları denetle", "Riskli izin birleşimleri, uygulama imzaları ve paket ayarlarını incele") { runInstalledAppAudit() }
+        addAction(advancedTools, "Tehdit listelerini şimdi güncelle", "SHA-256 ve zararlı alan adı kaynaklarını yenile") { refreshThreatDatabase(force = true) }
         addAction(advancedTools, "YARA-X kurallarını içe aktar", "Özel .yar dosyalarını cihazda doğrula ve ekle") { chooseYaraRules() }
         addAction(advancedTools, "YARA-X motorunu test et", "Zararsız test işaretiyle motoru doğrula") { runYaraSelfTest() }
         addAction(advancedTools, "Web Risk API anahtarını ayarla", "Anahtarı Android Keystore ile şifreli sakla") { promptWebRiskKey() }
@@ -548,7 +550,7 @@ class MainActivity : Activity() {
                     "Elle içe aktarılan liste güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
                 } catch (e: Exception) { "Liste içe aktarılamadı: ${e.message}" }
                 runOnUiThread {
-                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this)
                     details.text = result
                 }
             }
@@ -557,12 +559,17 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIFICATIONS && pendingDownloadProtectionStart) {
-            pendingDownloadProtectionStart = false
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                startDownloadProtectionNow()
-            } else {
-                details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
+        if (requestCode == REQ_NOTIFICATIONS) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            if (pendingDownloadProtectionStart) {
+                pendingDownloadProtectionStart = false
+                if (granted) startDownloadProtectionNow()
+                else details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
+            }
+            if (pendingMessageFraudAccess) {
+                pendingMessageFraudAccess = false
+                if (granted) openMessageNotificationSettings()
+                else details.text = "Bildirim izni verilmedi; mesaj dolandırıcılık uyarıları açılmadı."
             }
             return
         }
@@ -589,7 +596,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshThreatDatabase(force: Boolean) {
-        if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir)) {
+        if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
             databaseStatusText.text = ThreatHashStore.describe(filesDir)
             return
         }
@@ -600,10 +607,12 @@ class MainActivity : Activity() {
         isThreatUpdateRunning = true
         details.text = "Çevrimiçi tehdit veri tabanı kontrol ediliyor…"
         databaseExecutor.execute {
-            val result = try {
-                ThreatFeedUpdater.update(applicationContext).message
-            } catch (e: Exception) {
-                "Tehdit verisi güncellenemedi: ${e.message ?: e.javaClass.simpleName}. Önceki veri tabanı korundu."
+            val hashResult = runCatching { ThreatFeedUpdater.update(applicationContext).message }
+            val domainResult = runCatching { DomainThreatFeedUpdater.update(applicationContext).message }
+            val result = buildString {
+                appendLine(hashResult.getOrElse { "SHA-256 kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                appendLine(domainResult.getOrElse { "Alan adı kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                if (hashResult.isFailure || domainResult.isFailure) appendLine("Hata durumunda önceki doğrulanmış veri korunur.")
             }
             runOnUiThread {
                 isThreatUpdateRunning = false
@@ -947,11 +956,23 @@ class MainActivity : Activity() {
             details.text = "Mesaj dolandırıcılık bildirimi denetimi etkin. Önizlemeler cihazda incelenir; içerik saklanmaz veya gönderilmez."
             return
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingMessageFraudAccess = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+            details.text = "Çeri'nin şüpheli mesaj uyarılarını gösterebilmesi için bildirim izni gerekiyor."
+            return
+        }
+        openMessageNotificationSettings()
+    }
+
+    private fun openMessageNotificationSettings() {
         AlertDialog.Builder(this)
-            .setTitle("Bildirim erişimi gerekli")
-            .setMessage("Çeri yalnızca mesaj benzeri bildirim önizlemelerini cihaz üzerinde analiz eder. Mesaj metni kaydedilmez ve sunucuya gönderilmez. SMS veritabanını doğrudan okumaz veya mesajları engellemez. İzni Android ayarlarından istediğin zaman kapatabilirsin.")
+            .setTitle("Mesaj bildirim erişimi")
+            .setMessage("Çeri yalnızca mesaj benzeri bildirim önizlemelerini cihaz üzerinde analiz eder. Mesaj metni kaydedilmez ve sunucuya gönderilmez. SMS veritabanını doğrudan okuyamaz veya SMS gönderimini durduramaz. Android ayarlarında Çeri'ye Bildirim Erişimi izni ver.")
             .setNegativeButton("İptal", null)
-            .setPositiveButton("Android ayarlarını aç") { _, _ ->
+            .setPositiveButton("Bildirim ayarlarını aç") { _, _ ->
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
             .show()
