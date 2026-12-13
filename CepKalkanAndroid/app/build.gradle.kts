@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.cepkalkan"
         minSdk = 24
         targetSdk = 37
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 25
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -31,19 +31,12 @@ android {
     }
 
     buildTypes {
-        // Test APKs use Android's automatic debug signing unless a stable key is present.
         getByName("debug") {
-            if (hasCeriSigning) {
-                signingConfig = signingConfigs.getByName("ceriStable")
-            }
+            if (hasCeriSigning) signingConfig = signingConfigs.getByName("ceriStable")
         }
-        // Apply the permanent signature to release builds only when its key is available.
-        // Do not fail configuration of a debug-only build when the release key is absent.
         getByName("release") {
             isMinifyEnabled = false
-            if (hasCeriSigning) {
-                signingConfig = signingConfigs.getByName("ceriStable")
-            }
+            if (hasCeriSigning) signingConfig = signingConfigs.getByName("ceriStable")
         }
     }
 
