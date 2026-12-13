@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.cepkalkan"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20
-        versionName = "1.0.6"
+        versionCode = 21
+        versionName = "1.0.7"
     }
 
     signingConfigs {
