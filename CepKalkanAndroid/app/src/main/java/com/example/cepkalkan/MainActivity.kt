@@ -638,7 +638,7 @@ class MainActivity : Activity() {
 
     private fun refreshThreatDatabase(force: Boolean) {
         if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
-            databaseStatusText.text = ThreatHashStore.describe(filesDir)
+            databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
             return
         }
         if (isThreatUpdateRunning) {
@@ -658,7 +658,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 isThreatUpdateRunning = false
                 if (!isFinishing && !isDestroyed) {
-                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
                     details.text = result
                 }
             }

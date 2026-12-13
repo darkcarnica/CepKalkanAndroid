@@ -11,7 +11,11 @@ internal object DomainBlocklist {
     private const val MAX_BYTES = 2L * 1024L * 1024L
     private const val MAX_DOMAINS = 100_000
     private val lock = Any()
-    private val fileCache = HashMap<String, Pair<Long, Set<String>>>()
+    private data class FileStamp(val modified: Long, val length: Long)
+    private val fileCache = HashMap<String, Pair<FileStamp, Set<String>>>()
+    private var combinedManualStamp: FileStamp? = null
+    private var combinedOnlineStamp: FileStamp? = null
+    private var combinedDomains: Set<String> = emptySet()
 
     fun replace(context: Context, contents: String): Int {
         require(contents.toByteArray(Charsets.UTF_8).size in 1..MAX_BYTES) {
@@ -50,19 +54,35 @@ internal object DomainBlocklist {
 
     fun count(context: Context): Int = load(context).size
 
-    private fun load(context: Context): Set<String> =
-        loadFile(file(context)) + loadFile(onlineFile(context))
+    private fun load(context: Context): Set<String> = synchronized(lock) {
+        val manual = file(context)
+        val online = onlineFile(context)
+        val manualStamp = stamp(manual)
+        val onlineStamp = stamp(online)
+        if (manualStamp == combinedManualStamp && onlineStamp == combinedOnlineStamp) {
+            return@synchronized combinedDomains
+        }
+        val merged = LinkedHashSet<String>()
+        merged.addAll(loadFile(manual))
+        merged.addAll(loadFile(online))
+        combinedDomains = merged
+        combinedManualStamp = manualStamp
+        combinedOnlineStamp = onlineStamp
+        combinedDomains
+    }
+
+    private fun stamp(file: File) = FileStamp(file.lastModified(), file.length())
 
     private fun loadFile(target: File): Set<String> {
         val key = target.absolutePath
-        val modified = target.lastModified()
+        val currentStamp = stamp(target)
         synchronized(lock) {
             val cached = fileCache[key]
-            if (cached != null && cached.first == modified) return cached.second
-            val domains = if (target.isFile && target.length() <= MAX_BYTES) {
+            if (cached != null && cached.first == currentStamp) return cached.second
+            val domains = if (target.isFile && target.length() in 1..MAX_BYTES) {
                 runCatching { target.readLines(Charsets.UTF_8).flatMap { parseLine(it) }.toSet() }.getOrDefault(emptySet())
             } else emptySet()
-            fileCache[key] = modified to domains
+            fileCache[key] = currentStamp to domains
             return domains
         }
     }
@@ -133,6 +153,8 @@ internal object DomainBlocklist {
 
     private fun invalidate(target: File) = synchronized(lock) {
         fileCache.remove(target.absolutePath)
+        combinedManualStamp = null
+        combinedOnlineStamp = null
     }
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
