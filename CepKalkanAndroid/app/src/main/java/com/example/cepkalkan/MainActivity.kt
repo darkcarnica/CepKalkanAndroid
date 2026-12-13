@@ -67,7 +67,6 @@ class MainActivity : Activity() {
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
-    private var pendingMessageFraudAccess = false
     private var pendingAutoScanEnable = false
     private var pendingSmartScanStart = false
     @Volatile private var isAppAuditRunning = false
@@ -291,8 +290,8 @@ class MainActivity : Activity() {
             inspectWifiSecurity()
         }, LinearLayout.LayoutParams(0, dp(132), 1f))
         row2.addView(spaceView(10))
-        val messageTile = featureTile("✉", "Dolandırıcılık", "Mesaj bildirim kontrolü", messageProtectionStatus(), Color.rgb(229, 167, 83)) {
-            requestMessageFraudAccess()
+        val messageTile = featureTile("✉", "Dolandırıcılık", "Mesaj metnini cihazda denetle", messageProtectionStatus(), Color.rgb(229, 167, 83)) {
+            promptMessageCheck()
         }
         messageStatusBadge = messageTile.getChildAt(6) as TextView
         row2.addView(messageTile, LinearLayout.LayoutParams(0, dp(132), 1f))
@@ -603,19 +602,6 @@ class MainActivity : Activity() {
                 pendingDownloadProtectionStart = false
                 if (granted) startDownloadProtectionNow()
                 else details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
-            }
-            if (pendingMessageFraudAccess) {
-                pendingMessageFraudAccess = false
-                if (granted) {
-                    if (NotificationAccessStatus.enabled(this)) {
-                        details.text = "Bildirim izni verildi; mesaj bildirim erişimi de etkin."
-                    } else {
-                        openMessageNotificationSettings()
-                    }
-                } else {
-                    details.text = "Bildirim izni verilmedi; mesaj dolandırıcılık uyarıları açılmadı."
-                }
-                refreshProtectionBadges()
             }
             return
         }
@@ -1015,7 +1001,15 @@ class MainActivity : Activity() {
 
     private fun handleSharedUrl(source: Intent?) {
         if (source?.action != Intent.ACTION_SEND) return
-        val text = source.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val text = source.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+        if (text.isBlank()) return
+        val assessment = SmsFraudAnalyzer.assess(text)
+        details.text = if (assessment.suspicious) {
+            "ŞÜPHELİ MESAJ İŞARETLERİ\n" + assessment.reasons.joinToString("\n") { "• $it" } +
+                "\n\nBu otomatik değerlendirme kesin hüküm değildir."
+        } else {
+            "Belirgin dolandırıcılık işareti bulunmadı. Bu sonuç mesajın güvenli olduğunu garanti etmez."
+        }
         val found = Regex("""(?i)https?://[^\s<>()]+|www\.[^\s<>()]+""").find(text) ?: return
         promptUrlCheck(found.value.trimEnd('.', ',', ')', ']', '}', '!'))
     }
@@ -1034,36 +1028,34 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun messageProtectionStatus(): String {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return "BİLDİRİM İZNİ"
-        return if (NotificationAccessStatus.enabled(this)) "ETKİN" else "ERİŞİM İZNİ"
-    }
+    private fun messageProtectionStatus(): String = "MANUEL KONTROL"
 
-    private fun requestMessageFraudAccess() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            pendingMessageFraudAccess = true
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
-            details.text = "Çeri'nin şüpheli mesaj uyarılarını gösterebilmesi için bildirim izni gerekiyor."
-            return
+    private fun promptMessageCheck() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 4
+            maxLines = 8
+            hint = "Şüpheli mesajın metnini buraya yapıştır"
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        if (NotificationAccessStatus.enabled(this)) {
-            details.text = "Mesaj dolandırıcılık bildirimi denetimi etkin. Önizlemeler cihazda incelenir; içerik saklanmaz veya gönderilmez."
-            return
-        }
-        openMessageNotificationSettings()
-    }
-
-    private fun openMessageNotificationSettings() {
         AlertDialog.Builder(this)
-            .setTitle("Mesaj bildirim erişimi")
-            .setMessage("Çeri yalnızca mesaj benzeri bildirim önizlemelerini cihaz üzerinde analiz eder. Mesaj metni kaydedilmez ve sunucuya gönderilmez. SMS veritabanını doğrudan okuyamaz veya SMS gönderimini durduramaz. Android ayarlarında Çeri'ye Bildirim Erişimi izni ver.")
+            .setTitle("Şüpheli mesaj kontrolü")
+            .setMessage("Yalnızca buraya yapıştırdığın veya paylaşarak gönderdiğin metin cihaz üzerinde incelenir. Bildirimlerini ve SMS kutunu okumaz.")
+            .setView(input)
             .setNegativeButton("İptal", null)
-            .setPositiveButton("Bildirim ayarlarını aç") { _, _ ->
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            .setPositiveButton("Metni incele") { _, _ ->
+                val text = input.text?.toString().orEmpty().trim()
+                if (text.isBlank()) {
+                    details.text = "İncelenecek mesaj metni girilmedi."
+                } else {
+                    val assessment = SmsFraudAnalyzer.assess(text)
+                    details.text = if (assessment.suspicious) {
+                        "ŞÜPHELİ MESAJ İŞARETLERİ\n" + assessment.reasons.joinToString("\n") { "• $it" } +
+                            "\n\nBu otomatik değerlendirme kesin hüküm değildir. Bağlantılara tıklama ve hassas bilgilerini paylaşma."
+                    } else {
+                        "Belirgin dolandırıcılık işareti bulunmadı. Bu sonuç mesajın güvenli olduğunu garanti etmez."
+                    }
+                }
             }
             .show()
     }
