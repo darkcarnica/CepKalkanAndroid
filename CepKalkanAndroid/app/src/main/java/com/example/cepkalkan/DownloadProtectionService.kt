@@ -95,7 +95,7 @@ class DownloadProtectionService : Service() {
             override fun onEvent(event: Int, relativePath: String?) {
                 if (!running || relativePath.isNullOrBlank()) return
                 val target = File(canonical, relativePath)
-                if ((event and FileObserver.ISDIR) != 0) {
+                if ((event and IN_ISDIR) != 0) {
                     if ((event and (FileObserver.CREATE or FileObserver.MOVED_TO)) != 0) {
                         worker.execute { watchTree(target, depth + 1) }
                     }
@@ -291,6 +291,7 @@ class DownloadProtectionService : Service() {
         private const val FINDINGS_CHANNEL = "ceri_download_findings"
         private const val NOTIFICATION_ID = 7431
         private const val MAX_FILE_BYTES = 256L * 1024L * 1024L
+        private const val IN_ISDIR = 0x40000000
         private const val MAX_DIRECTORY_DEPTH = 6
         private const val MAX_WATCHED_DIRECTORIES = 512
         private const val MAX_CHILD_DIRECTORIES = 256
