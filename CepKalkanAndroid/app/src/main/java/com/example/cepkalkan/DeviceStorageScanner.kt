@@ -71,7 +71,9 @@ data class DeviceScanSummary(
     val findings: List<String>,
     val workerCount: Int = 1,
     val hashBufferMb: Int = 2,
-    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
+    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT,
+    val preinstalledSystemApks: Int = 0,
+    val systemApksSkippedQuick: Int = 0
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -80,12 +82,17 @@ data class DeviceScanSummary(
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
+        appendLine("Önceden yüklenmiş Android/üretici sistem APK bileşeni: $preinstalledSystemApks")
+        if (systemApksSkippedQuick > 0) {
+            appendLine("Hızlı taramada süreyi kısaltmak için içerik hash'i atlanan sistem APK'sı: $systemApksSkippedQuick")
+            appendLine("Sistem APK'ları izin profili nedeniyle şüpheli sayılmaz; hızlı modda hash taramasından ayrıdır. Derin taramada hash ve YARA kontrollerine dahil edilir.")
+        }
         appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
         if (mode == DeviceScanMode.QUICK) {
             appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
-            appendLine("Hızlı mod; tüm dosyaları envantere alır, çalıştırılabilirleri, kurulum paketlerini, arşivleri ve belgeleri tam SHA-256 ile kontrol eder. Diğer dosyalarda yalnızca kısa başlık kontrolü yapar.")
+            appendLine("Hızlı mod; indirilenler, belgeler, uygulama paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik klasörlerini ve önceden yüklenmiş sistem APK'larının tam içerik taramasını atlar. Diğer erişilebilir dosyalarda yalnızca kısa başlık kontrolü yapar.")
         } else {
             appendLine("Derin mod; erişilebilen dosyaların tamamını tam SHA-256 ile kontrol eder.")
         }
@@ -122,7 +129,6 @@ object DeviceStorageScanner {
 
 
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
-    private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
     private val hexChars = "0123456789abcdef".toCharArray()
 
     private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean, val yaraMatches: List<YaraRuleMatch> = emptyList())
@@ -156,6 +162,8 @@ object DeviceStorageScanner {
         var apkSuspicious = 0
         var apkNoKnownThreat = 0
         var apkUnverified = 0
+        var preinstalledSystemApks = 0
+        var systemApksSkippedQuick = 0
         var review = 0
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
@@ -173,15 +181,31 @@ object DeviceStorageScanner {
         var currentCpuPercentOneCore = 0
         var currentMemoryPssMb = 0
         var currentMemoryPercentRam = 0
-        val totalRamBytes = try {
-            val memoryInfo = ActivityManager.MemoryInfo()
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
-            memoryInfo.totalMem.coerceAtLeast(1L)
-        } catch (_: Exception) { 1L }
-        // Use up to three concurrent hash workers when CPU and physical RAM allow it.
-        val hashWorkerCount = ScanTuning.workerCount(cpuCores, totalRamBytes)
-        // Fifty percent is the scan working-set ceiling, not a target to reserve or fill.
-        val scanMemoryBudgetBytes = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
+        val memorySnapshot = ActivityManager.MemoryInfo()
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        runCatching { activityManager.getMemoryInfo(memorySnapshot) }
+        val totalRamBytes = memorySnapshot.totalMem.coerceAtLeast(1L)
+        val availableRamBytes = memorySnapshot.availMem.coerceAtLeast(1L)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
+        } else 0
+        val powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
+        // Leave at least one CPU core available to Android on ordinary phones;
+        // scale down further under memory pressure, thermal stress or battery saver.
+        val hashWorkerCount = ScanTuning.workerCount(
+            availableCores = cpuCores,
+            totalRamBytes = totalRamBytes,
+            availableRamBytes = availableRamBytes,
+            lowMemory = memorySnapshot.lowMemory,
+            thermalStatus = thermalStatus,
+            powerSaveMode = powerSaveMode
+        )
+        // Limit reusable scanner buffers to the smaller of the configured RAM ceiling
+        // and a fraction of currently free memory; never allocate the whole budget.
+        val totalRamBudget = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
+        val availableRamBudget = availableRamBytes / 5L
+        val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
         val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         // Allocate each large buffer once per worker thread and reuse it for all files.
@@ -344,14 +368,15 @@ object DeviceStorageScanner {
                 yaraMatches
             )
         }
-        fun recordVerdict(file: File, hash: String, isApk: Boolean) {
+        fun recordVerdict(file: File, hash: String, isApk: Boolean, preinstalledSystemApk: Boolean) {
             if (hash in knownHashes) {
                 matches++
                 if (isApk) apkThreats++
-                addFinding("TEHDİT TESPİT EDİLDİ: ${file.name.take(160)} — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                val target = if (preinstalledSystemApk) "önceden yüklenmiş sistem APK'sı" else file.name.take(160)
+                addFinding("TEHDİT TESPİT EDİLDİ: $target — SHA-256 bilinen zararlı göstergeyle eşleşti.")
                 return
             }
-            if (!isApk) return
+            if (!isApk || preinstalledSystemApk) return
             val assessment = ApkThreatAnalyzer.assess(context, file, hash, knownHashes)
             when (assessment.verdict) {
                 ApkVerdict.KNOWN_THREAT -> {
@@ -381,6 +406,7 @@ object DeviceStorageScanner {
             val installedApk: Boolean,
             val extension: String,
             val isApk: Boolean,
+            val preinstalledSystemApk: Boolean,
             val pathKey: String,
             val beforeFingerprint: String,
             val future: Future<HashOutcome>
@@ -415,7 +441,7 @@ object DeviceStorageScanner {
                     inventoryHadErrors = true
                 }
                 if (pending.installedApk) appsHashed++ else filesHashed++
-                recordVerdict(pending.file, hash, pending.isApk)
+                recordVerdict(pending.file, hash, pending.isApk, pending.preinstalledSystemApk)
             } catch (_: SecurityException) {
                 readErrors++
                 inventoryHadErrors = true
@@ -433,10 +459,21 @@ object DeviceStorageScanner {
             }
         }
 
-        fun inspectFile(file: File, installedApk: Boolean, initialStat: StructStat) {
+        fun inspectFile(
+            file: File,
+            installedApk: Boolean,
+            initialStat: StructStat,
+            preinstalledSystemApk: Boolean = false
+        ) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
             countDiscovered(initialStat.st_size)
+            // Factory-installed Android/vendor APKs are classified separately. QUICK mode
+            // avoids re-reading these large, OS-managed packages on every routine scan.
+            if (preinstalledSystemApk && mode == DeviceScanMode.QUICK) {
+                systemApksSkippedQuick++
+                return
+            }
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
@@ -466,14 +503,14 @@ object DeviceStorageScanner {
                 if (YaraNativeEngine.isCandidate(file)) {
                     recordYaraMatches(file, YaraNativeEngine.scanFile(context, file).matches)
                 }
-                recordVerdict(file, oldHash, isApk)
+                recordVerdict(file, oldHash, isApk, preinstalledSystemApk)
                 return
             }
 
             try {
                 val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
                 pendingHashes.addLast(
-                    PendingHash(file, installedApk, ext, isApk, pathKey, beforeFingerprint, future)
+                    PendingHash(file, installedApk, ext, isApk, preinstalledSystemApk, pathKey, beforeFingerprint, future)
                 )
                 // Keep no more than the selected worker count in flight; waiting on the
                 // oldest item applies back-pressure and avoids an unbounded file queue.
@@ -499,13 +536,17 @@ object DeviceStorageScanner {
             val apkPaths = ArrayList<String>()
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat != null &&
                     (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
-                ) inspectFile(apk, true, apkStat)
+                ) {
+                    if (preinstalledSystemApp) preinstalledSystemApks++
+                    inspectFile(apk, true, apkStat, preinstalledSystemApk = preinstalledSystemApp)
+                }
                 publish()
             }
             if (cancelled) break
@@ -516,7 +557,7 @@ object DeviceStorageScanner {
         if (!cancelled) {
             val directories = ArrayDeque<File>()
             roots.forEach { root ->
-                priorityFolders.forEach { relative ->
+                ScanPolicy.priorityFolders(mode).forEach { relative ->
                     val preferred = File(root.directory, relative)
                     if (preferred.isDirectory && preferred.canRead()) {
                         val canonicalPreferred = try { preferred.canonicalFile } catch (_: Exception) { null }
@@ -593,7 +634,9 @@ object DeviceStorageScanner {
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
                     if (entryType == OsConstants.S_IFDIR) {
-                        if (!isBlockedDirectory(safeChild.path)) directories.addLast(safeChild)
+                        if (!isBlockedDirectory(safeChild.path) &&
+                            ScanPolicy.shouldDescendInto(mode, safeChild.name)
+                        ) directories.addLast(safeChild)
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)
@@ -635,7 +678,9 @@ object DeviceStorageScanner {
             findings = findings,
             workerCount = hashWorkerCount,
             hashBufferMb = hashBufferMb,
-            memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
+            memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
+            preinstalledSystemApks = preinstalledSystemApks,
+            systemApksSkippedQuick = systemApksSkippedQuick
         )
     }
 
