@@ -82,19 +82,19 @@ data class DeviceScanSummary(
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
-        appendLine("Önceden yüklenmiş Android/üretici sistem APK bileşeni: $preinstalledSystemApks")
+        appendLine("Kurulu sistem uygulaması APK'sı tarama dışında bırakıldı: $preinstalledSystemApks")
+        appendLine("Güvenilir mağaza kaynaklı kurulu uygulamalar (mağaza yükleyicisi bilgisi doğrulanabilenler) kurulu-uygulama taramasından hariç tutulur.")
         if (systemApksSkippedQuick > 0) {
-            appendLine("Hızlı taramada süreyi kısaltmak için içerik hash'i atlanan sistem APK'sı: $systemApksSkippedQuick")
-            appendLine("Sistem APK'ları izin profili nedeniyle şüpheli sayılmaz; hızlı modda hash taramasından ayrıdır. Derin taramada hash ve YARA kontrollerine dahil edilir.")
+            appendLine("Harici depolama üzerinde bulunan sistem APK kopyası hızlı modda atlandı: $systemApksSkippedQuick")
         }
         appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
         if (mode == DeviceScanMode.QUICK) {
             appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
-            appendLine("Hızlı mod; indirilenler, belgeler, uygulama paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik klasörlerini ve önceden yüklenmiş sistem APK'larının tam içerik taramasını atlar. Diğer erişilebilir dosyalarda yalnızca kısa başlık kontrolü yapar.")
+            appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
         } else {
-            appendLine("Derin mod; erişilebilen dosyaların tamamını tam SHA-256 ile kontrol eder.")
+            appendLine("Derin mod; hariç tutulan kurulu sistem/mağaza uygulamaları dışında erişilebilen depolama dosyalarını tam SHA-256 ile kontrol eder.")
         }
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
