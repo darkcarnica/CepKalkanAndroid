@@ -22,7 +22,7 @@ internal object ScanPolicy {
     )
     private val quickExcludedDirectoryNames = setOf(
         "dcim", "pictures", "movies", "music", "podcasts", "recordings",
-        "thumbnails", ".thumbnails", "cache"
+        "thumbnails", ".thumbnails"
     )
 
     fun priorityFolders(mode: DeviceScanMode): List<String> =
