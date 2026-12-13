@@ -89,7 +89,7 @@ jobs:
           fi
 
       - name: Build Çeri test APK
-        run: gradle -p CepKalkanAndroid testDebugUnitTest assembleDebug --stacktrace
+        run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify APK alignment and signature
         run: |
@@ -105,7 +105,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: gradle -p CepKalkanAndroid connectedDebugAndroidTest --stacktrace
+          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations connectedDebugAndroidTest --stacktrace
 
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
