@@ -47,6 +47,9 @@ class MainActivity : Activity() {
     private lateinit var details: TextView
     private lateinit var databaseStatusText: TextView
     private lateinit var scanButton: Button
+    private lateinit var scanModeButton: Button
+    private var deepScanEnabled = false
+    private var activeScanMode = DeviceScanMode.QUICK
     private lateinit var cancelButton: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var progressDetails: TextView
@@ -70,12 +73,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deepScanEnabled = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).getBoolean(KEY_DEEP_SCAN, false)
         buildDashboard()
         scheduleThreatDatabaseUpdates()
         refreshThreatDatabase(force = false)
         if (hasStorageAccess()) {
             scheduleAutomaticScans()
-            startScan()
+            startScan(DeviceScanMode.QUICK)
         } else {
             showAccessExplanation()
         }
@@ -121,6 +125,28 @@ class MainActivity : Activity() {
         progressDetails = label("Tarama henüz başlamadı.", 11f, muted, false)
         scanPanel.addView(progressDetails)
         scanPanel.addView(space(12))
+        scanModeButton = Button(this).apply {
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(white)
+            background = rounded(Color.rgb(40, 54, 76), 14, Color.rgb(75, 101, 132))
+            setOnClickListener {
+                if (!isScanning) {
+                    deepScanEnabled = !deepScanEnabled
+                    getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE)
+                        .edit().putBoolean(KEY_DEEP_SCAN, deepScanEnabled).apply()
+                    updateScanModeButton()
+                    details.text = if (deepScanEnabled) {
+                        "Derin tarama seçildi. Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak; depolama boyutuna bağlı olarak uzun sürebilir."
+                    } else {
+                        "Hızlı tarama seçildi. Tüm dosyalar listelenir; uygulama paketleri, çalıştırılabilirler, arşivler ve belgeler tam içerik kontrolünden geçer."
+                    }
+                }
+            }
+        }
+        scanPanel.addView(scanModeButton, LinearLayout.LayoutParams(-1, dp(44)))
+        scanPanel.addView(space(8))
+        updateScanModeButton()
         scanButton = Button(this).apply {
             text = "ŞİMDİ TARA  →"
             textSize = 14f
@@ -128,7 +154,7 @@ class MainActivity : Activity() {
             setTextColor(bg)
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(mint, 14)
-            setOnClickListener { if (hasStorageAccess()) startScan() else showAccessExplanation() }
+            setOnClickListener { if (hasStorageAccess()) startScan(if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK) else showAccessExplanation() }
         }
         scanPanel.addView(scanButton, LinearLayout.LayoutParams(-1, dp(52)))
         cancelButton = Button(this).apply {
@@ -372,25 +398,30 @@ class MainActivity : Activity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
-    private fun startScan() {
+    private fun updateScanModeButton() {
+        scanModeButton.text = if (deepScanEnabled) "DERİN TARAMA · TÜM DOSYALAR" else "HIZLI TARAMA · ÖNERİLEN"
+    }
+
+    private fun startScan(mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK) {
         if (isScanning) return
         if (!hasStorageAccess()) { showAccessExplanation(); return }
         isScanning = true
+        activeScanMode = mode
         cancelRequested = false
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scanButton.isEnabled = false
-        scanButton.text = "TARAMA SÜRÜYOR…"
+        scanButton.text = if (mode == DeviceScanMode.DEEP) "DERİN TARAMA SÜRÜYOR…" else "HIZLI TARAMA SÜRÜYOR…"
         cancelButton.visibility = View.VISIBLE
         cancelButton.isEnabled = true
         cancelButton.text = "TARAMAYI DURDUR"
         progressBar.visibility = View.VISIBLE
         progressBar.progress = 0
-        progressDetails.text = "Hızlı tarama hazırlanıyor…"
-        status.text = "Öncelikli klasörler taranıyor…"
-        details.text = "Yüklü uygulama paketleri, çalıştırılabilir dosyalar ve erişilebilir depolama alanı erişilebilir tüm dosyalar bitene veya sen durdurana kadar incelenir."
+        progressDetails.text = if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
+        status.text = if (mode == DeviceScanMode.DEEP) "Derin tarama başlatılıyor…" else "Hızlı tarama başlatılıyor…"
+        details.text = if (mode == DeviceScanMode.DEEP) "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak." else "Tüm dosyalar listelenecek; uygulama paketleri, çalıştırılabilir dosyalar, arşivler ve belgeler tam içerik kontrolünden geçecek."
         executor.execute {
             val result = try {
-                DeviceStorageScanner.scan(this, { cancelRequested }) { p ->
+                DeviceStorageScanner.scan(this, { cancelRequested }, mode) { p ->
                     runOnUiThread { updateProgress(p) }
                 }
             } catch (e: Exception) { null }
@@ -416,8 +447,10 @@ class MainActivity : Activity() {
                     } else 100
                     progressDetails.text = if (result.isPartial) {
                         "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
+                    } else if (result.mode == DeviceScanMode.QUICK) {
+                        "Hızlı tarama tamamlandı. Kapsam ve atlanan dosya sayısı sonuç raporunda."
                     } else {
-                        "Erişilebilir dosyaların tam içerik kontrolü tamamlandı."
+                        "Derin tarama tamamlandı; erişilebilir dosyaların tam içerik kontrolü bitti."
                     }
                     totalValue.text = "${result.contentBytesRead / (1024L * 1024L)} MB"
                     filesValue.text = result.filesSeen.toString()
@@ -441,7 +474,7 @@ class MainActivity : Activity() {
                 val mbRead = p.bytesDone / (1024L * 1024L)
                 val mbFound = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
-                status.text = "Tam tarama sürüyor · ${p.filesDone} dosya"
+                status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama · ${p.filesDone} dosya" else "Hızlı tarama · ${p.filesDone} dosya"
                 progressDetails.text = "${mbRead} MB içerik okundu\nKeşfedilen veri: ${mbFound} MB · Anlık okuma: $speed MB/sn · Geçen süre: ${formatDuration(p.elapsedMillis)}"
             }
         }
@@ -693,6 +726,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val SCAN_SETTINGS = "ceri_scan_settings"
+        private const val KEY_DEEP_SCAN = "deep_scan_enabled"
         private const val MONITOR = "ceri_automatic_scan"
         private const val THREAT_DATABASE_WORK = "ceri_daily_threat_database_update"
         private const val REQ_STORAGE = 201
