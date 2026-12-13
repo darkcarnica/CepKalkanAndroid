@@ -191,8 +191,8 @@ object DeviceStorageScanner {
             runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
         } else 0
         val powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
-        // Leave at least one CPU core available to Android on ordinary phones;
-        // scale down further under memory pressure, thermal stress or battery saver.
+        // Use all cores supported by current free memory; react to Android's
+        // low-memory and thermal signals rather than imposing a fixed core cap.
         val hashWorkerCount = ScanTuning.workerCount(
             availableCores = cpuCores,
             totalRamBytes = totalRamBytes,
@@ -201,10 +201,10 @@ object DeviceStorageScanner {
             thermalStatus = thermalStatus,
             powerSaveMode = powerSaveMode
         )
-        // Limit reusable scanner buffers to the smaller of the configured RAM ceiling
-        // and a fraction of currently free memory; never allocate the whole budget.
+        // Dynamically devote a substantial share of currently available RAM to
+        // reusable buffers, divided across active workers. The OS retains priority.
         val totalRamBudget = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
-        val availableRamBudget = availableRamBytes / 5L
+        val availableRamBudget = availableRamBytes * 2L / 3L
         val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
         val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
@@ -536,7 +536,13 @@ object DeviceStorageScanner {
             val apkPaths = ArrayList<String>()
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            val (installer, initiatingInstaller) =
+                AppPackageOriginPolicy.installSource(context.packageManager, app.packageName)
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer, initiatingInstaller)) {
+                if (preinstalledSystemApp) preinstalledSystemApks++
+                continue
+            }
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
