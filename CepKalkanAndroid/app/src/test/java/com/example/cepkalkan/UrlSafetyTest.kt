@@ -1,0 +1,24 @@
+package com.example.cepkalkan
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UrlSafetyTest {
+    @Test
+    fun addsHttpsToBareDomain() {
+        assertEquals("https://example.com/", UrlSafety.canonicalize("example.com"))
+    }
+
+    @Test
+    fun detectsShortenerAndHttp() {
+        val warnings = UrlSafety.warnings("http://bit.ly/path")
+        assertTrue(warnings.any { it.contains("HTTP") })
+        assertTrue(warnings.any { it.contains("kısaltma") })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsEmbeddedCredentials() {
+        UrlSafety.canonicalize("https://user:password@example.com")
+    }
+}
