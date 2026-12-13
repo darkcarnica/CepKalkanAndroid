@@ -11,13 +11,13 @@ import android.system.OsConstants
 import android.system.StructStat
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
-import java.util.Properties
 
 enum class DeviceScanStage { COUNTING, SCANNING }
+
+enum class DeviceScanMode { QUICK, DEEP }
 
 data class DeviceScanProgress(
     val stage: DeviceScanStage,
@@ -34,8 +34,10 @@ data class DeviceScanProgress(
 )
 
 data class DeviceScanSummary(
+    val mode: DeviceScanMode,
     val filesSeen: Int,
     val filesHashed: Int,
+    val filesSkippedQuick: Int,
     val appsSeen: Int,
     val appsHashed: Int,
     val cacheHits: Int,
@@ -87,16 +89,17 @@ data class DeviceScanSummary(
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val HASH_BUFFER_SIZE = 8 * 1024 * 1024
+    private const val HASH_BUFFER_SIZE = 2 * 1024 * 1024
+    private const val HEADER_BUFFER_SIZE = 16
     private const val MAX_FINDINGS = 150
-    private const val CACHE_FILE_NAME = "ceri_scan_hash_cache.properties"
-    private const val CACHE_CHECKPOINT_FILES = 16_384
-    private const val MAX_CACHE_ENTRIES = 100_000
-    private const val MAX_CACHE_BYTES = 16L * 1024L * 1024L
 
-    private val hashExtensions = setOf(
+    private val quickHashExtensions = setOf(
         ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
-        ".exe", ".bat", ".ps1", ".so", ".bin"
+        ".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".hta",
+        ".so", ".bin", ".com", ".scr", ".pif", ".msi", ".msp", ".appx", ".msix",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".cab", ".iso",
+        ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm",
+        ".pdf", ".rtf", ".odt", ".ods", ".odp", ".html", ".htm", ".svg", ".xml"
     )
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
     private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
@@ -107,17 +110,19 @@ object DeviceStorageScanner {
     fun scan(
         context: Context,
         isCancelled: () -> Boolean = { false },
+        mode: DeviceScanMode = DeviceScanMode.QUICK,
         onProgress: (DeviceScanProgress) -> Unit = {}
     ): DeviceScanSummary {
         val startedAt = SystemClock.elapsedRealtime()
         val knownHashes = ThreatHashStore.load(context.filesDir)
-        val cache = loadCache(context)
+        val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
         val processedPaths = HashSet<String>()
         val findings = mutableListOf<String>()
 
         var filesSeen = 0
         var filesHashed = 0
+        var filesSkippedQuick = 0
         var appsSeen = 0
         var appsHashed = 0
         var cacheHits = 0
@@ -137,7 +142,6 @@ object DeviceStorageScanner {
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
-        var newHashesSinceCheckpoint = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
@@ -192,27 +196,37 @@ object DeviceStorageScanner {
             }
             return "${stat.st_size}|$modifiedMillis|${stat.st_ino}|${stat.st_ctime}"
         }
-        fun cachedHash(pathKey: String, fingerprint: String?): String? {
-            if (fingerprint == null) return null
-            val saved = cache.getProperty(pathKey) ?: return null
-            val separator = saved.lastIndexOf('|')
-            if (separator <= 0) return null
-            if (saved.substring(0, separator) != fingerprint) return null
-            return saved.substring(separator + 1).takeIf { it.length == 64 }
-        }
-        fun rememberHash(pathKey: String, fingerprint: String?, hash: String) {
-            if (fingerprint == null) return
-            if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(pathKey)) return
-            cache.setProperty(pathKey, "$fingerprint|$hash")
-            newHashesSinceCheckpoint++
-            if (newHashesSinceCheckpoint >= CACHE_CHECKPOINT_FILES) {
-                saveCache(context, cache)
-                newHashesSinceCheckpoint = 0
-            }
-        }
         // Tek tamponu tarama boyunca yeniden kullan: her dosyada bellek ayırma
         // ve ikinci BufferedInputStream tamponu oluşturma maliyetini önler.
         val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
+
+        fun readHeader(file: File): ByteArray {
+            val header = ByteArray(HEADER_BUFFER_SIZE)
+            FileInputStream(file).use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    offset += count
+                }
+                contentBytesRead = safeAdd(contentBytesRead, offset.toLong())
+            }
+            return header
+        }
+
+        fun isContainerOrExecutableHeader(bytes: ByteArray): Boolean {
+            if (isExecutableHeader(bytes, bytes.size)) return true
+            if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() &&
+                bytes[1] == 'K'.code.toByte() &&
+                ((bytes[2] == 3.toByte() && bytes[3] == 4.toByte()) ||
+                 (bytes[2] == 5.toByte() && bytes[3] == 6.toByte()) ||
+                 (bytes[2] == 7.toByte() && bytes[3] == 8.toByte()))
+            ) return true
+            return bytes.size >= 4 &&
+                bytes[0] == 0xD0.toByte() && bytes[1] == 0xCF.toByte() &&
+                bytes[2] == 0x11.toByte() && bytes[3] == 0xE0.toByte()
+        }
 
         fun fullHash(file: File): HashOutcome {
             contentDigest.reset()
@@ -287,13 +301,27 @@ object DeviceStorageScanner {
 
             val pathKey = cacheKey(file.path)
             val beforeFingerprint = fileFingerprint(initialStat)
-            val oldHash = cachedHash(pathKey, beforeFingerprint)
+            val oldHash = if (beforeFingerprint != null) cache.get(pathKey, beforeFingerprint) else null
             if (oldHash != null) {
                 cacheHits++
                 filesHashed++
                 if (installedApk) appsHashed++
                 recordVerdict(file, oldHash, isApk)
                 return
+            }
+
+            if (mode == DeviceScanMode.QUICK && ext !in quickHashExtensions) {
+                val header = try {
+                    readHeader(file)
+                } catch (_: Exception) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    return
+                }
+                if (!isContainerOrExecutableHeader(header)) {
+                    filesSkippedQuick++
+                    return
+                }
             }
 
             try {
@@ -313,7 +341,7 @@ object DeviceStorageScanner {
                 }
                 val afterFingerprint = try { fileFingerprint(Os.stat(file.absolutePath)) } catch (_: Exception) { null }
                 if (afterFingerprint != null && beforeFingerprint == afterFingerprint) {
-                    rememberHash(pathKey, afterFingerprint, hash)
+                    cache.put(pathKey, afterFingerprint, hash)
                 } else {
                     inventoryHadErrors = true
                 }
@@ -451,12 +479,14 @@ object DeviceStorageScanner {
         }
 
         cancelled = cancelled || isCancelled()
-        saveCache(context, cache)
+        cache.close()
         publish(force = true)
 
         return DeviceScanSummary(
+            mode = mode,
             filesSeen = filesSeen,
             filesHashed = filesHashed,
+            filesSkippedQuick = filesSkippedQuick,
             appsSeen = appsSeen,
             appsHashed = appsHashed,
             cacheHits = cacheHits,
@@ -500,36 +530,6 @@ object DeviceStorageScanner {
             out[index++] = hexChars[value and 0x0f]
         }
         return String(out)
-    }
-
-    private fun loadCache(context: Context): Properties {
-        val properties = Properties()
-        val file = File(context.filesDir, CACHE_FILE_NAME)
-        if (file.isFile && file.length() <= MAX_CACHE_BYTES) {
-            try { FileInputStream(file).use { properties.load(it) } } catch (_: Exception) { }
-        } else if (file.exists()) {
-            file.delete()
-        }
-        return properties
-    }
-
-    private fun saveCache(context: Context, cache: Properties) {
-        val target = File(context.filesDir, CACHE_FILE_NAME)
-        val temp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
-        try {
-            FileOutputStream(temp).use { cache.store(it, "Ceri verified file hashes") }
-            if (temp.length() > MAX_CACHE_BYTES) {
-                temp.delete()
-                target.delete()
-                return
-            }
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-        } catch (_: Exception) {
-            temp.delete()
-        }
     }
 
     private data class StorageRoot(val directory: File, val label: String)
