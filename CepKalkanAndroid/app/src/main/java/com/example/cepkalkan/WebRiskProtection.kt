@@ -32,7 +32,7 @@ internal data class UrlCheckResult(
             error != null -> appendLine("Çevrimiçi kontrol yapılamadı: $error")
             isThreat -> {
                 appendLine("SONUÇ: Tehdit listesi eşleşmesi bulundu.")
-                appendLine("Tehdit türleri: $)}")
+                appendLine("Tehdit türleri: ${threatTypes.joinToString(", ")}")
             }
             else -> appendLine("Sorgulanan listelerde eşleşme bulunmadı. Bu, adresin kesin güvenli olduğu anlamına gelmez.")
         }

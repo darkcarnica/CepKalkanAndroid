@@ -17,6 +17,16 @@ class UrlSafetyTest {
         assertTrue(warnings.any { it.contains("kısaltma") })
     }
 
+    @Test
+    fun webRiskReportShowsMatchedThreatTypes() {
+        val report = UrlCheckResult(
+            url = "https://malware.example/",
+            threatTypes = listOf("MALWARE", "SOCIAL_ENGINEERING"),
+            localWarnings = emptyList()
+        ).report()
+        assertTrue(report.contains("MALWARE, SOCIAL_ENGINEERING"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsEmbeddedCredentials() {
         UrlSafety.canonicalize("https://user:password@example.com")
