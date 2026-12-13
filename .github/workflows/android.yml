@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "\${ANDROID_KEYSTORE_BASE64:-}" && -n "\${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" ]]; then
             KEYSTORE="$RUNNER_TEMP/ceri-release.jks"
             KEYSTORE_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')"
             if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
