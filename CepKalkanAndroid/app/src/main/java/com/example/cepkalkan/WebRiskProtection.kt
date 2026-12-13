@@ -178,7 +178,7 @@ internal object WebRiskLookup {
                 UrlCheckResult(canonical, types, local, localDomainBlocked = locallyBlocked)
             }
         } catch (e: Exception) {
-            UrlCheckResult(canonical, emptyList(), local, e.message ?: e.javaClass.simpleName)
+            UrlCheckResult(canonical, emptyList(), local, e.message ?: e.javaClass.simpleName, localDomainBlocked = locallyBlocked)
         } finally {
             connection.disconnect()
         }
