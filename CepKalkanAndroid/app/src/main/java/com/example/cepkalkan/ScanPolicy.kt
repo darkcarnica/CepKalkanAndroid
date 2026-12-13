@@ -45,3 +45,10 @@ internal object ScanPolicy {
             bytes[2] == 0x11.toByte() && bytes[3] == 0xE0.toByte()
     }
 }
+
+
+/** Alert for confirmed hash matches and meaningful YARA/APK review findings, not mere file extensions. */
+internal object ScanNotificationPolicy {
+    fun shouldNotify(knownHashMatches: Int, suspiciousApks: Int, yaraMatches: Int): Boolean =
+        knownHashMatches > 0 || suspiciousApks > 0 || yaraMatches > 0
+}
