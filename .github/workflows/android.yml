@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -96,7 +100,7 @@ jobs:
             fi
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Persistent signing secrets are not configured. The Google Play bundle will be skipped; add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD."
+            echo "::notice::Persistent signing secrets are not available to this run. Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD under Settings > Secrets and variables > Actions > Repository secrets (not Variables or Environment secrets)."
           fi
 
       - name: Prepare empty optional YARA-X annotation metadata
@@ -189,3 +193,10 @@ jobs:
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Require signed Google Play bundle for trusted release runs
+        if: steps.configure-signing.outputs.ready != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        shell: bash
+        run: |
+          echo "::error::Google Play AAB was not produced because the repository signing secrets are missing or invalid. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD as Repository secrets, then rerun this workflow."
+          exit 1
