@@ -55,6 +55,8 @@ jobs:
           echo "Repository secrets are present and the Çeri Play upload certificate is correct: $CERT_SHA256"
 
   build:
+    needs: verify-play-signing
+    if: ${{ always() && (needs.verify-play-signing.result == 'success' || needs.verify-play-signing.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
