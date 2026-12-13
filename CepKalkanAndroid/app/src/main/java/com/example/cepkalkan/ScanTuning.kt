@@ -1,27 +1,17 @@
 package com.example.cepkalkan
 
 /**
- * Chooses a bounded scan profile from the phone's actual resources.
- *
- * The scan never tries to consume the memory budget. The budget only caps
- * reusable read buffers; Android and foreground apps keep priority.
+ * Adapts scanner parallelism and reusable I/O buffers to the device's live
+ * resources. It can use every available CPU core; Android's emergency memory
+ * and thermal signals remain authoritative to prevent process/device failure.
  */
 internal object ScanTuning {
-    const val MEMORY_BUDGET_PERCENT = 50
-    private const val MIN_RAM_FOR_TWO_WORKERS = 1024L * 1024L * 1024L
-    private const val MIN_RAM_FOR_THREE_WORKERS = 1536L * 1024L * 1024L
-    private const val MIN_RAM_FOR_FOUR_WORKERS = 4L * 1024L * 1024L * 1024L
-    private const val MIN_AVAILABLE_FOR_TWO = 256L * 1024L * 1024L
-    private const val MIN_AVAILABLE_FOR_THREE = 384L * 1024L * 1024L
-    private const val MIN_AVAILABLE_FOR_FOUR = 640L * 1024L * 1024L
-    private const val CRITICAL_AVAILABLE_RAM = 192L * 1024L * 1024L
-    private const val MIN_BUFFER_BYTES = 2 * 1024 * 1024
-    private const val MAX_BUFFER_BYTES = 16 * 1024 * 1024
+    const val MEMORY_BUDGET_PERCENT = 65
+    private const val MIN_BUFFER_BYTES = 4 * 1024 * 1024
+    private const val MAX_BUFFER_BYTES = 32 * 1024 * 1024
+    private const val MIN_AVAILABLE_PER_WORKER = 48L * 1024L * 1024L
+    private const val CRITICAL_AVAILABLE_RAM = 128L * 1024L * 1024L
 
-    /**
-     * thermalStatus follows Android PowerManager thermal levels:
-     * 0/1 = none/light, 2 = moderate, 3+ = severe or worse.
-     */
     fun workerCount(
         availableCores: Int,
         totalRamBytes: Long,
@@ -33,32 +23,15 @@ internal object ScanTuning {
         val cores = availableCores.coerceAtLeast(1)
         val totalRam = totalRamBytes.coerceAtLeast(0L)
         val availableRam = availableRamBytes.coerceAtLeast(0L)
+        if (lowMemory || availableRam < CRITICAL_AVAILABLE_RAM || totalRam <= 0L) return 1
 
-        var workers = when {
-            cores >= 8 && totalRam >= MIN_RAM_FOR_FOUR_WORKERS &&
-                availableRam >= MIN_AVAILABLE_FOR_FOUR -> 4
-            cores >= 6 && totalRam >= MIN_RAM_FOR_FOUR_WORKERS &&
-                availableRam >= MIN_AVAILABLE_FOR_FOUR -> 4
-            cores >= 4 && totalRam >= MIN_RAM_FOR_THREE_WORKERS &&
-                availableRam >= MIN_AVAILABLE_FOR_THREE -> 3
-            cores >= 2 && totalRam >= MIN_RAM_FOR_TWO_WORKERS &&
-                availableRam >= MIN_AVAILABLE_FOR_TWO -> 2
-            else -> 1
-        }
-
-        if (lowMemory || availableRam < CRITICAL_AVAILABLE_RAM || powerSaveMode) {
-            workers = 1
-        } else if (availableRam < MIN_AVAILABLE_FOR_THREE) {
-            workers = workers.coerceAtMost(2)
-        }
-
-        workers = when {
-            thermalStatus >= 3 -> 1
-            thermalStatus == 2 -> (workers - 1).coerceAtLeast(1)
-            else -> workers
-        }
-
-        return workers.coerceIn(1, minOf(cores, 4))
+        val memoryLimitedWorkers = (availableRam / MIN_AVAILABLE_PER_WORKER)
+            .coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        var workers = minOf(cores, memoryLimitedWorkers)
+        if (powerSaveMode) workers = minOf(workers, maxOf(1, cores / 2))
+        if (thermalStatus >= 3) workers = 1
+        else if (thermalStatus == 2) workers = maxOf(1, workers - 1)
+        return workers.coerceIn(1, cores)
     }
 
     fun hashBufferSizeBytes(memoryBudgetBytes: Long, workers: Int): Int {
