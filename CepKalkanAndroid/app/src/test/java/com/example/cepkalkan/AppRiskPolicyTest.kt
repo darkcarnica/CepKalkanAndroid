@@ -1,0 +1,95 @@
+package com.example.cepkalkan
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppRiskPolicyTest {
+    @Test
+    fun ordinaryCameraAndMicrophonePermissionsAreNotEnoughToFlagAnApp() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.CAMERA",
+                    "android.permission.RECORD_AUDIO"
+                ),
+                hasAccessibilityService = false
+            )
+        )
+        assertEquals(AppRiskLevel.CLEAR, result.level)
+        assertEquals(2, result.score)
+    }
+
+    @Test
+    fun smsAndAccessibilityCombinationIsHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf("android.permission.READ_SMS"),
+                hasAccessibilityService = true
+            )
+        )
+        assertEquals(AppRiskLevel.HIGH, result.level)
+        assertTrue(result.reasons.size >= 2)
+    }
+
+    @Test
+    fun smsAndOverlayCombinationRequiresReview() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.SEND_SMS",
+                    "android.permission.SYSTEM_ALERT_WINDOW"
+                ),
+                hasAccessibilityService = false
+            )
+        )
+        assertEquals(AppRiskLevel.REVIEW, result.level)
+    }
+
+    @Test
+    fun debuggingFlagCombinedWithSensitiveCapabilityIsHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf("android.permission.RECEIVE_SMS"),
+                hasAccessibilityService = false,
+                debuggable = true
+            )
+        )
+        assertEquals(AppRiskLevel.HIGH, result.level)
+    }
+
+    @Test
+    fun oldTargetApiAloneDoesNotClaimMalware() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = emptySet(),
+                hasAccessibilityService = false,
+                targetSdkVersion = 23
+            )
+        )
+        assertEquals(AppRiskLevel.CLEAR, result.level)
+        assertEquals(2, result.score)
+    }
+
+    @Test
+    fun exportedComponentsAloneDoNotClaimMalware() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = emptySet(),
+                hasAccessibilityService = false,
+                exportedUnprotectedComponents = 12
+            )
+        )
+        assertEquals(AppRiskLevel.CLEAR, result.level)
+    }
+
+    @Test
+    fun appWithNoRiskSignalsIsClear() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(emptySet(), hasAccessibilityService = false)
+        )
+        assertEquals(AppRiskLevel.CLEAR, result.level)
+        assertEquals(0, result.score)
+        assertTrue(result.reasons.isEmpty())
+    }
+}

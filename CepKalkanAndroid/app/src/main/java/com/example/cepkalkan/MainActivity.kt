@@ -40,6 +40,7 @@ import java.util.zip.ZipFile
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val databaseExecutor = Executors.newSingleThreadExecutor()
+    private val auditExecutor = Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var totalValue: TextView
     private lateinit var filesValue: TextView
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
     private var isScanning = false
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
+    @Volatile private var isAppAuditRunning = false
 
     private data class ApkInspectionResult(
         val report: String,
@@ -199,7 +201,8 @@ class MainActivity : Activity() {
         page.addView(label("ARAÇLAR", 11f, muted, true))
         page.addView(space(8))
         addAction(page, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
-        addAction(page, "APK dosyasını incele", "Seçilen APK için temel statik kontrol") { chooseApk() }
+        addAction(page, "Yüklü uygulamaları denetle", "Riskli izin birleşimleri, uygulama imzaları ve paket ayarlarını incele") { runInstalledAppAudit() }
+        addAction(page, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(page, "SHA-256 tehdit listesi", "Ek bir yerel imza listesini içe aktar") { chooseHashList() }
         addAction(page, "Karantina", "Uygulamanın ayırdığı dosya kopyalarını yönet") { showQuarantine() }
         addAction(page, "Otomatik taramayı durdur", "Arka plan taramasını kapat") {
@@ -490,6 +493,30 @@ class MainActivity : Activity() {
         return if (hours > 0L) "${hours} sa ${minutes} dk" else if (minutes > 0L) "${minutes} dk ${secs} sn" else "${secs} sn"
     }
 
+    private fun runInstalledAppAudit() {
+        if (isAppAuditRunning) {
+            Toast.makeText(this, "Uygulama denetimi zaten sürüyor.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isAppAuditRunning = true
+        status.text = "Yüklü uygulamalar güvenlik açısından inceleniyor…"
+        details.text = "İzinler, erişilebilirlik servisleri, dışa açık bileşenler ve imza sertifikaları kontrol ediliyor."
+        auditExecutor.execute {
+            val report = try {
+                InstalledAppAuditor.audit(applicationContext).toReport()
+            } catch (e: Exception) {
+                "Uygulama güvenlik denetimi tamamlanamadı: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                isAppAuditRunning = false
+                if (!isFinishing && !isDestroyed) {
+                    status.text = "Uygulama güvenlik denetimi tamamlandı"
+                    details.text = report
+                }
+            }
+        }
+    }
+
     private fun chooseApk() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -724,6 +751,7 @@ class MainActivity : Activity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         executor.shutdownNow()
         databaseExecutor.shutdownNow()
+        auditExecutor.shutdownNow()
         super.onDestroy()
     }
 
