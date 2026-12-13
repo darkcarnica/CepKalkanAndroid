@@ -3,11 +3,8 @@ package com.example.cepkalkan
 enum class DeviceScanMode { QUICK, DEEP }
 
 /**
- * File selection policy for the fast scan.
- *
- * Quick mode fully hashes executable/installable formats, archives and common
- * active/document formats. Other files are checked by a short content header.
- * Deep mode fully hashes every accessible file.
+ * QUICK mode focuses on installable/executable files and user-risk areas.
+ * It does not spend time walking large photo, video and music libraries.
  */
 internal object ScanPolicy {
     private val quickHashExtensions = setOf(
@@ -18,6 +15,22 @@ internal object ScanPolicy {
         ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm",
         ".pdf", ".rtf", ".odt", ".ods", ".odp", ".html", ".htm", ".svg", ".xml"
     )
+
+    private val quickPriorityFolders = listOf("Download", "Documents", "Android/media")
+    private val deepPriorityFolders = listOf(
+        "Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music"
+    )
+    private val quickExcludedDirectoryNames = setOf(
+        "dcim", "pictures", "movies", "music", "podcasts", "recordings",
+        "thumbnails", ".thumbnails", "cache"
+    )
+
+    fun priorityFolders(mode: DeviceScanMode): List<String> =
+        if (mode == DeviceScanMode.QUICK) quickPriorityFolders else deepPriorityFolders
+
+    fun shouldDescendInto(mode: DeviceScanMode, directoryName: String): Boolean =
+        mode == DeviceScanMode.DEEP ||
+            directoryName.lowercase(java.util.Locale.ROOT) !in quickExcludedDirectoryNames
 
     fun shouldHash(mode: DeviceScanMode, extension: String): Boolean =
         mode == DeviceScanMode.DEEP ||
@@ -45,7 +58,6 @@ internal object ScanPolicy {
             bytes[2] == 0x11.toByte() && bytes[3] == 0xE0.toByte()
     }
 }
-
 
 /** Alert for confirmed hash matches and meaningful YARA/APK review findings, not mere file extensions. */
 internal object ScanNotificationPolicy {
