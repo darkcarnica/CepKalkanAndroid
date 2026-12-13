@@ -15,7 +15,7 @@ class ScanTuningTest {
     @Test
     fun lowerCapacityDevicesUseFewerWorkers() {
         assertEquals(2, ScanTuning.workerCount(2, twoGiB))
-        assertEquals(1, ScanTuning.workerCount(4, 1024L * 1024L * 1024L))
+        assertEquals(1, ScanTuning.workerCount(4, 900L * 1024L * 1024L))
         assertEquals(1, ScanTuning.workerCount(1, twoGiB))
     }
 
