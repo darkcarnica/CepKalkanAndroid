@@ -72,7 +72,7 @@ data class DeviceScanSummary(
         }
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
-        appendLine("Bu taramada baştan sona okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
+        appendLine("Bu taramada okunan veri (tam dosya + kısa başlık): ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("APK otomatik sınıflandırma: $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
         appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
