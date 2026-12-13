@@ -75,10 +75,17 @@ jobs:
             KEYSTORE="$RUNNER_TEMP/ceri-release.jks"
             KEYSTORE_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')"
             if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
-               keytool -list -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
-              chmod 600 "$KEYSTORE"
-              echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-              echo "Persistent Çeri signing key configured."
+               keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/ceri-keystore-info.txt" 2>&1; then
+              CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-keystore-info.txt")"
+              EXPECTED_CERT_SHA256="895F3BC613C7FDCC0487B1C4716C0DB2A5386CB781C2F996D9571009E2DBF9"
+              if [[ "$CERT_SHA256" == "$EXPECTED_CERT_SHA256" ]]; then
+                chmod 600 "$KEYSTORE"
+                echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+                echo "Persistent Çeri signing key verified. Certificate SHA-256: $CERT_SHA256"
+              else
+                rm -f "$KEYSTORE"
+                echo "::notice::The signing secret contains a different certificate ($CERT_SHA256); expected Çeri certificate $EXPECTED_CERT_SHA256. This test APK uses a temporary CI debug key."
+              fi
             else
               rm -f "$KEYSTORE"
               echo "::notice::The signing secret could not be decoded or verified; this test APK uses a temporary CI debug key."
