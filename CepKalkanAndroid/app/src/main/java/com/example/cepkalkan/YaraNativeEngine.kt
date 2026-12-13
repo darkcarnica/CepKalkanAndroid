@@ -131,12 +131,12 @@ internal object YaraNativeEngine {
         val testFile = File(context.cacheDir, "ceri-yara-engine-self-test.bin")
         return try {
             testFile.writeText(
-                "EICAR-STANDARD-ANTIVIRUS-TEST-FILE\\n" +
-                    "android.permission.SEND_SMS\\n" +
-                    "android.permission.READ_SMS\\n" +
-                    "android.permission.SYSTEM_ALERT_WINDOW\\n" +
-                    "android.permission.BIND_ACCESSIBILITY_SERVICE\\n" +
-                    "dalvik/system/DexClassLoader\\n" +
+                "EICAR-STANDARD-ANTIVIRUS-TEST-FILE\n" +
+                    "android.permission.SEND_SMS\n" +
+                    "android.permission.READ_SMS\n" +
+                    "android.permission.SYSTEM_ALERT_WINDOW\n" +
+                    "android.permission.BIND_ACCESSIBILITY_SERVICE\n" +
+                    "dalvik/system/DexClassLoader\n" +
                     "android.permission.REQUEST_INSTALL_PACKAGES",
                 Charsets.US_ASCII
             )
@@ -260,7 +260,8 @@ internal object YaraNativeEngine {
                             return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                         }
                         if (temp.extension.lowercase() in archiveExtensions && depth < 1) {
-                            scanArchive(scanner, temp, matches, budget, depth + 1, tempDir)
+                            val nestedArchiveError = scanArchive(scanner, temp, matches, budget, depth + 1, tempDir)
+                            if (nestedArchiveError != null) return nestedArchiveError
                         }
                     } finally {
                         temp.delete()
