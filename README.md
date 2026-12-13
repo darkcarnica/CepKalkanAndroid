@@ -1,6 +1,6 @@
 # Çeri Android
 
-**Çeri 1.0.9** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
+**Çeri 1.1.0** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
@@ -14,7 +14,8 @@
 - Live Çeri-process CPU and PSS memory telemetry, plus throughput and worker-count reporting.
 - Mounted internal/shared external volume discovery, including SD cards and USB storage when Android exposes them.
 - File-name/extension review hints and executable/archive header checks. These are triage signals, not malware verdicts.
-- APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, and signing-certificate SHA-256 fingerprint.
+- Installed-app security audit: explainable risk combinations across sensitive permissions, accessibility services, debug/test flags, old target API levels, exposed components, install source, and signing-certificate SHA-256 fingerprints.
+- APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, shared package-risk scoring, and signing-certificate SHA-256 fingerprint.
 - Manual, user-confirmed APK quarantine into app-private storage; restore/export and delete controls.
 - Online SHA-256 threat data refresh on launch when stale, on demand, and in the background once per day when network is available.
 - Periodic background scans with a foreground notification. Android may still defer or stop background work based on system policy and foreground-service quotas.
@@ -38,11 +39,11 @@ Deep scan is available from the main screen's scan-mode selector and fully SHA-2
 ## Important limitations
 
 - This is **not** real-time/on-access protection and does not replace Google Play Protect or a commercial mobile security product.
-- There is no YARA engine, heuristic malware classifier, dynamic sandbox, network traffic inspection, or behavioral analysis in this version.
+- The installed-app audit is configuration triage, not proof that an app is malicious. No YARA engine, dynamic sandbox, network traffic inspection, or comprehensive behavioral analysis is included.
 - SHA-256 detection only matches an exact known hash. New, packed, modified or unlisted malware may not match.
 - File access is limited by Android. Other apps' private data and protected areas such as `Android/data` and `Android/obb` may be inaccessible even with broad shared-storage access.
 - Background scheduling is controlled by Android and is not guaranteed to run at an exact time.
-- The app does not upload user files or scan contents to a server. Internet access is used to download the public hash list only.
+- The app does not upload user files or scan contents to a server. Internet access is used to download the public hash list only. The installed-app inventory audit also runs locally and does not upload the package list.
 - `MANAGE_EXTERNAL_STORAGE` is a sensitive Android permission. This build is intended for direct/sideload installation; distribution through an app store requires review of that store's policies.
 
 ## Build
