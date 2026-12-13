@@ -27,7 +27,7 @@ internal class ScanHashCache(context: Context) : Closeable {
     private var transactionOpen = false
 
     init {
-        database = SQLiteDatabase.openOrCreateDatabase(databaseFile, null)
+        database = SQLiteDatabase.openOrCreateDatabase(databaseFile.absolutePath, null)
         database.enableWriteAheadLogging()
         database.execSQL("PRAGMA synchronous=NORMAL")
         database.execSQL(
