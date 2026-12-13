@@ -63,8 +63,15 @@ data class DeviceScanSummary(
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
+        appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
-        appendLine("Tam SHA-256 kontrol edilen dosya: $filesHashed")
+        appendLine("SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
+        if (mode == DeviceScanMode.QUICK) {
+            appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
+            appendLine("Hızlı mod; tüm dosyaları envantere alır, çalıştırılabilirleri, kurulum paketlerini, arşivleri ve belgeleri tam SHA-256 ile kontrol eder. Diğer dosyalarda yalnızca kısa başlık kontrolü yapar.")
+        } else {
+            appendLine("Derin mod; erişilebilen dosyaların tamamını tam SHA-256 ile kontrol eder.")
+        }
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada baştan sona okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
@@ -83,7 +90,7 @@ data class DeviceScanSummary(
             findings.forEach { appendLine(it) }
         }
         appendLine()
-        appendLine("TARAMA KAPSAMI: Dahili depolama, bağlı SD kart/USB depolama ve Android’in listelemeye izin verdiği yüklü uygulama APK’larının erişilebilir dosyaları. Android/data, Android/obb ve diğer uygulamaların özel verileri Android tarafından kısıtlandığı için kapsam dışıdır. İlk tam taramada tüm dosyaların içeriği SHA-256 ile okunur. Sonraki taramalarda dosya boyutu, değiştirilme zamanı, inode ve sistem değişiklik zamanı aynıysa önceki hash sonucu yeniden kullanılır.")
+        appendLine("TARAMA KAPSAMI: Dahili depolama, bağlı SD kart/USB depolama ve Android’in listelemeye izin verdiği yüklü uygulama APK’ları. Android/data, Android/obb ve diğer uygulamaların özel verileri kapsam dışıdır. Hızlı mod fotoğraf, video, ses ve sıradan veri dosyalarının tamamını okumaz; bunlardaki hash tabanlı tehdit eşleşmeleri gözden kaçabilir. En kapsamlı kontrol için Derin Tarama kullanılmalıdır. Değişmeyen dosyaların SHA-256 sonuçları kalıcı SQLite önbelleğinde saklanır.")
     }
 }
 
@@ -106,6 +113,9 @@ object DeviceStorageScanner {
     private val hexChars = "0123456789abcdef".toCharArray()
 
     private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
+
+    internal fun shouldHashQuickFile(extension: String): Boolean =
+        extension.lowercase(Locale.ROOT) in quickHashExtensions
 
     fun scan(
         context: Context,
@@ -310,7 +320,7 @@ object DeviceStorageScanner {
                 return
             }
 
-            if (mode == DeviceScanMode.QUICK && ext !in quickHashExtensions) {
+            if (mode == DeviceScanMode.QUICK && !shouldHashQuickFile(ext)) {
                 val header = try {
                     readHeader(file)
                 } catch (_: Exception) {
