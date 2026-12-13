@@ -3,6 +3,9 @@ package com.example.cepkalkan
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.os.Debug
+import android.os.Process
+import android.app.ActivityManager
 import android.os.Build
 import android.os.storage.StorageManager
 import android.os.SystemClock
@@ -26,6 +29,11 @@ data class DeviceScanProgress(
     val percent: Int?,
     val bytesPerSecond: Long,
     val filesPerSecond: Long,
+    val cpuPercentTotal: Int,
+    val cpuPercentOneCore: Int,
+    val memoryPssMb: Int,
+    val memoryPercentRam: Int,
+    val cpuCores: Int,
     val etaMillis: Long?,
     val elapsedMillis: Long,
     val appsDone: Int,
@@ -139,6 +147,18 @@ object DeviceStorageScanner {
         var speedSampleFiles = 0
         var currentBytesPerSecond = 0L
         var currentFilesPerSecond = 0L
+        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        var cpuSampleAt = startedAt
+        var cpuSampleTimeMs = Process.getElapsedCpuTime()
+        var currentCpuPercentTotal = 0
+        var currentCpuPercentOneCore = 0
+        var currentMemoryPssMb = 0
+        var currentMemoryPercentRam = 0
+        val totalRamBytes = try {
+            val memoryInfo = ActivityManager.MemoryInfo()
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
+            memoryInfo.totalMem.coerceAtLeast(1L)
+        } catch (_: Exception) { 1L }
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -164,6 +184,17 @@ object DeviceStorageScanner {
                 speedSampleBytes = contentBytesRead
                 speedSampleFiles = filesSeen
             }
+            val cpuElapsed = now - cpuSampleAt
+            if (cpuElapsed >= 1_000L) {
+                val processCpuNow = Process.getElapsedCpuTime()
+                val processCpuDelta = (processCpuNow - cpuSampleTimeMs).coerceAtLeast(0L)
+                currentCpuPercentOneCore = ((processCpuDelta * 100L) / cpuElapsed).coerceAtMost(100L * cpuCores).toInt()
+                currentCpuPercentTotal = (currentCpuPercentOneCore / cpuCores).coerceIn(0, 100)
+                cpuSampleAt = now
+                cpuSampleTimeMs = processCpuNow
+                currentMemoryPssMb = Debug.getPss().coerceAtLeast(0) / 1024
+                currentMemoryPercentRam = ((currentMemoryPssMb.toLong() * 1024L * 1024L * 100L) / totalRamBytes).toInt().coerceIn(0, 100)
+            }
             onProgress(
                 DeviceScanProgress(
                     stage = DeviceScanStage.SCANNING,
@@ -174,6 +205,11 @@ object DeviceStorageScanner {
                     percent = null,
                     bytesPerSecond = currentBytesPerSecond,
                     filesPerSecond = currentFilesPerSecond,
+                    cpuPercentTotal = currentCpuPercentTotal,
+                    cpuPercentOneCore = currentCpuPercentOneCore,
+                    memoryPssMb = currentMemoryPssMb,
+                    memoryPercentRam = currentMemoryPercentRam,
+                    cpuCores = cpuCores,
                     etaMillis = null,
                     elapsedMillis = spent,
                     appsDone = appsHashed,
