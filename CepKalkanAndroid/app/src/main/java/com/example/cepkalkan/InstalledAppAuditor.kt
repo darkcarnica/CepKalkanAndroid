@@ -33,7 +33,8 @@ internal data class InstalledAppAuditReport(
     val clearCount: Int,
     val errorCount: Int,
     val elapsedMillis: Long,
-    val findings: List<InstalledAppFinding>
+    val findings: List<InstalledAppFinding>,
+    val preinstalledSystemApps: Int = 0
 ) {
     fun toReport(): String = buildString {
         val generated = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale("tr", "TR")).apply {
@@ -42,14 +43,16 @@ internal data class InstalledAppAuditReport(
         appendLine("ÇERİ · YÜKLÜ UYGULAMA GÜVENLİK DENETİMİ")
         appendLine("Rapor zamanı: ${generated}")
         appendLine("İncelenen uygulama: ${totalApps}")
-        appendLine("Yüksek risk sinyali: ${highRiskCount}")
-        appendLine("İnceleme önerisi: ${reviewCount}")
-        appendLine("Belirgin risk kombinasyonu bulunmayan: ${clearCount}")
+        appendLine("Önceden yüklenmiş sistem uygulaması (ayrı sınıf): ${preinstalledSystemApps}")
+        appendLine("Kullanıcı uygulamalarında yüksek risk sinyali: ${highRiskCount}")
+        appendLine("Kullanıcı uygulamalarında inceleme önerisi: ${reviewCount}")
+        appendLine("Kullanıcı uygulamalarında belirgin risk kombinasyonu bulunmayan: ${clearCount}")
         appendLine("Okuma hatası: ${errorCount}")
         appendLine("Süre: ${elapsedMillis} ms")
         appendLine()
         appendLine("ÖNEMLİ: Bu rapor izin ve paket yapılandırması sinyallerini değerlendirir. Tek başına virüs tespiti veya güvenlik garantisi değildir.")
         appendLine("İmza SHA-256 parmak izi yayıncı kimliğini karşılaştırmaya yarar; tek başına güvenilirlik kanıtı değildir.")
+        appendLine("Android tarafından fabrika çıkışında yüklenmiş veya sistem güncellemesiyle yenilenmiş uygulamalar, olağan sistem izinleri nedeniyle şüpheli sayılmaz. Bu ayrım zararlı yazılım garantisi değildir; bilinen hash/YARA bulguları ayrı tarama akışında değerlendirilir.")
         appendLine()
 
         if (findings.isEmpty()) {
@@ -110,6 +113,7 @@ internal object InstalledAppAuditor {
         var clearCount = 0
         var highCount = 0
         var reviewCount = 0
+        var preinstalledSystemApps = 0
         val findings = mutableListOf<InstalledAppFinding>()
 
         packages.forEach { info ->
@@ -120,12 +124,19 @@ internal object InstalledAppAuditor {
                     errors++
                     return@forEach
                 }
+                val flags = appInfo.flags
+                inspectedCount++
+                val isSystemManaged = AppPackageOriginPolicy.isPreinstalledSystemApp(flags)
+                if (isSystemManaged) {
+                    preinstalledSystemApps++
+                    return@forEach
+                }
+
                 val requested = info.requestedPermissions?.toSet().orEmpty()
                 val hasAccessibility = info.services.orEmpty().any {
                     it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE"
                 }
                 val exportedUnprotected = countExportedUnprotected(info)
-                val flags = appInfo.flags
                 val risk = AppRiskPolicy.assess(
                     AppRiskSignals(
                         requestedPermissions = requested,
@@ -137,7 +148,6 @@ internal object InstalledAppAuditor {
                     )
                 )
 
-                inspectedCount++
                 when (risk.level) {
                     AppRiskLevel.HIGH -> highCount++
                     AppRiskLevel.REVIEW -> reviewCount++
@@ -154,7 +164,7 @@ internal object InstalledAppAuditor {
                         targetSdkVersion = appInfo.targetSdkVersion,
                         installerPackage = installerPackage(packageManager, packageName),
                         signerSha256 = signerFingerprints(info),
-                        isSystemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                        isSystemApp = false,
                         risk = risk,
                         privacyPermissions = privacy
                     )
@@ -182,7 +192,8 @@ internal object InstalledAppAuditor {
             clearCount = clearCount,
             errorCount = errors,
             elapsedMillis = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L),
-            findings = ordered.take(MAX_REPORTED_APPS)
+            findings = ordered.take(MAX_REPORTED_APPS),
+            preinstalledSystemApps = preinstalledSystemApps
         )
     }
 
