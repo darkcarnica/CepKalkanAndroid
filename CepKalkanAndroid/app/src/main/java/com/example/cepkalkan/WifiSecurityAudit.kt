@@ -59,7 +59,7 @@ internal object WifiSecurityAudit {
             }
         } catch (_: Exception) { null }
 
-        val ssid = info?.ssid?.takeIf { it.isNotBlank() && it != WifiManager.UNKNOWN_SSID }?.removeSurrounding(""")
+        val ssid = info?.ssid?.takeIf { it.isNotBlank() && it != WifiManager.UNKNOWN_SSID }?.removeSurrounding("\"")
         val encryption = encryptionName(info)
         val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val captive = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
