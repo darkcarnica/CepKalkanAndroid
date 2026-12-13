@@ -285,17 +285,8 @@ object DeviceStorageScanner {
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
 
-            val pathKey = cacheKey(file.path)
-            val beforeFingerprint = fileFingerprint(initialStat)
-            val oldHash = if (beforeFingerprint != null) cache.get(pathKey, beforeFingerprint) else null
-            if (oldHash != null) {
-                cacheHits++
-                filesHashed++
-                if (installedApk) appsHashed++
-                recordVerdict(file, oldHash, isApk)
-                return
-            }
-
+            // In quick mode, decide by file type/header before touching the SQL cache.
+            // This avoids one indexed database lookup for every ordinary photo/video/audio file.
             if (!ScanPolicy.shouldHash(mode, ext)) {
                 val header = try {
                     readHeader(file)
@@ -308,6 +299,17 @@ object DeviceStorageScanner {
                     filesSkippedQuick++
                     return
                 }
+            }
+
+            val pathKey = cacheKey(file.path)
+            val beforeFingerprint = fileFingerprint(initialStat)
+            val oldHash = cache.get(pathKey, beforeFingerprint)
+            if (oldHash != null) {
+                cacheHits++
+                filesHashed++
+                if (installedApk) appsHashed++
+                recordVerdict(file, oldHash, isApk)
+                return
             }
 
             try {
