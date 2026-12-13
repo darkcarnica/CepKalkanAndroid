@@ -1,6 +1,6 @@
 # Çeri Android
 
-**Çeri 1.0.6** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
+**Çeri 1.0.8** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
@@ -8,7 +8,9 @@
 - **Deep** reads and SHA-256 hashes every accessible file.
 - Persistent indexed SQLite hash cache with batched writes; unchanged files can reuse their verified hash after app updates without rereading their contents.
 - Live throughput reporting in MB/s and files/s.
-- A 2 MiB reusable scan buffer.
+- A 2 MiB private read buffer per hash worker.
+- Bounded parallel SHA-256 hashing: up to two workers on devices with at least four available CPU cores and 1.5 GiB reported RAM; one worker on lower-capacity devices. Directory traversal, SQLite cache access, and verdict recording remain serialized to protect scan integrity.
+- Live Çeri-process CPU and PSS memory telemetry, plus throughput and worker-count reporting.
 - Mounted internal/shared external volume discovery, including SD cards and USB storage when Android exposes them.
 - File-name/extension review hints and executable/archive header checks. These are triage signals, not malware verdicts.
 - APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, and signing-certificate SHA-256 fingerprint.
