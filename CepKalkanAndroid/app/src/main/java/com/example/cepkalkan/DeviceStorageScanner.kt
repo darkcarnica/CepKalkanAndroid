@@ -17,6 +17,10 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 enum class DeviceScanStage { COUNTING, SCANNING }
 
@@ -37,7 +41,8 @@ data class DeviceScanProgress(
     val etaMillis: Long?,
     val elapsedMillis: Long,
     val appsDone: Int,
-    val appsTotal: Int
+    val appsTotal: Int,
+    val workerCount: Int = 1
 )
 
 data class DeviceScanSummary(
@@ -61,7 +66,8 @@ data class DeviceScanSummary(
     val storageInventoryComplete: Boolean,
     val storageVolumes: List<String>,
     val cancelled: Boolean,
-    val findings: List<String>
+    val findings: List<String>,
+    val workerCount: Int = 1
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -88,6 +94,7 @@ data class DeviceScanSummary(
         appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
+        appendLine("SHA-256 tarama işçisi: $workerCount")
         appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
         storageVolumes.forEach { appendLine(" - $it") }
         if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
@@ -126,7 +133,7 @@ object DeviceStorageScanner {
         val visitedDirectories = HashSet<String>()
         val findings = mutableListOf<String>()
 
-        var filesSeen = 0
+        val filesSeen = AtomicInteger(0)
         var filesHashed = 0
         var filesSkippedQuick = 0
         var appsSeen = 0
@@ -139,7 +146,7 @@ object DeviceStorageScanner {
         var apkUnverified = 0
         var review = 0
         var readErrors = 0
-        var contentBytesRead = 0L
+        val contentBytesRead = AtomicLong(0L)
         var discoveredBytes = 0L
         var lastProgressAt = 0L
         var speedSampleAt = startedAt
@@ -159,6 +166,11 @@ object DeviceStorageScanner {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
             memoryInfo.totalMem.coerceAtLeast(1L)
         } catch (_: Exception) { 1L }
+        // Four-core devices with at least 1.5 GiB reported RAM get two bounded
+        // hash workers. Smaller devices stay on one worker to protect memory.
+        val hashWorkerCount = if (cpuCores >= 4 && totalRamBytes >= 1536L * 1024L * 1024L) 2 else 1
+        val hashExecutor = Executors.newFixedThreadPool(hashWorkerCount)
+        val progressLock = Any()
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -171,56 +183,57 @@ object DeviceStorageScanner {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
         }
         fun publish(force: Boolean = false) {
-            val now = SystemClock.elapsedRealtime()
-            if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
-            lastProgressAt = now
-            val spent = elapsed()
-            val sampleElapsed = now - speedSampleAt
-            if (sampleElapsed >= 1_000L) {
-                val sampleBytes = (contentBytesRead - speedSampleBytes).coerceAtLeast(0L)
-                currentBytesPerSecond = sampleBytes * 1000L / sampleElapsed
-                currentFilesPerSecond = ((filesSeen - speedSampleFiles).coerceAtLeast(0) * 1000L) / sampleElapsed
-                speedSampleAt = now
-                speedSampleBytes = contentBytesRead
-                speedSampleFiles = filesSeen
-            }
-            val cpuElapsed = now - cpuSampleAt
-            if (cpuElapsed >= 1_000L) {
-                val processCpuNow = Process.getElapsedCpuTime()
-                val processCpuDelta = (processCpuNow - cpuSampleTimeMs).coerceAtLeast(0L)
-                currentCpuPercentOneCore = ((processCpuDelta * 100L) / cpuElapsed).coerceAtMost(100L * cpuCores).toInt()
-                currentCpuPercentTotal = (currentCpuPercentOneCore / cpuCores).coerceIn(0, 100)
-                cpuSampleAt = now
-                cpuSampleTimeMs = processCpuNow
-                currentMemoryPssMb = (Debug.getPss().coerceAtLeast(0L) / 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                currentMemoryPercentRam = ((currentMemoryPssMb.toLong() * 1024L * 1024L * 100L) / totalRamBytes).toInt().coerceIn(0, 100)
-            }
-            onProgress(
-                DeviceScanProgress(
-                    stage = DeviceScanStage.SCANNING,
-                    filesDone = filesSeen,
-                    totalFiles = 0,
-                    bytesDone = contentBytesRead,
-                    totalBytes = discoveredBytes,
-                    percent = null,
-                    bytesPerSecond = currentBytesPerSecond,
-                    filesPerSecond = currentFilesPerSecond,
-                    cpuPercentTotal = currentCpuPercentTotal,
-                    cpuPercentOneCore = currentCpuPercentOneCore,
-                    memoryPssMb = currentMemoryPssMb,
-                    memoryPercentRam = currentMemoryPercentRam,
-                    cpuCores = cpuCores,
-                    etaMillis = null,
-                    elapsedMillis = spent,
-                    appsDone = appsHashed,
-                    appsTotal = appsSeen
+            synchronized(progressLock) {
+                val now = SystemClock.elapsedRealtime()
+                if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
+                lastProgressAt = now
+                val spent = elapsed()
+                val sampleElapsed = now - speedSampleAt
+                if (sampleElapsed >= 1_000L) {
+                    val sampleBytes = (contentBytesRead.get() - speedSampleBytes).coerceAtLeast(0L)
+                    currentBytesPerSecond = sampleBytes * 1000L / sampleElapsed
+                    currentFilesPerSecond = ((filesSeen.get() - speedSampleFiles).coerceAtLeast(0) * 1000L) / sampleElapsed
+                    speedSampleAt = now
+                    speedSampleBytes = contentBytesRead.get()
+                    speedSampleFiles = filesSeen.get()
+                }
+                val cpuElapsed = now - cpuSampleAt
+                if (cpuElapsed >= 1_000L) {
+                    val processCpuNow = Process.getElapsedCpuTime()
+                    val processCpuDelta = (processCpuNow - cpuSampleTimeMs).coerceAtLeast(0L)
+                    currentCpuPercentOneCore = ((processCpuDelta * 100L) / cpuElapsed).coerceAtMost(100L * cpuCores).toInt()
+                    currentCpuPercentTotal = (currentCpuPercentOneCore / cpuCores).coerceIn(0, 100)
+                    cpuSampleAt = now
+                    cpuSampleTimeMs = processCpuNow
+                    currentMemoryPssMb = (Debug.getPss().coerceAtLeast(0L) / 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    currentMemoryPercentRam = ((currentMemoryPssMb.toLong() * 1024L * 1024L * 100L) / totalRamBytes).toInt().coerceIn(0, 100)
+                }
+                onProgress(
+                    DeviceScanProgress(
+                        stage = DeviceScanStage.SCANNING,
+                        filesDone = filesSeen.get(),
+                        totalFiles = 0,
+                        bytesDone = contentBytesRead.get(),
+                        totalBytes = discoveredBytes,
+                        percent = null,
+                        bytesPerSecond = currentBytesPerSecond,
+                        filesPerSecond = currentFilesPerSecond,
+                        cpuPercentTotal = currentCpuPercentTotal,
+                        cpuPercentOneCore = currentCpuPercentOneCore,
+                        memoryPssMb = currentMemoryPssMb,
+                        memoryPercentRam = currentMemoryPercentRam,
+                        cpuCores = cpuCores,
+                        etaMillis = null,
+                        elapsedMillis = spent,
+                        appsDone = appsHashed,
+                        appsTotal = appsSeen,
+                        workerCount = hashWorkerCount
+                    )
                 )
-            )
+            }
         }
-        // Reuse digest engines as well as the read buffer: one scanner thread
-        // processes files sequentially, so no per-file MessageDigest allocation is needed.
+        // Path hashing stays on the inventory thread; every worker owns its own digest.
         val pathDigest = MessageDigest.getInstance("SHA-256")
-        val contentDigest = MessageDigest.getInstance("SHA-256")
 
         fun cacheKey(path: String): String {
             pathDigest.reset()
@@ -237,8 +250,6 @@ object DeviceStorageScanner {
         }
         // Tek tamponu tarama boyunca yeniden kullan: her dosyada bellek ayırma
         // ve ikinci BufferedInputStream tamponu oluşturma maliyetini önler.
-        val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
-
         fun readHeader(file: File): ByteArray {
             val header = ByteArray(HEADER_BUFFER_SIZE)
             FileInputStream(file).use { input ->
@@ -249,7 +260,7 @@ object DeviceStorageScanner {
                     if (count == 0) continue
                     offset += count
                 }
-                contentBytesRead = safeAdd(contentBytesRead, offset.toLong())
+                contentBytesRead.addAndGet(offset.toLong())
                 publish()
             }
             return header
@@ -257,7 +268,9 @@ object DeviceStorageScanner {
 
 
         fun fullHash(file: File): HashOutcome {
-            contentDigest.reset()
+            // Never share MessageDigest or the 2 MiB buffer between worker threads.
+            val contentDigest = MessageDigest.getInstance("SHA-256")
+            val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
             var countRead = 0L
             var complete = false
             val prefix = ByteArray(4)
@@ -278,7 +291,7 @@ object DeviceStorageScanner {
                     }
                     contentDigest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
-                    contentBytesRead = safeAdd(contentBytesRead, count.toLong())
+                    contentBytesRead.addAndGet(count.toLong())
                     publish()
                 }
             }
@@ -321,6 +334,62 @@ object DeviceStorageScanner {
             }
         }
 
+        data class PendingHash(
+            val file: File,
+            val installedApk: Boolean,
+            val extension: String,
+            val isApk: Boolean,
+            val pathKey: String,
+            val beforeFingerprint: String,
+            val future: Future<HashOutcome>
+        )
+        val pendingHashes = ArrayDeque<PendingHash>()
+
+        fun processHashResult(pending: PendingHash) {
+            try {
+                val outcome = pending.future.get()
+                if (!outcome.complete) {
+                    if (isCancelled()) cancelled = true else {
+                        readErrors++
+                        inventoryHadErrors = true
+                    }
+                    return
+                }
+                val hash = outcome.hash ?: return
+                if (outcome.executableHeader && pending.extension !in setOf(
+                        ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
+                    )
+                ) {
+                    review++
+                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
+                }
+                val afterFingerprint = try {
+                    fileFingerprint(Os.stat(pending.file.absolutePath))
+                } catch (_: Exception) { null }
+                if (afterFingerprint != null && pending.beforeFingerprint == afterFingerprint) {
+                    cache.put(pending.pathKey, afterFingerprint, hash)
+                } else {
+                    inventoryHadErrors = true
+                }
+                if (pending.installedApk) appsHashed++ else filesHashed++
+                recordVerdict(pending.file, hash, pending.isApk)
+            } catch (_: SecurityException) {
+                readErrors++
+                inventoryHadErrors = true
+            } catch (_: Exception) {
+                if (isCancelled()) cancelled = true else {
+                    readErrors++
+                    inventoryHadErrors = true
+                }
+            }
+        }
+
+        fun drainPendingHashes(force: Boolean = false) {
+            while (pendingHashes.isNotEmpty() && (force || pendingHashes.size >= hashWorkerCount)) {
+                processHashResult(pendingHashes.removeFirst())
+            }
+        }
+
         fun inspectFile(file: File, installedApk: Boolean, initialStat: StructStat) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
@@ -330,7 +399,6 @@ object DeviceStorageScanner {
             if (ext in reviewExtensions) review++
 
             // In quick mode, decide by file type/header before touching the SQL cache.
-            // This avoids one indexed database lookup for every ordinary photo/video/audio file.
             if (!ScanPolicy.shouldHash(mode, ext)) {
                 val header = try {
                     readHeader(file)
@@ -357,30 +425,13 @@ object DeviceStorageScanner {
             }
 
             try {
-                val outcome = fullHash(file)
-                if (!outcome.complete) {
-                    if (isCancelled()) cancelled = true else {
-                        readErrors++
-                        inventoryHadErrors = true
-                    }
-                    return
-                }
-                val hash = outcome.hash ?: return
-                if (outcome.executableHeader && ext !in setOf(".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1")) {
-                    review++
-                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
-                }
-                val afterFingerprint = try { fileFingerprint(Os.stat(file.absolutePath)) } catch (_: Exception) { null }
-                if (afterFingerprint != null && beforeFingerprint == afterFingerprint) {
-                    cache.put(pathKey, afterFingerprint, hash)
-                } else {
-                    inventoryHadErrors = true
-                }
-                if (installedApk) appsHashed++ else filesHashed++
-                recordVerdict(file, hash, isApk)
-            } catch (_: SecurityException) {
-                readErrors++
-                inventoryHadErrors = true
+                val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
+                pendingHashes.addLast(
+                    PendingHash(file, installedApk, ext, isApk, pathKey, beforeFingerprint, future)
+                )
+                // Keep no more than the selected worker count in flight; waiting on the
+                // oldest item applies back-pressure and avoids an unbounded file queue.
+                drainPendingHashes()
             } catch (_: Exception) {
                 readErrors++
                 inventoryHadErrors = true
@@ -498,7 +549,7 @@ object DeviceStorageScanner {
                     if (entryType == OsConstants.S_IFDIR) {
                         if (!isBlockedDirectory(safeChild.path)) directories.addLast(safeChild)
                     } else if (entryType == OsConstants.S_IFREG) {
-                        filesSeen++
+                        filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)
                         publish()
                     }
@@ -508,13 +559,15 @@ object DeviceStorageScanner {
             storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !inventoryHadErrors
         }
 
+        drainPendingHashes(force = true)
+        hashExecutor.shutdown()
         cancelled = cancelled || isCancelled()
         cache.close()
         publish(force = true)
 
         return DeviceScanSummary(
             mode = mode,
-            filesSeen = filesSeen,
+            filesSeen = filesSeen.get(),
             filesHashed = filesHashed,
             filesSkippedQuick = filesSkippedQuick,
             appsSeen = appsSeen,
@@ -527,13 +580,14 @@ object DeviceStorageScanner {
             apkUnverified = apkUnverified,
             reviewExtensions = review,
             readErrors = readErrors,
-            contentBytesRead = contentBytesRead,
+            contentBytesRead = contentBytesRead.get(),
             discoveredBytes = discoveredBytes,
             elapsedMillis = elapsed(),
             storageInventoryComplete = storageInventoryComplete,
             storageVolumes = roots.map { it.label },
             cancelled = cancelled,
-            findings = findings
+            findings = findings,
+            workerCount = hashWorkerCount
         )
     }
 
