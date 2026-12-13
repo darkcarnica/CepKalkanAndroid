@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.net.VpnService
+import android.text.InputType
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -18,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -202,6 +205,13 @@ class MainActivity : Activity() {
         page.addView(space(8))
         addAction(page, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
         addAction(page, "Yüklü uygulamaları denetle", "Riskli izin birleşimleri, uygulama imzaları ve paket ayarlarını incele") { runInstalledAppAudit() }
+        addAction(page, "YARA-X kurallarını içe aktar", "Özel .yar dosyalarını cihazda doğrula ve ekle") { chooseYaraRules() }
+        addAction(page, "Bağlantıyı kontrol et", "Yerel URL analizi ve Google Web Risk sorgusu") { promptUrlCheck() }
+        addAction(page, "Web Risk API anahtarını ayarla", "Anahtarı Android Keystore ile şifreli sakla") { promptWebRiskKey() }
+        addAction(page, "Wi-Fi güvenlik kontrolü", "Bağlı ağın şifreleme ve bağlantı durumunu incele") { inspectWifiSecurity() }
+        addAction(page, "Mesaj dolandırıcılık uyarıları", "Mesaj bildirimlerini yerel analiz etmek için izin ver") { requestMessageFraudAccess() }
+        addAction(page, "Yerel DNS korumasını aç / kapat", "İçe aktardığın alan adlarını DNS üzerinden engelle") { toggleLocalDnsFilter() }
+        addAction(page, "Alan adı engel listesi içe aktar", "Hosts / domain metin dosyasını yükle") { chooseDomainList() }
         addAction(page, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(page, "SHA-256 tehdit listesi", "Ek bir yerel imza listesini içe aktar") { chooseHashList() }
         addAction(page, "Karantina", "Uygulamanın ayırdığı dosya kopyalarını yönet") { showQuarantine() }
@@ -326,6 +336,29 @@ class MainActivity : Activity() {
                     }
                     runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
                 }
+            }
+            REQ_YARA_RULES -> executor.execute {
+                val message = try {
+                    val source = contentResolver.openInputStream(uri)!!.use { readBounded(it, 1_048_576) }
+                    val count = YaraNativeEngine.importRules(applicationContext, source)
+                    "YARA-X özel kuralları doğrulandı ve kaydedildi. Dosya sayısı: $count. " + YaraNativeEngine.status()
+                } catch (e: Exception) {
+                    "YARA kuralları eklenemedi: ${e.message ?: e.javaClass.simpleName}"
+                }
+                runOnUiThread { details.text = message }
+            }
+            REQ_DOMAIN_LIST -> executor.execute {
+                val message = try {
+                    val source = contentResolver.openInputStream(uri)!!.use { readBounded(it, 2_097_152) }
+                    "Engel listesi güncellendi: ${DomainBlocklist.replace(applicationContext, source)} alan adı."
+                } catch (e: Exception) {
+                    "Alan adı listesi içe aktarılamadı: ${e.message ?: e.javaClass.simpleName}"
+                }
+                runOnUiThread { details.text = message }
+            }
+            REQ_VPN -> {
+                if (resultCode == RESULT_OK) startLocalDnsService()
+                else details.text = "VPN izni verilmedi; DNS koruması başlatılmadı."
             }
             REQ_HASH -> executor.execute {
                 val result = try {
@@ -537,6 +570,170 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun chooseYaraRules() = chooseTextDocument(REQ_YARA_RULES)
+    private fun chooseDomainList() = chooseTextDocument(REQ_DOMAIN_LIST)
+
+    private fun chooseTextDocument(requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
+    private fun promptWebRiskKey() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "Google Web Risk API anahtarı"
+            setText(WebRiskKeyVault.read(this@MainActivity).orEmpty())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Web Risk API anahtarı")
+            .setMessage("Google Cloud projesinde Web Risk API etkin olmalı. Anahtar cihazda Android Keystore AES-GCM ile şifreli saklanır. Bu servis Google Cloud hesabı ve faturalandırma ayarı gerektirebilir.")
+            .setView(input)
+            .setNegativeButton("İptal", null)
+            .setNeutralButton("Anahtarı sil") { _, _ ->
+                WebRiskKeyVault.clear(this)
+                details.text = "Web Risk API anahtarı silindi."
+            }
+            .setPositiveButton("Kaydet") { _, _ ->
+                try {
+                    WebRiskKeyVault.save(this, input.text.toString())
+                    details.text = "Web Risk API anahtarı şifreli kaydedildi."
+                } catch (e: Exception) {
+                    details.text = "Anahtar kaydedilemedi: ${e.message}"
+                }
+            }
+            .show()
+    }
+
+    private fun promptUrlCheck(initial: String = "") {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://example.com"
+            setText(initial)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Bağlantı güvenlik kontrolü")
+            .setMessage("URL önce cihazda yerel biçim kontrollerinden geçer. Web Risk anahtarı varsa tam URL Google'a gönderilmeden önce ayrıca onayın istenir.")
+            .setView(input)
+            .setNegativeButton("İptal", null)
+            .setPositiveButton("Kontrol et") { _, _ ->
+                val raw = input.text.toString()
+                if (WebRiskKeyVault.read(this).isNullOrBlank()) {
+                    showLocalUrlReport(raw)
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("URL Google'a gönderilsin mi?")
+                        .setMessage("Tam adres tehdit listesi sorgusu için Google Web Risk'e HTTPS üzerinden gönderilecek. Çeri URL geçmişi saklamaz.")
+                        .setNegativeButton("Yalnızca yerel") { _, _ -> showLocalUrlReport(raw) }
+                        .setPositiveButton("Google Web Risk") { _, _ -> performWebRiskLookup(raw) }
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun showLocalUrlReport(raw: String) {
+        details.text = try {
+            val url = UrlSafety.canonicalize(raw)
+            val warnings = UrlSafety.warnings(url)
+            buildString {
+                appendLine("ÇERİ · YEREL URL KONTROLÜ")
+                appendLine("Adres: $url")
+                if (warnings.isEmpty()) appendLine("Belirgin yerel şüphe sinyali bulunmadı. Bu, adresin güvenli olduğunu kanıtlamaz.")
+                else warnings.forEach { appendLine("UYARI: $it") }
+                appendLine("Bilinen zararlı bağlantı listesi kontrolü için Web Risk API anahtarı gerekir.")
+            }
+        } catch (e: Exception) {
+            "URL kontrol edilemedi: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun performWebRiskLookup(raw: String) {
+        details.text = "Google Web Risk sorgusu yapılıyor…"
+        databaseExecutor.execute {
+            val result = WebRiskLookup.check(applicationContext, raw)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                details.text = result.report()
+                if (result.isThreat) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Tehdit listesinde eşleşme")
+                        .setMessage("Bu adresin alan adını yerel DNS engel listesine eklemek ister misin?")
+                        .setNegativeButton("Hayır", null)
+                        .setPositiveButton("Engel listesine ekle") { _, _ ->
+                            val host = runCatching { java.net.URI(result.url).host }.getOrNull()
+                            val added = host?.let { DomainBlocklist.add(applicationContext, it) } ?: false
+                            details.append("\n\n" + if (added) "Alan adı DNS engel listesine eklendi." else "Alan adı zaten listede veya eklenemedi.")
+                        }
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun handleSharedUrl(source: Intent?) {
+        if (source?.action != Intent.ACTION_SEND) return
+        val text = source.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val found = Regex("""(?i)https?://[^\s<>()]+|www\.[^\s<>()]+""").find(text) ?: return
+        promptUrlCheck(found.value.trimEnd('.', ',', ')', ']', '}', '!'))
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSharedUrl(intent)
+    }
+
+    private fun inspectWifiSecurity() {
+        auditExecutor.execute {
+            val report = runCatching { WifiSecurityAudit.inspect(applicationContext).toReport() }
+                .getOrElse { "Wi-Fi kontrolü tamamlanamadı: ${it.message ?: it.javaClass.simpleName}" }
+            runOnUiThread { if (!isFinishing && !isDestroyed) details.text = report }
+        }
+    }
+
+    private fun requestMessageFraudAccess() {
+        if (NotificationAccessStatus.enabled(this)) {
+            details.text = "Mesaj dolandırıcılık bildirimi denetimi etkin. Önizlemeler cihazda incelenir; içerik saklanmaz veya gönderilmez."
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Bildirim erişimi gerekli")
+            .setMessage("Çeri yalnızca mesaj benzeri bildirim önizlemelerini cihaz üzerinde analiz eder. Mesaj metni kaydedilmez ve sunucuya gönderilmez. SMS veritabanını doğrudan okumaz veya mesajları engellemez. İzni Android ayarlarından istediğin zaman kapatabilirsin.")
+            .setNegativeButton("İptal", null)
+            .setPositiveButton("Android ayarlarını aç") { _, _ ->
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            .show()
+    }
+
+    private fun toggleLocalDnsFilter() {
+        if (LocalDnsFilterVpnService.isRunning(this)) {
+            startService(Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_STOP))
+            details.text = "Çeri DNS koruması durduruluyor."
+            return
+        }
+        if (DomainBlocklist.count(this) == 0) {
+            AlertDialog.Builder(this)
+                .setTitle("DNS engel listesi boş")
+                .setMessage("Önce güvenilir bir hosts/domain listesi içe aktar. Boş listeyle koruma başlamaz.")
+                .setPositiveButton("Listeyi içe aktar") { _, _ -> chooseDomainList() }
+                .setNegativeButton("İptal", null)
+                .show()
+            return
+        }
+        val prepare = VpnService.prepare(this)
+        if (prepare != null) startActivityForResult(prepare, REQ_VPN) else startLocalDnsService()
+    }
+
+    private fun startLocalDnsService() {
+        val serviceIntent = Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+        details.text = "Çeri yerel DNS koruması başlatılıyor. DNS sorguları Cloudflare DNS-over-TLS'ye iletilir; içe aktardığın listede olan alan adları engellenir. Bu genel amaçlı VPN değildir."
     }
 
     private fun chooseApk() {
@@ -789,6 +986,9 @@ class MainActivity : Activity() {
         private const val REQ_HASH = 204
         private const val REQ_RESTORE = 205
         private const val REQ_NOTIFICATIONS = 206
+        private const val REQ_DOMAIN_LIST = 207
+        private const val REQ_YARA_RULES = 208
+        private const val REQ_VPN = 209
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }

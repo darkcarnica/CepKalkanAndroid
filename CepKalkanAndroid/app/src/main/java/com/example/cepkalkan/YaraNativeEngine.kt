@@ -45,9 +45,10 @@ internal object YaraNativeEngine {
             var compiler: Compiler? = null
             try {
                 compiler = Compiler()
-                val source = context.assets.open("yara/ceri-default.yar").bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val error = compiler.addSource(source)
-                require(error == null) { "Varsayılan YARA kuralları derlenemedi: $error" }
+                loadRuleSources(context).forEach { source ->
+                    val error = compiler.addSource(source)
+                    require(error == null) { "YARA kuralı derlenemedi: $error" }
+                }
                 compiledRules = compiler.build()
                 initializationError = null
                 scannerLocal.remove()
@@ -58,6 +59,61 @@ internal object YaraNativeEngine {
                 return false
             }
         }
+    }
+
+    fun importRules(context: Context, source: String): Int {
+        val bytes = source.toByteArray(Charsets.UTF_8)
+        require(bytes.size in 1..1_048_576) { "YARA kural dosyası boş veya 1 MB sınırını aşıyor." }
+        require(Regex("""(?m)^\\s*rule\\s+[A-Za-z_][A-Za-z0-9_]*""").containsMatchIn(source)) { "Dosyada geçerli YARA kural başlığı bulunamadı." }
+        synchronized(compileLock) {
+            val validator = Compiler()
+            try {
+                loadRuleSources(context).forEach { current ->
+                    val currentError = validator.addSource(current)
+                    require(currentError == null) { "Mevcut YARA kuralları geçersiz: $currentError" }
+                }
+                val newError = validator.addSource(source)
+                require(newError == null) { "Yeni YARA kuralı geçersiz: $newError" }
+                validator.build().close()
+            } finally {
+                runCatching { validator.close() }
+            }
+
+            val directory = File(context.filesDir, "yara-rules")
+            if (!directory.exists() && !directory.mkdirs()) error("YARA kural klasörü oluşturulamadı.")
+            val custom = directory.listFiles()?.filter { it.isFile && it.extension.equals("yar", true) }.orEmpty()
+            require(custom.size < 32) { "En fazla 32 özel YARA dosyası saklanabilir." }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            val target = File(directory, digest + ".yar")
+            if (!target.exists()) {
+                val temp = File(directory, digest + ".tmp")
+                temp.writeBytes(bytes)
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    error("YARA kuralı kaydedilemedi.")
+                }
+            }
+            compiledRules?.close()
+            compiledRules = null
+            scannerLocal.remove()
+            initializationError = null
+            require(initialize(context)) { initializationError ?: "YARA-X yeniden başlatılamadı." }
+            return directory.listFiles()?.count { it.isFile && it.extension.equals("yar", true) } ?: 0
+        }
+    }
+
+    private fun loadRuleSources(context: Context): List<String> {
+        val sources = mutableListOf<String>()
+        context.assets.open("yara/ceri-default.yar").bufferedReader(Charsets.UTF_8).use { sources += it.readText() }
+        val directory = File(context.filesDir, "yara-rules")
+        val files = directory.listFiles()?.filter { it.isFile && it.extension.equals("yar", true) }?.sortedBy { it.name }.orEmpty()
+        require(files.size <= 32) { "Özel YARA dosyası sınırı aşıldı." }
+        files.forEach { file ->
+            require(file.length() in 1..1_048_576) { "YARA dosyası boyut sınırını aşıyor." }
+            sources += file.readText(Charsets.UTF_8)
+        }
+        return sources
     }
 
     fun scanFile(file: File): YaraScanResult {
