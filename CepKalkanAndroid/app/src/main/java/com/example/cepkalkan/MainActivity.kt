@@ -387,7 +387,7 @@ class MainActivity : Activity() {
         page.addView(resultCard)
         page.addView(space(17))
         page.addView(label(
-            "Çeri; Android'in erişime açtığı depolama alanlarını ve görünür uygulama paketlerini inceler. Özel uygulama verileri, IPv6/DoH trafiği ve sistem genelinde anlık dosya denetimi Android kısıtları nedeniyle kapsam dışıdır.",
+            "Çeri, Android'in erişime açtığı depolama alanlarını ve görünür uygulama paketlerini inceler. Özel uygulama verileri ile korumalı sistem alanları taranamaz. DNS filtreleme IPv4 üzerinden UDP DNS sorgularıyla sınırlıdır; IPv6 DNS ve uygulamaların kendi şifreli DNS (DoH) bağlantıları incelenemez. Mesaj güvenliği kontrolü yalnızca kullanıcının yapıştırdığı veya paylaştığı metinleri analiz eder. İndirme izleme yalnızca etkinleştirildiğinde erişilebilir ortak indirme klasörlerini kapsar; sistem genelinde anlık dosya koruması sağlamaz. Tespitler mevcut tehdit verileri ve analiz kurallarıyla sınırlıdır; tüm zararlı yazılımların bulunacağı garanti edilemez.",
             10f, muted, false
         ))
 
