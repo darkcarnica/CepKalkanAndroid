@@ -1,14 +1,16 @@
 # Çeri Android
 
-**Çeri 1.0.3** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
+**Çeri 1.0.6** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
-- SHA-256 hashing of readable files in Android-visible shared storage and exposed installed-app APK paths.
-- Hash cache to avoid rereading unchanged files; the scanner rechecks cached hashes against the current threat database on every scan.
+- Two scan profiles: **Quick** inventories every accessible file and fully hashes executable/installable formats, archives and common document formats; ordinary media/data files receive a short header check.
+- **Deep** reads and SHA-256 hashes every accessible file.
+- Persistent indexed SQLite hash cache with batched writes; unchanged files can reuse their verified hash after app updates without rereading their contents.
+- Live throughput reporting in MB/s and files/s.
 - A 2 MiB reusable scan buffer.
 - Mounted internal/shared external volume discovery, including SD cards and USB storage when Android exposes them.
-- File-name/extension review hints and basic executable-content/header mismatch hints. These are triage signals, not malware verdicts.
+- File-name/extension review hints and executable/archive header checks. These are triage signals, not malware verdicts.
 - APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, and signing-certificate SHA-256 fingerprint.
 - Manual, user-confirmed APK quarantine into app-private storage; restore/export and delete controls.
 - Online SHA-256 threat data refresh on launch when stale, on demand, and in the background once per day when network is available.
@@ -24,6 +26,12 @@ The online source is the public [ThreatCluster / Public-Feeds-IOCs hash feed](ht
 
 The feed is third-party threat intelligence, not an independently certified antivirus signature set. False positives and missed threats are possible. A hash match identifies an exact file, not every modified variant.
 
+## Scan profiles
+
+Quick scan is the default for launch and scheduled background checks. It still walks the accessible storage tree, checks installed APKs, and fully hashes executable/installable formats, archives, PDF and common Office/document formats. For ordinary photos, videos, audio and other non-candidate files, it reads only a short header to detect common disguised executable/archive signatures. Those files are not fully hash-matched in Quick mode, so a known bad hash in an otherwise ordinary media/data file can be missed.
+
+Deep scan is available from the main screen's scan-mode selector and fully SHA-256 hashes every accessible file. It can take hours on large storage devices. The SQLite cache is indexed by path and a file metadata fingerprint, and unchanged content hashes are reused. Installing an update with a different signing key requires uninstalling the old app and therefore removes its private cache; configure the repository signing secrets to keep the app signature stable between builds.
+
 ## Important limitations
 
 - This is **not** real-time/on-access protection and does not replace Google Play Protect or a commercial mobile security product.
@@ -38,7 +46,7 @@ The feed is third-party threat intelligence, not an independently certified anti
 
 The GitHub Actions workflow builds a debug APK for testing. If the permanent signing secrets are configured, the debug variant uses the stable Çeri key; otherwise Android's automatic debug key is used. A debug-signed APK cannot update an installation signed with a different key.
 
-- Gradle: 9.6.0
+- Gradle: 9.9.4
 - Android Gradle Plugin: 9.4.0
 - JDK: 17
 - compileSdk / targetSdk: 37
