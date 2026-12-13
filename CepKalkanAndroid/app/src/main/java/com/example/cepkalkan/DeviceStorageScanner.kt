@@ -17,8 +17,6 @@ import java.util.Locale
 
 enum class DeviceScanStage { COUNTING, SCANNING }
 
-enum class DeviceScanMode { QUICK, DEEP }
-
 data class DeviceScanProgress(
     val stage: DeviceScanStage,
     val filesDone: Int,
@@ -100,22 +98,12 @@ object DeviceStorageScanner {
     private const val HEADER_BUFFER_SIZE = 16
     private const val MAX_FINDINGS = 150
 
-    private val quickHashExtensions = setOf(
-        ".apk", ".apks", ".xapk", ".dex", ".jar", ".sh", ".js",
-        ".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".hta",
-        ".so", ".bin", ".com", ".scr", ".pif", ".msi", ".msp", ".appx", ".msix",
-        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".cab", ".iso",
-        ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm",
-        ".pdf", ".rtf", ".odt", ".ods", ".odp", ".html", ".htm", ".svg", ".xml"
-    )
+
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
     private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
     private val hexChars = "0123456789abcdef".toCharArray()
 
     private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
-
-    internal fun shouldHashQuickFile(extension: String): Boolean =
-        extension.lowercase(Locale.ROOT) in quickHashExtensions
 
     fun scan(
         context: Context,
@@ -225,18 +213,6 @@ object DeviceStorageScanner {
             return header
         }
 
-        fun isContainerOrExecutableHeader(bytes: ByteArray): Boolean {
-            if (isExecutableHeader(bytes, bytes.size)) return true
-            if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() &&
-                bytes[1] == 'K'.code.toByte() &&
-                ((bytes[2] == 3.toByte() && bytes[3] == 4.toByte()) ||
-                 (bytes[2] == 5.toByte() && bytes[3] == 6.toByte()) ||
-                 (bytes[2] == 7.toByte() && bytes[3] == 8.toByte()))
-            ) return true
-            return bytes.size >= 4 &&
-                bytes[0] == 0xD0.toByte() && bytes[1] == 0xCF.toByte() &&
-                bytes[2] == 0x11.toByte() && bytes[3] == 0xE0.toByte()
-        }
 
         fun fullHash(file: File): HashOutcome {
             contentDigest.reset()
@@ -320,7 +296,7 @@ object DeviceStorageScanner {
                 return
             }
 
-            if (mode == DeviceScanMode.QUICK && !shouldHashQuickFile(ext)) {
+            if (!ScanPolicy.shouldHash(mode, ext)) {
                 val header = try {
                     readHeader(file)
                 } catch (_: Exception) {
@@ -328,7 +304,7 @@ object DeviceStorageScanner {
                     inventoryHadErrors = true
                     return
                 }
-                if (!isContainerOrExecutableHeader(header)) {
+                if (!ScanPolicy.requiresFullHashFromHeader(header)) {
                     filesSkippedQuick++
                     return
                 }
