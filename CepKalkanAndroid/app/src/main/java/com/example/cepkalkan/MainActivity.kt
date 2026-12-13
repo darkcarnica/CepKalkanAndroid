@@ -82,6 +82,7 @@ class MainActivity : Activity() {
         buildDashboard()
         scheduleThreatDatabaseUpdates()
         refreshThreatDatabase(force = false)
+        handleSharedUrl(intent)
         if (hasStorageAccess()) {
             scheduleAutomaticScans()
             startScan(DeviceScanMode.QUICK)
@@ -206,6 +207,7 @@ class MainActivity : Activity() {
         addAction(page, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
         addAction(page, "Yüklü uygulamaları denetle", "Riskli izin birleşimleri, uygulama imzaları ve paket ayarlarını incele") { runInstalledAppAudit() }
         addAction(page, "YARA-X kurallarını içe aktar", "Özel .yar dosyalarını cihazda doğrula ve ekle") { chooseYaraRules() }
+        addAction(page, "YARA-X motorunu test et", "Zararsız test işaretiyle motorun çalıştığını doğrula") { runYaraSelfTest() }
         addAction(page, "Bağlantıyı kontrol et", "Yerel URL analizi ve Google Web Risk sorgusu") { promptUrlCheck() }
         addAction(page, "Web Risk API anahtarını ayarla", "Anahtarı Android Keystore ile şifreli sakla") { promptWebRiskKey() }
         addAction(page, "Wi-Fi güvenlik kontrolü", "Bağlı ağın şifreleme ve bağlantı durumunu incele") { inspectWifiSecurity() }
@@ -337,7 +339,12 @@ class MainActivity : Activity() {
                     runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
                 }
             }
-            REQ_YARA_RULES -> executor.execute {
+            REQ_YARA_RULES -> {
+                if (isScanning) {
+                    details.text = "Tarama sürerken YARA kuralları değiştirilemez. Önce taramayı bitir."
+                    return
+                }
+                executor.execute {
                 val message = try {
                     val source = contentResolver.openInputStream(uri)!!.use { readBounded(it, 1_048_576) }
                     val count = YaraNativeEngine.importRules(applicationContext, source)
@@ -346,6 +353,7 @@ class MainActivity : Activity() {
                     "YARA kuralları eklenemedi: ${e.message ?: e.javaClass.simpleName}"
                 }
                 runOnUiThread { details.text = message }
+                }
             }
             REQ_DOMAIN_LIST -> executor.execute {
                 val message = try {
@@ -569,6 +577,18 @@ class MainActivity : Activity() {
                     details.text = report
                 }
             }
+        }
+    }
+
+    private fun runYaraSelfTest() {
+        if (isScanning) {
+            details.text = "YARA-X testi için taramanın bitmesini bekle."
+            return
+        }
+        details.text = "YARA-X zararsız imza testi çalıştırılıyor…"
+        auditExecutor.execute {
+            val message = YaraNativeEngine.selfTest(applicationContext)
+            runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
         }
     }
 
