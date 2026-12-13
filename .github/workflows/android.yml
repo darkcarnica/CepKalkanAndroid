@@ -102,6 +102,17 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -v 4 "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
 
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ceri-1.3.0-android-test-reports
+          path: |
+            CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
+            CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
@@ -138,6 +149,6 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations connectedDebugAndroidTest --stacktrace
+          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations connectedDebugAndroidTest --stacktrace --info
 
 
