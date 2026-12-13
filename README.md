@@ -43,7 +43,7 @@ Deep scan is available from the main screen's scan-mode selector and fully SHA-2
 
 ## Important limitations
 
-- This is **not** real-time/on-access protection and does not replace Google Play Protect or a commercial mobile security product.
+- This is **not** real-time/on-access protection and does not replace Android's built-in safety protections.
 - Risk and YARA matches are explainable triage signals, not proof of malware. Post-install review is asynchronous and Android does not permit this app to block another app's installation. Download monitoring covers only accessible shared Download folders while its user-enabled foreground service is running; it is not system-wide on-access protection. No dynamic sandbox, kernel-level interception, or comprehensive behavioral analysis is included. The opt-in DNS filter covers IPv4 UDP DNS directed to its virtual resolver; it does not inspect IPv6 DNS or app-encrypted DoH traffic. The Wi-Fi check does not audit router firmware or other LAN devices. Message checks analyze only text the user explicitly pastes or shares; they do not read notification previews, access the SMS database, or block messages.
 - SHA-256 detection only matches an exact known hash. New, packed, modified or unlisted malware may not match.
 - File access is limited by Android. Other apps' private data and protected areas such as `Android/data` and `Android/obb` may be inaccessible even with broad shared-storage access.
