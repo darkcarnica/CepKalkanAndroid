@@ -48,7 +48,6 @@ internal class ScanHashCache(context: Context) : Closeable {
         upsert = database.compileStatement(
             "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256) VALUES(?, ?, ?)"
         )
-        beginWriteTransaction()
     }
 
     /** Returns a verified hash only when the complete file fingerprint matches. */
@@ -64,13 +63,14 @@ internal class ScanHashCache(context: Context) : Closeable {
     @Synchronized
     fun put(pathKey: String, fingerprint: String, sha256: String) {
         if (!sha256.matches(SHA256_PATTERN)) return
+        if (!transactionOpen) beginWriteTransaction()
         upsert.clearBindings()
         upsert.bindString(1, pathKey)
         upsert.bindString(2, fingerprint)
         upsert.bindString(3, sha256)
         upsert.executeInsert()
         pendingWrites++
-        if (pendingWrites >= WRITE_BATCH_SIZE) commitAndContinue()
+        if (pendingWrites >= WRITE_BATCH_SIZE) commitBatch()
     }
 
     @Synchronized
@@ -94,13 +94,13 @@ internal class ScanHashCache(context: Context) : Closeable {
         pendingWrites = 0
     }
 
-    private fun commitAndContinue() {
+    private fun commitBatch() {
         if (transactionOpen) {
             database.setTransactionSuccessful()
             database.endTransaction()
             transactionOpen = false
+            pendingWrites = 0
         }
-        beginWriteTransaction()
     }
 
     /**
@@ -129,9 +129,10 @@ internal class ScanHashCache(context: Context) : Closeable {
         val insert = database.compileStatement(
             "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256) VALUES(?, ?, ?)"
         )
-        var imported = 0
+        var transactionStarted = false
         try {
             database.beginTransaction()
+            transactionStarted = true
             for ((rawKey, rawValue) in properties) {
                 val key = rawKey as? String ?: continue
                 val value = rawValue as? String ?: continue
@@ -147,14 +148,13 @@ internal class ScanHashCache(context: Context) : Closeable {
                 insert.bindString(2, fingerprint)
                 insert.bindString(3, hash)
                 insert.executeInsert()
-                imported++
             }
             database.setTransactionSuccessful()
         } catch (_: Exception) {
             // Leave the legacy cache untouched; migration can be retried later.
             return
         } finally {
-            database.endTransaction()
+            if (transactionStarted) database.endTransaction()
             insert.close()
         }
 
