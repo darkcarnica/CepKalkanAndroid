@@ -25,7 +25,7 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         if (!hasAccess) return Result.failure()
         return try {
             setForegroundAsync(createForegroundInfo()).get(10, TimeUnit.SECONDS)
-            val result = DeviceStorageScanner.scan(applicationContext, { isStopped })
+            val result = DeviceStorageScanner.scan(applicationContext, { isStopped }, DeviceScanMode.QUICK)
             if (result.matches > 0) notifyFinding(result.matches, result.filesHashed)
             Result.success()
         } catch (_: SecurityException) {
@@ -47,7 +47,7 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         val notification = builder
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Çeri güvenlik taraması")
-            .setContentText("Depolama ve uygulama dosyaları inceleniyor.")
+            .setContentText("Hızlı tarama: uygulamalar ve riskli dosyalar kontrol ediliyor.")
             .setOngoing(true)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
