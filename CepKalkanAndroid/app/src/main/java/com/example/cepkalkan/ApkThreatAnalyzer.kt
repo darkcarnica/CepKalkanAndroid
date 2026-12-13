@@ -60,8 +60,8 @@ object ApkThreatAnalyzer {
         info.services.orEmpty().forEach { if (it.exported && it.permission.isNullOrBlank()) exportedUnprotected++ }
         info.receivers.orEmpty().forEach { if (it.exported && it.permission.isNullOrBlank()) exportedUnprotected++ }
         info.providers.orEmpty().forEach {
-            if (it.exported && it.permission.isNullOrBlank() &&
-                it.readPermission.isNullOrBlank() && it.writePermission.isNullOrBlank()
+            if (it.exported && it.readPermission.isNullOrBlank() &&
+                it.writePermission.isNullOrBlank()
             ) exportedUnprotected++
         }
 

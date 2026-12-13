@@ -2,7 +2,8 @@ package com.example.cepkalkan
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.ComponentInfo
+import android.content.pm.ActivityInfo
+import android.content.pm.ServiceInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -211,14 +212,17 @@ internal object InstalledAppAuditor {
         info.services.orEmpty().forEach { if (isExportedWithoutPermission(it)) count++ }
         info.receivers.orEmpty().forEach { if (isExportedWithoutPermission(it)) count++ }
         info.providers.orEmpty().forEach { provider ->
-            if (provider.exported && provider.permission.isNullOrBlank() &&
-                provider.readPermission.isNullOrBlank() && provider.writePermission.isNullOrBlank()
+            if (provider.exported && provider.readPermission.isNullOrBlank() &&
+                provider.writePermission.isNullOrBlank()
             ) count++
         }
         return count
     }
 
-    private fun isExportedWithoutPermission(component: ComponentInfo): Boolean =
+    private fun isExportedWithoutPermission(component: ActivityInfo): Boolean =
+        component.exported && component.permission.isNullOrBlank()
+
+    private fun isExportedWithoutPermission(component: ServiceInfo): Boolean =
         component.exported && component.permission.isNullOrBlank()
 
     private fun installerPackage(packageManager: PackageManager, packageName: String): String? =
