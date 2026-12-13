@@ -42,7 +42,9 @@ data class DeviceScanProgress(
     val elapsedMillis: Long,
     val appsDone: Int,
     val appsTotal: Int,
-    val workerCount: Int = 1
+    val workerCount: Int = 1,
+    val hashBufferMb: Int = 2,
+    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
 )
 
 data class DeviceScanSummary(
@@ -67,7 +69,9 @@ data class DeviceScanSummary(
     val storageVolumes: List<String>,
     val cancelled: Boolean,
     val findings: List<String>,
-    val workerCount: Int = 1
+    val workerCount: Int = 1,
+    val hashBufferMb: Int = 2,
+    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -95,6 +99,8 @@ data class DeviceScanSummary(
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         appendLine("SHA-256 tarama işçisi: $workerCount")
+        appendLine("Her işçinin okuma tamponu: $hashBufferMb MB")
+        appendLine("Tarama RAM çalışma bütçesi üst sınırı: %$memoryBudgetPercent (bellek zorla tahsis edilmez)")
         appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
         storageVolumes.forEach { appendLine(" - $it") }
         if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
@@ -110,7 +116,6 @@ data class DeviceScanSummary(
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
-    private const val HASH_BUFFER_SIZE = 2 * 1024 * 1024
     private const val HEADER_BUFFER_SIZE = 16
     private const val MAX_FINDINGS = 150
 
@@ -166,9 +171,12 @@ object DeviceStorageScanner {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
             memoryInfo.totalMem.coerceAtLeast(1L)
         } catch (_: Exception) { 1L }
-        // Four-core devices with at least 1.5 GiB reported RAM get two bounded
-        // hash workers. Smaller devices stay on one worker to protect memory.
-        val hashWorkerCount = if (cpuCores >= 4 && totalRamBytes >= 1536L * 1024L * 1024L) 2 else 1
+        // Use up to three concurrent hash workers when CPU and physical RAM allow it.
+        val hashWorkerCount = ScanTuning.workerCount(cpuCores, totalRamBytes)
+        // Fifty percent is the scan working-set ceiling, not a target to reserve or fill.
+        val scanMemoryBudgetBytes = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
+        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
+        val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         val hashExecutor = Executors.newFixedThreadPool(hashWorkerCount)
         val progressLock = Any()
         var cancelled = false
@@ -227,7 +235,9 @@ object DeviceStorageScanner {
                         elapsedMillis = spent,
                         appsDone = appsHashed,
                         appsTotal = appsSeen,
-                        workerCount = hashWorkerCount
+                        workerCount = hashWorkerCount,
+                        hashBufferMb = hashBufferMb,
+                        memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
                     )
                 )
             }
@@ -270,7 +280,7 @@ object DeviceStorageScanner {
         fun fullHash(file: File): HashOutcome {
             // Never share MessageDigest or the 2 MiB buffer between worker threads.
             val contentDigest = MessageDigest.getInstance("SHA-256")
-            val hashBuffer = ByteArray(HASH_BUFFER_SIZE)
+            val hashBuffer = ByteArray(hashBufferSizeBytes)
             var countRead = 0L
             var complete = false
             val prefix = ByteArray(4)
@@ -587,7 +597,9 @@ object DeviceStorageScanner {
             storageVolumes = roots.map { it.label },
             cancelled = cancelled,
             findings = findings,
-            workerCount = hashWorkerCount
+            workerCount = hashWorkerCount,
+            hashBufferMb = hashBufferMb,
+            memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
         )
     }
 
