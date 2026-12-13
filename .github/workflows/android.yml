@@ -46,13 +46,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+          if [[ -n "\${ANDROID_KEYSTORE_BASE64:-}" && -n "\${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
             KEYSTORE="$RUNNER_TEMP/ceri-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            chmod 600 "$KEYSTORE"
-            keytool -list -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
-            echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-            echo "Persistent Çeri signing key configured."
+            KEYSTORE_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')"
+            if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
+               keytool -list -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+              chmod 600 "$KEYSTORE"
+              echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+              echo "Persistent Çeri signing key configured."
+            else
+              rm -f "$KEYSTORE"
+              echo "::warning::The signing secret could not be decoded or verified. Using a temporary CI debug key for this build."
+            fi
           else
             echo "::warning::Persistent signing secrets are not available; this APK will use a temporary CI debug key."
           fi
