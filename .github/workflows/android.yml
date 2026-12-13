@@ -88,6 +88,12 @@ jobs:
             echo "::warning::Persistent signing secrets are not available; this APK will use a temporary CI debug key."
           fi
 
+      - name: Prepare empty optional YARA-X annotation metadata
+        run: |
+          TYPEDEF_FILE="third_party/yarax_android/build/intermediates/annotations_typedef_file/debug/extractDebugAnnotations/typedefs.txt"
+          mkdir -p "$(dirname "$TYPEDEF_FILE")"
+          : > "$TYPEDEF_FILE"
+
       - name: Build Çeri test APK
         run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations testDebugUnitTest assembleDebug --stacktrace
 
