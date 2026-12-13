@@ -125,6 +125,11 @@ object DeviceStorageScanner {
     private val hexChars = "0123456789abcdef".toCharArray()
 
     private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
+    private data class HashWorkerResources(
+        val digest: MessageDigest,
+        val buffer: ByteArray,
+        val prefix: ByteArray = ByteArray(4)
+    )
 
     fun scan(
         context: Context,
@@ -177,6 +182,13 @@ object DeviceStorageScanner {
         val scanMemoryBudgetBytes = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
         val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
+        // Allocate each large buffer once per worker thread and reuse it for all files.
+        val hashWorkerResources = ThreadLocal.withInitial {
+            HashWorkerResources(
+                MessageDigest.getInstance("SHA-256"),
+                ByteArray(hashBufferSizeBytes)
+            )
+        }
         val hashExecutor = Executors.newFixedThreadPool(hashWorkerCount)
         val progressLock = Any()
         var cancelled = false
@@ -278,12 +290,13 @@ object DeviceStorageScanner {
 
 
         fun fullHash(file: File): HashOutcome {
-            // Never share MessageDigest or the 2 MiB buffer between worker threads.
-            val contentDigest = MessageDigest.getInstance("SHA-256")
-            val hashBuffer = ByteArray(hashBufferSizeBytes)
+            // Digest and 16 MiB buffer are private to this worker and reused for each file.
+            val resources = hashWorkerResources.get()
+            val contentDigest = resources.digest.apply { reset() }
+            val hashBuffer = resources.buffer
+            val prefix = resources.prefix
             var countRead = 0L
             var complete = false
-            val prefix = ByteArray(4)
             var prefixCount = 0
             FileInputStream(file).use { input ->
                 while (true) {
