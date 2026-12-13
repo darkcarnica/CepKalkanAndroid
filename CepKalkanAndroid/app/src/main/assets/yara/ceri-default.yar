@@ -43,5 +43,5 @@ rule Ceri_Android_Dynamic_Dex_Install_Combination
         $load_dex = "DexFile.loadDex" ascii wide
         $install = "android.permission.REQUEST_INSTALL_PACKAGES" ascii wide
     condition:
-        (1 of ($dex*)) and $install
+        ($dexclass or $pathclass or $memorydex or $load_dex) and $install
 }
