@@ -170,6 +170,35 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:bundleRelease --stacktrace
 
+      - name: Build stable-key signed installable release APK
+        if: steps.configure-signing.outputs.ready == 'true'
+        run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:assembleRelease --stacktrace
+
+      - name: Verify release APK alignment and persistent upload signature
+        if: steps.configure-signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="CepKalkanAndroid/app/build/outputs/apk/release/app-release-unsigned.apk"
+          SIGNED_APK="CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -s "$SIGNED_APK" ]]; then
+            SIGNED_APK="$APK"
+          fi
+          test -s "$SIGNED_APK"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -v 4 "$SIGNED_APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$SIGNED_APK" > "$RUNNER_TEMP/ceri-apk-signature.txt"
+          grep -q "Signer #1 certificate SHA-256 digest: cec78b956d65c7c8f309f33eba1f7e0b61a62781727b3c69b75cc90cb8aee191" "$RUNNER_TEMP/ceri-apk-signature.txt"
+          echo "Persistent Çeri release APK signature verified."
+
+      - name: Upload stable-key signed installable release APK
+        if: steps.configure-signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ceri-1.3.0-stable-signed-release-apk
+          path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Verify Google Play App Bundle upload signature
         if: steps.configure-signing.outputs.ready == 'true'
         shell: bash
