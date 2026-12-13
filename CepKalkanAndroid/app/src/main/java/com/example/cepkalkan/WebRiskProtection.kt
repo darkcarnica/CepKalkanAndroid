@@ -21,20 +21,24 @@ internal data class UrlCheckResult(
     val url: String,
     val threatTypes: List<String>,
     val localWarnings: List<String>,
-    val error: String? = null
+    val error: String? = null,
+    val localDomainBlocked: Boolean = false
 ) {
-    val isThreat: Boolean get() = threatTypes.isNotEmpty()
+    val isThreat: Boolean get() = threatTypes.isNotEmpty() || localDomainBlocked
 
     fun report(): String = buildString {
         appendLine("ÇERİ · BAĞLANTI GÜVENLİK KONTROLÜ")
         appendLine("Adres: $url")
+        if (localDomainBlocked) {
+            appendLine("SONUÇ: Adres Çeri'nin yerel engel listesinde bulunuyor.")
+        }
         when {
             error != null -> appendLine("Çevrimiçi kontrol yapılamadı: $error")
-            isThreat -> {
-                appendLine("SONUÇ: Tehdit listesi eşleşmesi bulundu.")
+            threatTypes.isNotEmpty() -> {
+                appendLine("Google Web Risk eşleşmesi bulundu.")
                 appendLine("Tehdit türleri: ${threatTypes.joinToString(", ")}")
             }
-            else -> appendLine("Sorgulanan listelerde eşleşme bulunmadı. Bu, adresin kesin güvenli olduğu anlamına gelmez.")
+            else -> appendLine("Çevrimiçi sorgulanan listelerde eşleşme bulunmadı. Bu, adresin kesin güvenli olduğu anlamına gelmez.")
         }
         if (localWarnings.isNotEmpty()) {
             appendLine()
@@ -112,7 +116,7 @@ internal object UrlSafety {
         val host = IDN.toASCII(hostRaw, IDN.USE_STD3_ASCII_RULES).lowercase()
         require(host.length <= 253 && host.contains('.')) { "Alan adı geçersiz." }
         val path = parsed.rawPath?.ifBlank { "/" } ?: "/"
-        val port = if (parsed.port >= 0) ":$${parsed.port}" else ""
+        val port = if (parsed.port >= 0) ":${parsed.port}" else ""
         val query = parsed.rawQuery?.let { "?$it" } ?: ""
         return "$scheme://$host$port$path$query"
     }
@@ -140,8 +144,14 @@ internal object WebRiskLookup {
     fun check(context: Context, rawUrl: String): UrlCheckResult {
         val canonical = UrlSafety.canonicalize(rawUrl)
         val local = UrlSafety.warnings(canonical)
+        val host = URI(canonical).host ?: error("URL alan adı okunamadı.")
+        val locallyBlocked = DomainBlocklist.isBlocked(context, host)
         val key = WebRiskKeyVault.read(context)
-            ?: return UrlCheckResult(canonical, emptyList(), local, "Google Web Risk API anahtarı ayarlanmamış.")
+            ?: return UrlCheckResult(
+                canonical, emptyList(), local,
+                "Google Web Risk API anahtarı ayarlanmamış.",
+                localDomainBlocked = locallyBlocked
+            )
         val queryUrl = URLEncoder.encode(canonical, StandardCharsets.UTF_8.name())
         val queryKey = URLEncoder.encode(key, StandardCharsets.UTF_8.name())
         val endpoint = "https://webrisk.googleapis.com/v1/uris:search" +
@@ -157,7 +167,7 @@ internal object WebRiskLookup {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty().take(300)
-                UrlCheckResult(canonical, emptyList(), local, "Web Risk HTTP $status: $detail")
+                UrlCheckResult(canonical, emptyList(), local, "Web Risk HTTP $status: $detail", localDomainBlocked = locallyBlocked)
             } else {
                 val body = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
                 val threat = JSONObject(body).optJSONObject("threat")
@@ -165,7 +175,7 @@ internal object WebRiskLookup {
                 val types = buildList {
                     if (values != null) for (i in 0 until values.length()) add(values.optString(i))
                 }
-                UrlCheckResult(canonical, types, local)
+                UrlCheckResult(canonical, types, local, localDomainBlocked = locallyBlocked)
             }
         } catch (e: Exception) {
             UrlCheckResult(canonical, emptyList(), local, e.message ?: e.javaClass.simpleName)

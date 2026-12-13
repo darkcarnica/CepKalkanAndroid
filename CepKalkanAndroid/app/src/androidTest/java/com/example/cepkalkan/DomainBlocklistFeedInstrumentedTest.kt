@@ -47,8 +47,8 @@ class DomainBlocklistFeedInstrumentedTest {
             DomainBlocklist.replace(context, "manual-block.example-test\n")
             val count = DomainBlocklist.replaceOnline(context, freshFeed(60))
             assertEquals(60, count)
-            assertTrue(DomainBlocklist.isDomainBlocked(context, "manual-block.example-test"))
-            assertTrue(DomainBlocklist.isDomainBlocked(context, "cdn.bad-12.example-test"))
+            assertTrue(DomainBlocklist.isBlocked(context, "manual-block.example-test"))
+            assertTrue(DomainBlocklist.isBlocked(context, "cdn.bad-12.example-test"))
             assertEquals(61, DomainBlocklist.count(context))
         } finally {
             directory.deleteRecursively()
@@ -69,7 +69,7 @@ class DomainBlocklistFeedInstrumentedTest {
                 throw AssertionError("A stale feed should be rejected")
             } catch (_: IllegalArgumentException) {
             }
-            assertTrue(DomainBlocklist.isDomainBlocked(context, "bad-1.example-test"))
+            assertTrue(DomainBlocklist.isBlocked(context, "bad-1.example-test"))
         } finally {
             directory.deleteRecursively()
         }

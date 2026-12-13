@@ -429,6 +429,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshProtectionBadges()
+        if (::databaseStatusText.isInitialized) {
+            databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
+        }
     }
 
     private fun refreshProtectionBadges() {
@@ -585,7 +588,7 @@ class MainActivity : Activity() {
                     "Elle içe aktarılan liste güncellendi: ${ThreatHashStore.replace(filesDir, text)} kayıt."
                 } catch (e: Exception) { "Liste içe aktarılamadı: ${e.message}" }
                 runOnUiThread {
-                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this)
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this)
                     details.text = result
                 }
             }
@@ -646,7 +649,7 @@ class MainActivity : Activity() {
 
     private fun refreshThreatDatabase(force: Boolean) {
         if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
-            databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
+            databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this)
             return
         }
         if (isThreatUpdateRunning) {
@@ -666,7 +669,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 isThreatUpdateRunning = false
                 if (!isFinishing && !isDestroyed) {
-                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
+                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this) + "\n\n" + DomainBlocklist.describe(this)
                     details.text = result
                 }
             }
@@ -970,7 +973,11 @@ class MainActivity : Activity() {
     private fun showLocalUrlReport(raw: String) {
         details.text = try {
             val url = UrlSafety.canonicalize(raw)
-            val warnings = UrlSafety.warnings(url)
+            val warnings = UrlSafety.warnings(url).toMutableList()
+            val host = java.net.URI(url).host
+            if (host != null && DomainBlocklist.isBlocked(applicationContext, host)) {
+                warnings += "Alan adı Çeri'nin yerel tehdit listesinde bulunuyor"
+            }
             buildString {
                 appendLine("ÇERİ · YEREL URL KONTROLÜ")
                 appendLine("Adres: $url")
@@ -1291,7 +1298,7 @@ class MainActivity : Activity() {
                                 .setNegativeButton("Vazgeç", null)
                                 .setPositiveButton("Sil") { _, _ ->
                                     details.text = if (selected.delete()) "Karantina kopyası silindi." else "Silinemedi."
-                                    databaseStatusText.text = ThreatHashStore.describe(filesDir)
+                                    databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
                                 }.show()
                         }
                     }.show()

@@ -11,6 +11,11 @@ class UrlSafetyTest {
     }
 
     @Test
+    fun preservesExplicitPortWhenCanonicalizing() {
+        assertEquals("https://example.com:8443/login", UrlSafety.canonicalize("https://example.com:8443/login"))
+    }
+
+    @Test
     fun detectsShortenerAndHttp() {
         val warnings = UrlSafety.warnings("http://bit.ly/path")
         assertTrue(warnings.any { it.contains("HTTP") })
