@@ -291,7 +291,7 @@ class MainActivity : Activity() {
             inspectWifiSecurity()
         }, LinearLayout.LayoutParams(0, dp(132), 1f))
         row2.addView(spaceView(10))
-        val messageTile = featureTile("✉", "Dolandırıcılık", "Mesaj bildirim kontrolü", if (NotificationAccessStatus.enabled(this)) "ETKİN" else "İZİN GEREKİR", Color.rgb(229, 167, 83)) {
+        val messageTile = featureTile("✉", "Dolandırıcılık", "Mesaj bildirim kontrolü", messageProtectionStatus(), Color.rgb(229, 167, 83)) {
             requestMessageFraudAccess()
         }
         messageStatusBadge = messageTile.getChildAt(6) as TextView
@@ -433,7 +433,7 @@ class MainActivity : Activity() {
 
     private fun refreshProtectionBadges() {
         if (::messageStatusBadge.isInitialized) {
-            messageStatusBadge.text = if (NotificationAccessStatus.enabled(this)) "ETKİN" else "İZİN GEREKİR"
+            messageStatusBadge.text = messageProtectionStatus()
         }
         if (::downloadStatusBadge.isInitialized) {
             downloadStatusBadge.text = if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI"
@@ -603,8 +603,16 @@ class MainActivity : Activity() {
             }
             if (pendingMessageFraudAccess) {
                 pendingMessageFraudAccess = false
-                if (granted) openMessageNotificationSettings()
-                else details.text = "Bildirim izni verilmedi; mesaj dolandırıcılık uyarıları açılmadı."
+                if (granted) {
+                    if (NotificationAccessStatus.enabled(this)) {
+                        details.text = "Bildirim izni verildi; mesaj bildirim erişimi de etkin."
+                    } else {
+                        openMessageNotificationSettings()
+                    }
+                } else {
+                    details.text = "Bildirim izni verilmedi; mesaj dolandırıcılık uyarıları açılmadı."
+                }
+                refreshProtectionBadges()
             }
             return
         }
@@ -1019,17 +1027,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun messageProtectionStatus(): String {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return "BİLDİRİM İZNİ"
+        return if (NotificationAccessStatus.enabled(this)) "ETKİN" else "ERİŞİM İZNİ"
+    }
+
     private fun requestMessageFraudAccess() {
-        if (NotificationAccessStatus.enabled(this)) {
-            details.text = "Mesaj dolandırıcılık bildirimi denetimi etkin. Önizlemeler cihazda incelenir; içerik saklanmaz veya gönderilmez."
-            return
-        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             pendingMessageFraudAccess = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
             details.text = "Çeri'nin şüpheli mesaj uyarılarını gösterebilmesi için bildirim izni gerekiyor."
+            return
+        }
+        if (NotificationAccessStatus.enabled(this)) {
+            details.text = "Mesaj dolandırıcılık bildirimi denetimi etkin. Önizlemeler cihazda incelenir; içerik saklanmaz veya gönderilmez."
             return
         }
         openMessageNotificationSettings()
