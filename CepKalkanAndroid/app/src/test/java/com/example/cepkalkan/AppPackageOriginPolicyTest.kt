@@ -7,19 +7,22 @@ import org.junit.Test
 
 class AppPackageOriginPolicyTest {
     @Test
-    fun factoryInstalledPackagesAreClassifiedAsSystemManaged() {
-        assertTrue(AppPackageOriginPolicy.isPreinstalledSystemApp(ApplicationInfo.FLAG_SYSTEM))
-        assertTrue(AppPackageOriginPolicy.isPreinstalledSystemApp(ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))
-        assertTrue(
-            AppPackageOriginPolicy.isPreinstalledSystemApp(
-                ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-            )
-        )
+    fun factoryInstalledPackagesAreExcluded() {
+        assertTrue(AppPackageOriginPolicy.shouldSkipInstalledPackage(ApplicationInfo.FLAG_SYSTEM, null))
+        assertTrue(AppPackageOriginPolicy.shouldSkipInstalledPackage(ApplicationInfo.FLAG_UPDATED_SYSTEM_APP, null))
     }
 
     @Test
-    fun ordinaryDownloadedPackagesAreNotSystemManaged() {
-        assertFalse(AppPackageOriginPolicy.isPreinstalledSystemApp(0))
-        assertFalse(AppPackageOriginPolicy.isPreinstalledSystemApp(ApplicationInfo.FLAG_DEBUGGABLE))
+    fun playStoreAndSamsungStoreInstallsAreExcluded() {
+        assertTrue(AppPackageOriginPolicy.shouldSkipInstalledPackage(0, "com.android.vending"))
+        assertTrue(AppPackageOriginPolicy.shouldSkipInstalledPackage(0, "com.sec.android.app.samsungapps"))
+        assertTrue(AppPackageOriginPolicy.shouldSkipInstalledPackage(0, null, "com.android.vending"))
+    }
+
+    @Test
+    fun otherUserInstalledPackagesRemainScannable() {
+        assertFalse(AppPackageOriginPolicy.shouldSkipInstalledPackage(0, "com.android.packageinstaller"))
+        assertFalse(AppPackageOriginPolicy.shouldSkipInstalledPackage(0, null))
+        assertFalse(AppPackageOriginPolicy.shouldSkipInstalledPackage(ApplicationInfo.FLAG_DEBUGGABLE, null))
     }
 }
