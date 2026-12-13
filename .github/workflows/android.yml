@@ -1,5 +1,5 @@
 name: Çeri Android Test and Google Play Bundle
-run-name: Çeri Android 1.3.0 Protection Suite
+run-name: Çeri Android 1.3.0 Protection Suite – fresh signing check
 
 on:
   push:
