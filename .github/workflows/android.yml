@@ -97,6 +97,16 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -v 4 "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
 
+      - name: Run native YARA-X instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: gradle -p CepKalkanAndroid connectedDebugAndroidTest --stacktrace
+
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
