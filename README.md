@@ -43,7 +43,7 @@ Deep scan is available from the main screen's scan-mode selector and fully SHA-2
 - SHA-256 detection only matches an exact known hash. New, packed, modified or unlisted malware may not match.
 - File access is limited by Android. Other apps' private data and protected areas such as `Android/data` and `Android/obb` may be inaccessible even with broad shared-storage access.
 - Background scheduling is controlled by Android and is not guaranteed to run at an exact time.
-- The app does not upload user files or scan contents to a server. Internet access is used to download the public hash list only.
+- The app does not upload user files or scan contents to a server. Internet access is used to download the public hash list only. The installed-app inventory audit also runs locally and does not upload the package list.
 - `MANAGE_EXTERNAL_STORAGE` is a sensitive Android permission. This build is intended for direct/sideload installation; distribution through an app store requires review of that store's policies.
 
 ## Build

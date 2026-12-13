@@ -498,6 +498,28 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Uygulama denetimi zaten sürüyor.", Toast.LENGTH_SHORT).show()
             return
         }
+        val preferences = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE)
+        if (!preferences.getBoolean(KEY_APP_AUDIT_DISCLOSURE_ACK, false)) {
+            AlertDialog.Builder(this)
+                .setTitle("Uygulama envanteri gizliliği")
+                .setMessage(
+                    "Çeri, güvenlik denetimi için telefondaki görünür yüklü uygulamaların adını, izin beyanlarını, paket ayarlarını ve imza sertifikası parmak izlerini okur. " +
+                        "Bu bilgiler yalnızca cihazda değerlendirilir; uygulama listesi veya dosyaların sunucuya gönderilmez. " +
+                        "Android'in gizlediği paketler ve diğer uygulamaların özel verileri okunamaz."
+                )
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Onayla ve denetle") { _, _ ->
+                    preferences.edit().putBoolean(KEY_APP_AUDIT_DISCLOSURE_ACK, true).apply()
+                    startInstalledAppAudit()
+                }
+                .show()
+            return
+        }
+        startInstalledAppAudit()
+    }
+
+    private fun startInstalledAppAudit() {
+        if (isAppAuditRunning) return
         isAppAuditRunning = true
         status.text = "Yüklü uygulamalar güvenlik açısından inceleniyor…"
         details.text = "İzinler, erişilebilirlik servisleri, dışa açık bileşenler ve imza sertifikaları kontrol ediliyor."
@@ -758,6 +780,7 @@ class MainActivity : Activity() {
     companion object {
         private const val SCAN_SETTINGS = "ceri_scan_settings"
         private const val KEY_DEEP_SCAN = "deep_scan_enabled"
+        private const val KEY_APP_AUDIT_DISCLOSURE_ACK = "app_audit_disclosure_ack"
         private const val MONITOR = "ceri_automatic_scan"
         private const val THREAT_DATABASE_WORK = "ceri_daily_threat_database_update"
         private const val REQ_STORAGE = 201
