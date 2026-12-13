@@ -25,6 +25,7 @@ data class DeviceScanProgress(
     val totalBytes: Long,
     val percent: Int?,
     val bytesPerSecond: Long,
+    val filesPerSecond: Long,
     val etaMillis: Long?,
     val elapsedMillis: Long,
     val appsDone: Int,
@@ -135,7 +136,9 @@ object DeviceStorageScanner {
         var lastProgressAt = 0L
         var speedSampleAt = startedAt
         var speedSampleBytes = 0L
+        var speedSampleFiles = 0
         var currentBytesPerSecond = 0L
+        var currentFilesPerSecond = 0L
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -156,8 +159,10 @@ object DeviceStorageScanner {
             if (sampleElapsed >= 1_000L) {
                 val sampleBytes = (contentBytesRead - speedSampleBytes).coerceAtLeast(0L)
                 currentBytesPerSecond = sampleBytes * 1000L / sampleElapsed
+                currentFilesPerSecond = ((filesSeen - speedSampleFiles).coerceAtLeast(0) * 1000L) / sampleElapsed
                 speedSampleAt = now
                 speedSampleBytes = contentBytesRead
+                speedSampleFiles = filesSeen
             }
             onProgress(
                 DeviceScanProgress(
@@ -168,6 +173,7 @@ object DeviceStorageScanner {
                     totalBytes = discoveredBytes,
                     percent = null,
                     bytesPerSecond = currentBytesPerSecond,
+                    filesPerSecond = currentFilesPerSecond,
                     etaMillis = null,
                     elapsedMillis = spent,
                     appsDone = appsHashed,
