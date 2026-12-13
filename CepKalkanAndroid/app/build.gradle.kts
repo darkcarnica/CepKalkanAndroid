@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.cepkalkan"
         minSdk = 24
         targetSdk = 37
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 25
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -55,5 +55,6 @@ android {
 
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation(project(":yarax_android"))
     testImplementation("junit:junit:4.13.2")
 }

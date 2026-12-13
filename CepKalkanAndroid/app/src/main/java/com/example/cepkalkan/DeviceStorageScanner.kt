@@ -124,7 +124,7 @@ object DeviceStorageScanner {
     private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
     private val hexChars = "0123456789abcdef".toCharArray()
 
-    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
+    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean, val yaraMatches: List<YaraRuleMatch> = emptyList())
     private data class HashWorkerResources(
         val digest: MessageDigest,
         val buffer: ByteArray,
@@ -318,11 +318,17 @@ object DeviceStorageScanner {
                     publish()
                 }
             }
+            val yaraMatches = if (complete && YaraNativeEngine.isCandidate(file)) {
+                YaraNativeEngine.scanFile(file).matches
+            } else {
+                emptyList()
+            }
             return HashOutcome(
                 if (complete) toHex(contentDigest.digest()) else null,
                 complete,
                 countRead,
-                complete && isExecutableHeader(prefix, prefixCount)
+                complete && isExecutableHeader(prefix, prefixCount),
+                yaraMatches
             )
         }
         fun recordVerdict(file: File, hash: String, isApk: Boolean) {
@@ -379,6 +385,12 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
+                if (outcome.yaraMatches.isNotEmpty()) {
+                    outcome.yaraMatches.forEach { match ->
+                        review++
+                        addFinding("YARA KURAL EŞLEŞMESİ: ${pending.file.name.take(120)} | Kural: ${match.ruleName} | Seviye: ${match.severity}. Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
+                    }
+                }
                 if (outcome.executableHeader && pending.extension !in setOf(
                         ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
                     )

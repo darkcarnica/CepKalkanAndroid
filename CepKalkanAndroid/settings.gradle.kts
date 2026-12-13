@@ -5,3 +5,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "CepKalkan"
 include(":app")
+
+include(":yarax_android")
+project(":yarax_android").projectDir = file("../third_party/yarax_android")
