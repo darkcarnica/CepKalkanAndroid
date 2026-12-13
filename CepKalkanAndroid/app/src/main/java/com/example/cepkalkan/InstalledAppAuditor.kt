@@ -126,9 +126,12 @@ internal object InstalledAppAuditor {
                 }
                 val flags = appInfo.flags
                 inspectedCount++
-                val isSystemManaged = AppPackageOriginPolicy.isPreinstalledSystemApp(flags)
-                if (isSystemManaged) {
+                val (installer, initiatingInstaller) = AppPackageOriginPolicy.installSource(packageManager, packageName)
+                if (AppPackageOriginPolicy.isPreinstalledSystemApp(flags)) {
                     preinstalledSystemApps++
+                    return@forEach
+                }
+                if (AppPackageOriginPolicy.isTrustedStoreInstall(installer, initiatingInstaller)) {
                     return@forEach
                 }
 
@@ -162,7 +165,7 @@ internal object InstalledAppAuditor {
                         packageName = packageName,
                         versionName = info.versionName ?: "Bilinmiyor",
                         targetSdkVersion = appInfo.targetSdkVersion,
-                        installerPackage = installerPackage(packageManager, packageName),
+                        installerPackage = installer,
                         signerSha256 = signerFingerprints(info),
                         isSystemApp = false,
                         risk = risk,
@@ -235,14 +238,6 @@ internal object InstalledAppAuditor {
 
     private fun isExportedWithoutPermission(component: ServiceInfo): Boolean =
         component.exported && component.permission.isNullOrBlank()
-
-    private fun installerPackage(packageManager: PackageManager, packageName: String): String? =
-        if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { packageManager.getInstallSourceInfo(packageName).installingPackageName }.getOrNull()
-        } else {
-            @Suppress("DEPRECATION")
-            runCatching { packageManager.getInstallerPackageName(packageName) }.getOrNull()
-        }
 
     @Suppress("DEPRECATION")
     private fun signerFingerprints(info: PackageInfo): String? {
