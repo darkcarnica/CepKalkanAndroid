@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
     private var pendingMessageFraudAccess = false
+    private var pendingAutoScanEnable = false
     private var pendingSmartScanStart = false
     @Volatile private var isAppAuditRunning = false
 
@@ -91,11 +92,13 @@ class MainActivity : Activity() {
         scheduleThreatDatabaseUpdates()
         refreshThreatDatabase(force = false)
         handleSharedUrl(intent)
-        if (hasStorageAccess()) {
-            scheduleAutomaticScans()
-            startScan(DeviceScanMode.QUICK)
-        } else {
-            showAccessExplanation()
+        if (automaticScansEnabled()) {
+            if (hasStorageAccess()) {
+                scheduleAutomaticScans()
+                startScan(DeviceScanMode.QUICK)
+            } else {
+                showAccessExplanation()
+            }
         }
     }
 
@@ -365,10 +368,8 @@ class MainActivity : Activity() {
         addAction(advancedTools, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(advancedTools, "SHA-256 tehdit listesi", "Ek bir yerel imza listesini içe aktar") { chooseHashList() }
         addAction(advancedTools, "Karantina", "Uygulamanın ayırdığı dosya kopyalarını yönet") { showQuarantine() }
-        addAction(advancedTools, "Otomatik taramayı durdur", "Arka plan taramasını kapat") {
-            WorkManager.getInstance(this).cancelUniqueWork(MONITOR)
-            status.text = "Otomatik tarama durduruldu"
-            Toast.makeText(this, "Arka plan taraması durduruldu.", Toast.LENGTH_SHORT).show()
+        addAction(advancedTools, "Otomatik taramayı aç / kapat", "Uygulama açılışında ve 12 saatlik arka plan taramasını yönet") {
+            toggleAutomaticScans()
         }
         page.addView(advancedTools)
         advancedToggle.setOnClickListener {
@@ -490,7 +491,7 @@ class MainActivity : Activity() {
         } else if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQ_LEGACY_STORAGE)
         } else {
-            scheduleAutomaticScans()
+            if (automaticScansEnabled()) scheduleAutomaticScans()
             startScan()
         }
     }
@@ -506,11 +507,17 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_STORAGE) {
             if (hasStorageAccess()) {
-                scheduleAutomaticScans()
+                if (pendingAutoScanEnable) {
+                    pendingAutoScanEnable = false
+                    getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                        .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
+                }
+                if (automaticScansEnabled()) scheduleAutomaticScans()
                 startScan()
             } else {
+                pendingAutoScanEnable = false
                 status.text = "Depolama erişimi verilmedi"
-                Toast.makeText(this, "Otomatik tarama için depolama erişimi gerekiyor.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Manuel ve otomatik dosya taraması için depolama erişimi gerekiyor.", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -602,9 +609,15 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == REQ_LEGACY_STORAGE && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            scheduleAutomaticScans()
+            if (pendingAutoScanEnable) {
+                pendingAutoScanEnable = false
+                getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
+            }
+            if (automaticScansEnabled()) scheduleAutomaticScans()
             startScan()
         } else if (requestCode == REQ_LEGACY_STORAGE) {
+            pendingAutoScanEnable = false
             status.text = "Depolama izni verilmedi"
         }
     }
@@ -650,6 +663,33 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun automaticScansEnabled(): Boolean =
+        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).getBoolean(KEY_AUTO_SCAN_ENABLED, true)
+
+    private fun toggleAutomaticScans() {
+        if (automaticScansEnabled()) {
+            getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_AUTO_SCAN_ENABLED, false).apply()
+            WorkManager.getInstance(this).cancelUniqueWork(MONITOR)
+            status.text = "Otomatik tarama kapalı"
+            details.text = "Uygulama açılışındaki ve 12 saatlik arka plan taraması kapatıldı. Manuel tarama istediğin zaman kullanılabilir."
+            Toast.makeText(this, "Otomatik tarama kapatıldı.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (!hasStorageAccess()) {
+            pendingAutoScanEnable = true
+            showAccessExplanation()
+            return
+        }
+        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+            .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
+        scheduleAutomaticScans()
+        status.text = "Otomatik tarama açıldı"
+        details.text = "Uygulama açılışında hızlı tarama ve yaklaşık 12 saatte bir arka plan taraması etkinleştirildi."
+        startScan(DeviceScanMode.QUICK)
     }
 
     private fun scheduleAutomaticScans() {
@@ -1307,6 +1347,7 @@ class MainActivity : Activity() {
     companion object {
         private const val SCAN_SETTINGS = "ceri_scan_settings"
         private const val KEY_DEEP_SCAN = "deep_scan_enabled"
+        private const val KEY_AUTO_SCAN_ENABLED = "auto_scan_enabled"
         private const val KEY_LAST_SCAN_AT = "last_scan_at"
         private const val KEY_APP_AUDIT_DISCLOSURE_ACK = "app_audit_disclosure_ack"
         private const val MONITOR = "ceri_automatic_scan"
