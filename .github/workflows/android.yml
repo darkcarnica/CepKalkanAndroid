@@ -54,7 +54,14 @@ jobs:
         run: cargo install --locked --version 4.1.2 cargo-ndk
 
       - name: Configure Android NDK for Rust
-        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          test -d "$NDK"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+          echo "NDK configured: $NDK"
 
       - name: Install Android 17 SDK packages
         run: |
