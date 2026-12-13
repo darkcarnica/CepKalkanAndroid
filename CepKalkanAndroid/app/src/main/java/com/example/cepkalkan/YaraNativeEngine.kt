@@ -197,7 +197,10 @@ internal object YaraNativeEngine {
         depth: Int,
         tempDir: File
     ): String? {
-        addMatches(matches, scanner.scanFile(file.absolutePath), null)
+        val directScanError = addMatches(matches, scanner.scanFile(file.absolutePath), null)
+        if (directScanError != null) {
+            return "YARA dosya taraması başarısız (${file.name}): $directScanError"
+        }
         if (depth >= 2 || file.extension.lowercase() !in archiveExtensions) return null
         return scanArchive(scanner, file, matches, budget, depth, tempDir)
     }
@@ -252,7 +255,10 @@ internal object YaraNativeEngine {
                         }
                         if (!copied) continue
                         budget.bytes += written
-                        addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                        val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                        if (entryScanError != null) {
+                            return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
+                        }
                         if (temp.extension.lowercase() in archiveExtensions && depth < 1) {
                             scanArchive(scanner, temp, matches, budget, depth + 1, tempDir)
                         }
@@ -281,10 +287,15 @@ internal object YaraNativeEngine {
         destination: MutableMap<String, YaraRuleMatch>,
         json: String,
         sourceName: String?
-    ) {
-        val result = JSONObject(json)
-        if (result.has("error")) return
-        val array = result.optJSONArray("matches") ?: return
+    ): String? {
+        val result = try {
+            JSONObject(json)
+        } catch (error: Exception) {
+            return "YARA motorundan geçersiz sonuç alındı: ${error.message ?: error.javaClass.simpleName}"
+        }
+        val nativeError = result.optString("error").takeIf { it.isNotBlank() && it != "null" }
+        if (nativeError != null) return nativeError
+        val array = result.optJSONArray("matches") ?: return null
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val metadata = item.optJSONObject("metadata")
@@ -299,6 +310,7 @@ internal object YaraNativeEngine {
                 )
             )
         }
+        return null
     }
 
     fun status(): String = when {
