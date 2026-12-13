@@ -250,6 +250,7 @@ object DeviceStorageScanner {
                     offset += count
                 }
                 contentBytesRead = safeAdd(contentBytesRead, offset.toLong())
+                publish()
             }
             return header
         }
@@ -277,6 +278,8 @@ object DeviceStorageScanner {
                     }
                     contentDigest.update(hashBuffer, 0, count)
                     countRead = safeAdd(countRead, count.toLong())
+                    contentBytesRead = safeAdd(contentBytesRead, count.toLong())
+                    publish()
                 }
             }
             return HashOutcome(
@@ -355,7 +358,6 @@ object DeviceStorageScanner {
 
             try {
                 val outcome = fullHash(file)
-                contentBytesRead = safeAdd(contentBytesRead, outcome.bytesRead)
                 if (!outcome.complete) {
                     if (isCancelled()) cancelled = true else {
                         readErrors++
