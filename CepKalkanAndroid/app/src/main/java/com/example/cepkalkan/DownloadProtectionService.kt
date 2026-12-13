@@ -1,0 +1,304 @@
+package com.example.cepkalkan
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Environment
+import android.os.FileObserver
+import android.os.IBinder
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * Opt-in monitoring of shared Download folders only.
+ * It never deletes files and does not claim system-wide on-access protection.
+ */
+class DownloadProtectionService : Service() {
+    @Volatile private var running = false
+    private val observers = ConcurrentHashMap<String, FileObserver>()
+    private val watchedDirectories = ConcurrentHashMap.newKeySet<String>()
+    private val pendingPaths = ConcurrentHashMap.newKeySet<String>()
+    private val worker = Executors.newSingleThreadExecutor()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundCompat()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> stopMonitoring()
+            ACTION_START, null -> startMonitoring()
+        }
+        return START_STICKY
+    }
+
+    private fun startMonitoring() {
+        if (running) return
+        val roots = downloadRoots()
+        if (roots.isEmpty()) {
+            postStatus("İndirilenler klasörüne erişilemiyor. Depolama iznini kontrol et.")
+            stopSelf()
+            return
+        }
+        running = true
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
+        roots.forEach { watchTree(it, depth = 0) }
+        if (observers.isEmpty()) {
+            running = false
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+            postStatus("İndirilenler klasörü izlenemedi.")
+            stopSelf()
+            return
+        }
+        updateForegroundText("İndirilenler izleniyor · " + observers.size + " klasör")
+    }
+
+    private fun downloadRoots(): List<File> {
+        val result = linkedMapOf<String, File>()
+        fun add(candidate: File?) {
+            if (candidate == null) return
+            runCatching {
+                val canonical = candidate.canonicalFile
+                if (canonical.isDirectory && canonical.canRead()) result.putIfAbsent(canonical.path, canonical)
+            }
+        }
+        add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        applicationContext.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
+            var root = appDir
+            repeat(4) { root = root.parentFile ?: root }
+            add(File(root, Environment.DIRECTORY_DOWNLOADS))
+        }
+        return result.values.toList()
+    }
+
+    private fun watchTree(directory: File, depth: Int) {
+        if (!running || depth > MAX_DIRECTORY_DEPTH || watchedDirectories.size >= MAX_WATCHED_DIRECTORIES) return
+        val canonical = runCatching { directory.canonicalFile }.getOrNull() ?: return
+        if (!canonical.isDirectory || !canonical.canRead()) return
+        val path = canonical.path
+        if (!watchedDirectories.add(path)) return
+
+        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE
+        val observer = object : FileObserver(path, mask) {
+            override fun onEvent(event: Int, relativePath: String?) {
+                if (!running || relativePath.isNullOrBlank()) return
+                val target = File(canonical, relativePath)
+                if ((event and FileObserver.ISDIR) != 0) {
+                    if ((event and (FileObserver.CREATE or FileObserver.MOVED_TO)) != 0) {
+                        worker.execute { watchTree(target, depth + 1) }
+                    }
+                    return
+                }
+                if ((event and (FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO)) != 0) {
+                    enqueueCandidate(target)
+                }
+            }
+        }
+        observers[path] = observer
+        observer.startWatching()
+
+        if (depth < MAX_DIRECTORY_DEPTH) {
+            canonical.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.take(MAX_CHILD_DIRECTORIES)
+                ?.forEach { watchTree(it, depth + 1) }
+        }
+    }
+
+    private fun enqueueCandidate(file: File) {
+        if (!isCandidateExtension(file.extension)) return
+        val path = runCatching { file.canonicalPath }.getOrNull() ?: return
+        if (!pendingPaths.add(path)) return
+        worker.execute {
+            try {
+                Thread.sleep(500)
+                if (!running || !file.isFile || !file.canRead()) return@execute
+                val sizeBefore = file.length()
+                if (sizeBefore !in 1..MAX_FILE_BYTES) return@execute
+                Thread.sleep(350)
+                if (!file.isFile || file.length() != sizeBefore) return@execute
+
+                val digest = sha256(file) ?: return@execute
+                val known = ThreatHashStore.load(filesDir)
+                val knownThreat = digest in known
+
+                val yaraMatches = if (YaraNativeEngine.isCandidate(file) && YaraNativeEngine.initialize(applicationContext)) {
+                    YaraNativeEngine.scanFile(applicationContext, file).matches
+                        .filterNot { it.severity.equals("test", ignoreCase = true) }
+                } else emptyList()
+
+                val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
+                    runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
+                } else null
+
+                val alerts = mutableListOf<String>()
+                if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
+                yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
+                if (apkAssessment?.verdict == ApkVerdict.SUSPICIOUS) {
+                    alerts += "APK risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
+                }
+                if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
+            } catch (_: Exception) {
+                // A transient file-provider error must not stop the folder monitor.
+            } finally {
+                pendingPaths.remove(path)
+            }
+        }
+    }
+
+    private fun sha256(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(1024 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    private fun isCandidateExtension(extension: String): Boolean =
+        extension.lowercase() in CANDIDATE_EXTENSIONS
+
+    private fun startForegroundCompat() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Çeri indirme koruması", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("Çeri indirme koruması")
+            .setContentText("İndirilenler klasörü izleniyor.")
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateForegroundText(message: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        manager.notify(
+            NOTIFICATION_ID,
+            builder.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("Çeri indirme koruması")
+                .setContentText(message)
+                .setOngoing(true)
+                .build()
+        )
+    }
+
+    private fun postStatus(message: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(FINDINGS_CHANNEL, "Çeri indirme uyarıları", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, FINDINGS_CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        manager.notify(
+            (System.currentTimeMillis() and 0x7fffffff).toInt(),
+            builder.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("Çeri")
+                .setContentText(message)
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    private fun notifyFinding(fileName: String, knownThreat: Boolean, alerts: List<String>) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(FINDINGS_CHANNEL, "Çeri indirme uyarıları", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, FINDINGS_CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val title = if (knownThreat) "Çeri: Bilinen tehdit bulundu" else "Çeri: İndirilen dosya incelenmeli"
+        manager.notify(
+            fileName.hashCode() xor System.currentTimeMillis().toInt(),
+            builder.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle(title)
+                .setContentText(fileName.take(110))
+                .setStyle(Notification.BigTextStyle().bigText(alerts.joinToString("\n")))
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    private fun stopMonitoring() {
+        running = false
+        observers.values.forEach { runCatching { it.stopWatching() } }
+        observers.clear()
+        watchedDirectories.clear()
+        pendingPaths.clear()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        stopMonitoring()
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START = "com.example.cepkalkan.DOWNLOAD_GUARD_START"
+        const val ACTION_STOP = "com.example.cepkalkan.DOWNLOAD_GUARD_STOP"
+        private const val PREFS = "ceri_download_monitor"
+        private const val KEY_RUNNING = "running"
+        private const val CHANNEL = "ceri_download_monitor"
+        private const val FINDINGS_CHANNEL = "ceri_download_findings"
+        private const val NOTIFICATION_ID = 7431
+        private const val MAX_FILE_BYTES = 256L * 1024L * 1024L
+        private const val MAX_DIRECTORY_DEPTH = 6
+        private const val MAX_WATCHED_DIRECTORIES = 512
+        private const val MAX_CHILD_DIRECTORIES = 256
+        private val CANDIDATE_EXTENSIONS = setOf(
+            "apk", "apks", "xapk", "zip", "jar", "dex", "so", "elf", "exe", "msi", "bin", "sh"
+        )
+
+        fun isRunning(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RUNNING, false)
+    }
+}

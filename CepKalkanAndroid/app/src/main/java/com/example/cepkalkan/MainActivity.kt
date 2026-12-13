@@ -213,6 +213,7 @@ class MainActivity : Activity() {
         addAction(page, "Wi-Fi güvenlik kontrolü", "Bağlı ağın şifreleme ve bağlantı durumunu incele") { inspectWifiSecurity() }
         addAction(page, "Mesaj dolandırıcılık uyarıları", "Mesaj bildirimlerini yerel analiz etmek için izin ver") { requestMessageFraudAccess() }
         addAction(page, "Yerel DNS korumasını aç / kapat", "İçe aktardığın alan adlarını DNS üzerinden engelle") { toggleLocalDnsFilter() }
+        addAction(page, "İndirilenler klasörünü izle", "Yeni APK ve arşivleri arka planda kontrol et") { toggleDownloadProtection() }
         addAction(page, "Alan adı engel listesi içe aktar", "Hosts / domain metin dosyasını yükle") { chooseDomainList() }
         addAction(page, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(page, "SHA-256 tehdit listesi", "Ek bir yerel imza listesini içe aktar") { chooseHashList() }
@@ -729,6 +730,21 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
             .show()
+    }
+
+    private fun toggleDownloadProtection() {
+        if (DownloadProtectionService.isRunning(this)) {
+            startService(Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_STOP))
+            details.text = "Çeri indirme klasörü izlemeyi durduruyor."
+            return
+        }
+        if (!hasStorageAccess()) {
+            showAccessExplanation()
+            return
+        }
+        val intent = Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        details.text = "Çeri indirilenler koruması başlatılıyor. Kapsam: erişilebilir ortak Download klasörleri ve alt klasörleri. Bu, tüm uygulamalar için sistem çapında on-access koruma değildir."
     }
 
     private fun toggleLocalDnsFilter() {
