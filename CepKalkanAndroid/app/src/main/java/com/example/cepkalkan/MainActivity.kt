@@ -477,7 +477,7 @@ class MainActivity : Activity() {
                 val mbFound = p.totalBytes / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
                 status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama · ${p.filesDone} dosya" else "Hızlı tarama · ${p.filesDone} dosya"
-                progressDetails.text = "${mbRead} MB içerik okundu · ${p.filesPerSecond} dosya/sn\nCPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} toplam RAM) · ${speed} MB/sn\nKeşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
+                progressDetails.text = "${mbRead} MB içerik okundu · ${p.filesPerSecond} dosya/sn\nCPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} toplam RAM) · ${speed} MB/sn · ${p.workerCount} işçi\nKeşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
             }
         }
     }
