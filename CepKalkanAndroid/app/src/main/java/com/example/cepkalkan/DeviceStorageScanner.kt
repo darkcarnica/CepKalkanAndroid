@@ -363,7 +363,7 @@ object DeviceStorageScanner {
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat != null &&
-                    (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG &&
+                    (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
                 ) inspectFile(apk, true, apkStat)
                 publish()
             }
