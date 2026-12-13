@@ -399,7 +399,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateScanModeButton() {
-        scanModeButton.text = if (deepScanEnabled) "DERİN TARAMA · TÜM DOSYALAR" else "HIZLI TARAMA · ÖNERİLEN"
+        scanModeButton.text = if (deepScanEnabled) "MANUEL TARAMA MODU: DERİN · TÜM DOSYALAR" else "MANUEL TARAMA MODU: HIZLI · ÖNERİLEN"
     }
 
     private fun startScan(mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK) {
@@ -410,6 +410,7 @@ class MainActivity : Activity() {
         cancelRequested = false
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scanButton.isEnabled = false
+        scanModeButton.isEnabled = false
         scanButton.text = if (mode == DeviceScanMode.DEEP) "DERİN TARAMA SÜRÜYOR…" else "HIZLI TARAMA SÜRÜYOR…"
         cancelButton.visibility = View.VISIBLE
         cancelButton.isEnabled = true
@@ -429,6 +430,7 @@ class MainActivity : Activity() {
                 isScanning = false
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 scanButton.isEnabled = true
+                scanModeButton.isEnabled = true
                 scanButton.text = "YENİDEN TARA  →"
                 cancelButton.visibility = View.GONE
                 cancelButton.isEnabled = true
