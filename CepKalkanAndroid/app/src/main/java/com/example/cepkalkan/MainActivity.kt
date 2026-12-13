@@ -113,8 +113,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brandMark = label("⬡", 31f, mint, true).apply {
-            gravity = Gravity.CENTER
+        val brandMark = ImageView(this).apply {
+            setImageResource(R.mipmap.ceri_icon)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Çeri uygulama logosu"
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             background = rounded(Color.rgb(19, 57, 82), 16, Color.rgb(49, 120, 156))
         }
         header.addView(brandMark, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -353,7 +356,6 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         advancedTools.addView(space(9))
-        addAction(advancedTools, "Çevrimiçi tehdit verisini güncelle", "Güncel SHA-256 imzalarını güvenli bağlantıyla indir") { refreshThreatDatabase(force = true) }
         addAction(advancedTools, "Yüklü uygulamaları denetle", "Riskli izin birleşimleri, uygulama imzaları ve paket ayarlarını incele") { runInstalledAppAudit() }
         addAction(advancedTools, "Tehdit listelerini şimdi güncelle", "SHA-256 ve zararlı alan adı kaynaklarını yenile") { refreshThreatDatabase(force = true) }
         addAction(advancedTools, "YARA-X kurallarını içe aktar", "Özel .yar dosyalarını cihazda doğrula ve ekle") { chooseYaraRules() }
@@ -1008,7 +1010,8 @@ class MainActivity : Activity() {
         if (DownloadProtectionService.isRunning(this)) {
             startService(Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_STOP))
             details.text = "Çeri indirme klasörü izlemeyi durduruyor."
-            refreshProtectionBadges()
+            if (::downloadStatusBadge.isInitialized) downloadStatusBadge.text = "DURDURULUYOR"
+            window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
             return
         }
         if (!hasStorageAccess()) {
@@ -1030,14 +1033,16 @@ class MainActivity : Activity() {
         val intent = Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         details.text = "Çeri indirilenler koruması başlatılıyor. Kapsam: erişilebilir ortak Download klasörleri ve alt klasörleri. Bu, tüm uygulamalar için sistem çapında on-access koruma değildir."
-        refreshProtectionBadges()
+        if (::downloadStatusBadge.isInitialized) downloadStatusBadge.text = "BAŞLATILIYOR"
+        window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
     }
 
     private fun toggleLocalDnsFilter() {
         if (LocalDnsFilterVpnService.isRunning(this)) {
             startService(Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_STOP))
             details.text = "Çeri DNS koruması durduruluyor."
-            refreshProtectionBadges()
+            if (::dnsStatusBadge.isInitialized) dnsStatusBadge.text = "DURDURULUYOR"
+            window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
             return
         }
         if (DomainBlocklist.count(this) == 0) {
@@ -1057,7 +1062,8 @@ class MainActivity : Activity() {
         val serviceIntent = Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
         details.text = "Çeri yerel DNS koruması başlatılıyor. DNS sorguları Cloudflare DNS-over-TLS'ye iletilir; içe aktardığın listede olan alan adları engellenir. Bu genel amaçlı VPN değildir."
-        refreshProtectionBadges()
+        if (::dnsStatusBadge.isInitialized) dnsStatusBadge.text = "BAŞLATILIYOR"
+        window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
     }
 
     private fun chooseApk() {

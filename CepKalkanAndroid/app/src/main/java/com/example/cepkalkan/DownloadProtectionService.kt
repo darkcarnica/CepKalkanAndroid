@@ -1,5 +1,6 @@
 package com.example.cepkalkan
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -299,7 +300,19 @@ class DownloadProtectionService : Service() {
             "apk", "apks", "xapk", "zip", "jar", "dex", "so", "elf", "exe", "msi", "bin", "sh"
         )
 
-        fun isRunning(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RUNNING, false)
+        @Suppress("DEPRECATION")
+        fun isRunning(context: Context): Boolean {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val active = runCatching {
+                manager.getRunningServices(Int.MAX_VALUE).any {
+                    it.service.className == DownloadProtectionService::class.java.name
+                }
+            }.getOrDefault(false)
+            if (!active) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_RUNNING, false).apply()
+            }
+            return active
+        }
     }
 }

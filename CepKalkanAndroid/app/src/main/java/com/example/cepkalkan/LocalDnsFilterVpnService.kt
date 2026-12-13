@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -268,7 +270,19 @@ class LocalDnsFilterVpnService : VpnService() {
         private const val PREFS = "ceri_dns_filter"
         private const val KEY_RUNNING = "running"
 
-        fun isRunning(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RUNNING, false)
+        fun isRunning(context: Context): Boolean {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val active = runCatching {
+                manager.allNetworks.any { network ->
+                    val capabilities = manager.getNetworkCapabilities(network)
+                    val linkProperties = manager.getLinkProperties(network)
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                        linkProperties?.dnsServers?.any { it.hostAddress == VPN_DNS } == true
+                }
+            }.getOrDefault(false)
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_RUNNING, active).apply()
+            return active
+        }
     }
 }
