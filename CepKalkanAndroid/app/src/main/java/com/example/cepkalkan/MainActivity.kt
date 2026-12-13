@@ -52,6 +52,9 @@ class MainActivity : Activity() {
     private lateinit var databaseStatusText: TextView
     private lateinit var protectionStatusLabel: TextView
     private lateinit var protectionStatusSub: TextView
+    private lateinit var messageStatusBadge: TextView
+    private lateinit var downloadStatusBadge: TextView
+    private lateinit var dnsStatusBadge: TextView
     private lateinit var scanButton: Button
     private lateinit var scanModeButton: Button
     private var deepScanEnabled = false
@@ -282,20 +285,26 @@ class MainActivity : Activity() {
             inspectWifiSecurity()
         }, LinearLayout.LayoutParams(0, dp(132), 1f))
         row2.addView(spaceView(10))
-        row2.addView(featureTile("✉", "Dolandırıcılık", "Mesaj bildirim kontrolü", if (NotificationAccessStatus.enabled(this)) "ETKİN" else "İZİN GEREKİR", Color.rgb(229, 167, 83)) {
+        val messageTile = featureTile("✉", "Dolandırıcılık", "Mesaj bildirim kontrolü", if (NotificationAccessStatus.enabled(this)) "ETKİN" else "İZİN GEREKİR", Color.rgb(229, 167, 83)) {
             requestMessageFraudAccess()
-        }, LinearLayout.LayoutParams(0, dp(132), 1f))
+        }
+        messageStatusBadge = messageTile.getChildAt(6) as TextView
+        row2.addView(messageTile, LinearLayout.LayoutParams(0, dp(132), 1f))
         tiles.addView(row2)
         tiles.addView(space(10))
 
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row3.addView(featureTile("↓", "İndirilenler", "Yeni APK ve arşivler", if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI", Color.rgb(135, 155, 245)) {
+        val downloadTile = featureTile("↓", "İndirilenler", "Yeni APK ve arşivler", if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI", Color.rgb(135, 155, 245)) {
             toggleDownloadProtection()
-        }, LinearLayout.LayoutParams(0, dp(132), 1f))
+        }
+        downloadStatusBadge = downloadTile.getChildAt(6) as TextView
+        row3.addView(downloadTile, LinearLayout.LayoutParams(0, dp(132), 1f))
         row3.addView(spaceView(10))
-        row3.addView(featureTile("◉", "DNS koruması", "Alan adı engelleme", if (LocalDnsFilterVpnService.isRunning(this)) "ETKİN" else "KAPALI", Color.rgb(93, 191, 216)) {
+        val dnsTile = featureTile("◉", "DNS koruması", "Alan adı engelleme", if (LocalDnsFilterVpnService.isRunning(this)) "ETKİN" else "KAPALI", Color.rgb(93, 191, 216)) {
             toggleLocalDnsFilter()
-        }, LinearLayout.LayoutParams(0, dp(132), 1f))
+        }
+        dnsStatusBadge = dnsTile.getChildAt(6) as TextView
+        row3.addView(dnsTile, LinearLayout.LayoutParams(0, dp(132), 1f))
         tiles.addView(row3)
         page.addView(tiles)
         page.addView(space(21))
@@ -413,6 +422,23 @@ class MainActivity : Activity() {
 
     private fun formatLastScan(timestamp: Long): String =
         java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(timestamp))
+
+    override fun onResume() {
+        super.onResume()
+        refreshProtectionBadges()
+    }
+
+    private fun refreshProtectionBadges() {
+        if (::messageStatusBadge.isInitialized) {
+            messageStatusBadge.text = if (NotificationAccessStatus.enabled(this)) "ETKİN" else "İZİN GEREKİR"
+        }
+        if (::downloadStatusBadge.isInitialized) {
+            downloadStatusBadge.text = if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI"
+        }
+        if (::dnsStatusBadge.isInitialized) {
+            dnsStatusBadge.text = if (LocalDnsFilterVpnService.isRunning(this)) "ETKİN" else "KAPALI"
+        }
+    }
 
     private fun metricCard(title: String, initial: String): LinearLayout {
         val box = card()
@@ -982,6 +1008,7 @@ class MainActivity : Activity() {
         if (DownloadProtectionService.isRunning(this)) {
             startService(Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_STOP))
             details.text = "Çeri indirme klasörü izlemeyi durduruyor."
+            refreshProtectionBadges()
             return
         }
         if (!hasStorageAccess()) {
@@ -1003,12 +1030,14 @@ class MainActivity : Activity() {
         val intent = Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         details.text = "Çeri indirilenler koruması başlatılıyor. Kapsam: erişilebilir ortak Download klasörleri ve alt klasörleri. Bu, tüm uygulamalar için sistem çapında on-access koruma değildir."
+        refreshProtectionBadges()
     }
 
     private fun toggleLocalDnsFilter() {
         if (LocalDnsFilterVpnService.isRunning(this)) {
             startService(Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_STOP))
             details.text = "Çeri DNS koruması durduruluyor."
+            refreshProtectionBadges()
             return
         }
         if (DomainBlocklist.count(this) == 0) {
@@ -1028,6 +1057,7 @@ class MainActivity : Activity() {
         val serviceIntent = Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
         details.text = "Çeri yerel DNS koruması başlatılıyor. DNS sorguları Cloudflare DNS-over-TLS'ye iletilir; içe aktardığın listede olan alan adları engellenir. Bu genel amaçlı VPN değildir."
+        refreshProtectionBadges()
     }
 
     private fun chooseApk() {
