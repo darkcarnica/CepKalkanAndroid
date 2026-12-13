@@ -15,7 +15,7 @@
 - Mounted internal/shared external volume discovery, including SD cards and USB storage when Android exposes them.
 - File-name/extension review hints and executable/archive header checks. These are triage signals, not malware verdicts.
 - Installed-app security audit: explainable risk combinations across sensitive permissions, accessibility services, debug/test flags, old target API levels, exposed components, install source, and signing-certificate SHA-256 fingerprints.
-- Native YARA-X engine scans executable/installable candidate files using local default and user-imported `.yar` rules. YARA matches are triage signals; the bundled EICAR rule is a harmless pipeline test.
+- Native YARA-X engine scans executable/installable candidate files using local default and user-imported `.yar` rules. YARA matches are triage signals; the built-in harmless marker rule is an engine self-test.
 - Local URL heuristics and optional Google Web Risk lookup. API key is encrypted with Android Keystore; full URL is sent only after user confirmation.
 - Wi-Fi encryption/connectivity audit, local notification-preview scam heuristics, and opt-in IPv4/UDP DNS filter VPN using DNS-over-TLS and a user-imported domain blocklist.
 - APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, shared package-risk scoring, and signing-certificate SHA-256 fingerprint.

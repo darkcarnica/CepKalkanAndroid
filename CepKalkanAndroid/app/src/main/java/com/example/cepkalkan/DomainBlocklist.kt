@@ -42,9 +42,11 @@ internal object DomainBlocklist {
         return true
     }
 
-    fun isBlocked(context: Context, rawHost: String): Boolean {
+    fun isBlocked(context: Context, rawHost: String): Boolean =
+        isDomainBlocked(rawHost, load(context))
+
+    internal fun isDomainBlocked(rawHost: String, entries: Set<String>): Boolean {
         val host = normalize(rawHost) ?: return false
-        val entries = load(context)
         if (host in entries) return true
         val labels = host.split('.')
         for (i in 1 until labels.size) {

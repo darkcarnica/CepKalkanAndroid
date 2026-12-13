@@ -6,25 +6,16 @@ import org.junit.Test
 
 class DomainBlocklistTest {
     @Test
-    fun hostsStyleLinesParseDomains() {
-        val parsed = listOf(
-            "0.0.0.0 malware.example",
-            "127.0.0.1 phishing.test",
-            "||bad.example^"
-        ).flatMap { line ->
-            val tokens = line.substringBefore('#').trim().split(Regex("\\s+"))
-            val domain = if (tokens.size > 1) tokens.last() else tokens.first()
-            listOf(domain.removePrefix("||").removeSuffix("^"))
-        }
-        assertTrue(parsed.contains("malware.example"))
-        assertTrue(parsed.contains("phishing.test"))
+    fun blocksExactAndChildDomains() {
+        val entries = setOf("malware.example", "phishing.test")
+        assertTrue(DomainBlocklist.isDomainBlocked("malware.example", entries))
+        assertTrue(DomainBlocklist.isDomainBlocked("cdn.malware.example", entries))
+        assertTrue(DomainBlocklist.isDomainBlocked("login.phishing.test", entries))
+        assertFalse(DomainBlocklist.isDomainBlocked("safe.example", entries))
     }
 
     @Test
-    fun subdomainMatchingUsesParentDomain() {
-        val entries = setOf("malware.example")
-        val host = "cdn.malware.example"
-        assertTrue(host == "malware.example" || host.endsWith(".malware.example"))
-        assertFalse("safe.example".endsWith(".malware.example"))
+    fun doesNotMatchMerelySimilarSuffix() {
+        assertFalse(DomainBlocklist.isDomainBlocked("notmalware.example", setOf("malware.example")))
     }
 }

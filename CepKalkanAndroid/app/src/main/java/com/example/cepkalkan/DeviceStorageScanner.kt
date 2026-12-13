@@ -93,6 +93,7 @@ data class DeviceScanSummary(
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada okunan veri (tam dosya + kısa başlık): ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
+        appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("APK otomatik sınıflandırma: $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
         appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
         appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
@@ -142,6 +143,7 @@ object DeviceStorageScanner {
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
         val findings = mutableListOf<String>()
+        val yaraEngineReady = YaraNativeEngine.initialize(context)
 
         val filesSeen = AtomicInteger(0)
         var filesHashed = 0
@@ -198,6 +200,16 @@ object DeviceStorageScanner {
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
+        }
+        fun recordYaraMatches(file: File, found: List<YaraRuleMatch>) {
+            found.forEach { match ->
+                review++
+                addFinding("YARA KURAL EŞLEŞMESİ: " + file.name.take(120) + " | Kural: " + match.ruleName +
+                    " | Seviye: " + match.severity + ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
+            }
+        }
+        if (!yaraEngineReady) {
+            addFinding("YARA-X etkinleştirilemedi: " + YaraNativeEngine.status())
         }
         fun countDiscovered(size: Long) {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
@@ -385,12 +397,7 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
-                if (outcome.yaraMatches.isNotEmpty()) {
-                    outcome.yaraMatches.forEach { match ->
-                        review++
-                        addFinding("YARA KURAL EŞLEŞMESİ: ${pending.file.name.take(120)} | Kural: ${match.ruleName} | Seviye: ${match.severity}. Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
-                    }
-                }
+                recordYaraMatches(pending.file, outcome.yaraMatches)
                 if (outcome.executableHeader && pending.extension !in setOf(
                         ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
                     )
@@ -455,6 +462,9 @@ object DeviceStorageScanner {
                 cacheHits++
                 filesHashed++
                 if (installedApk) appsHashed++
+                if (YaraNativeEngine.isCandidate(file)) {
+                    recordYaraMatches(file, YaraNativeEngine.scanFile(file).matches)
+                }
                 recordVerdict(file, oldHash, isApk)
                 return
             }

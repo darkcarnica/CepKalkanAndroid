@@ -64,7 +64,7 @@ internal object YaraNativeEngine {
     fun importRules(context: Context, source: String): Int {
         val bytes = source.toByteArray(Charsets.UTF_8)
         require(bytes.size in 1..1_048_576) { "YARA kural dosyası boş veya 1 MB sınırını aşıyor." }
-        require(Regex("""(?m)^\\s*rule\\s+[A-Za-z_][A-Za-z0-9_]*""").containsMatchIn(source)) { "Dosyada geçerli YARA kural başlığı bulunamadı." }
+        require(Regex("""(?m)^\s*rule\s+[A-Za-z_][A-Za-z0-9_]*""").containsMatchIn(source)) { "Dosyada geçerli YARA kural başlığı bulunamadı." }
         synchronized(compileLock) {
             val validator = Compiler()
             try {
@@ -114,6 +114,24 @@ internal object YaraNativeEngine {
             sources += file.readText(Charsets.UTF_8)
         }
         return sources
+    }
+
+    fun selfTest(context: Context): String {
+        if (!initialize(context)) return "YARA-X başlatılamadı: " + (initializationError ?: "bilinmeyen hata")
+        val testFile = File(context.cacheDir, "ceri-yara-engine-self-test.bin")
+        return try {
+            testFile.writeText("Çeri harmless scanner validation: EICAR-STANDARD-ANTIVIRUS-TEST-FILE", Charsets.US_ASCII)
+            val result = scanFile(testFile)
+            if (result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }) {
+                "YARA-X motoru çalışıyor. Zararsız test işareti bulundu; bu gerçek zararlı yazılım testi değildir."
+            } else {
+                "YARA-X testi tamamlandı fakat test kuralı eşleşmedi: " + (result.error ?: "eşleşme yok")
+            }
+        } catch (e: Exception) {
+            "YARA-X test hatası: " + (e.message ?: e.javaClass.simpleName)
+        } finally {
+            testFile.delete()
+        }
     }
 
     fun scanFile(file: File): YaraScanResult {
