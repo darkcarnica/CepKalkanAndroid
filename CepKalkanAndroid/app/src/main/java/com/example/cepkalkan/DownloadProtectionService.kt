@@ -160,55 +160,43 @@ class DownloadProtectionService : Service() {
             warnQueueSaturated()
             return
         }
-        val accepted = submitWorkerTask {
-            try {
-                Thread.sleep(500)
-                if (!running || !file.isFile || !file.canRead()) return@execute
-                val sizeBefore = file.length()
-                if (sizeBefore !in 1..MAX_FILE_BYTES) return@execute
-                Thread.sleep(350)
-                if (!file.isFile || file.length() != sizeBefore) return@execute
-
-                val digest = sha256(file) ?: return@execute
-                val known = ThreatHashStore.load(filesDir)
-                val knownThreat = digest in known
-
-                val yaraMatches = if (YaraNativeEngine.isCandidate(file) && YaraNativeEngine.initialize(applicationContext)) {
-                    YaraNativeEngine.scanFile(applicationContext, file).matches
-                        .filterNot { it.severity.equals("test", ignoreCase = true) }
-                } else emptyList()
-
-                val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
-                    runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
-                } else null
-
-                val alerts = mutableListOf<String>()
-                if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
-                yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
-                if (apkAssessment?.verdict == ApkVerdict.SUSPICIOUS) {
-                    alerts += "APK risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
-                }
-                if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
-            } catch (_: Exception) {
-                // A transient file-provider error must not stop the folder monitor.
-            } finally {
-                pendingPaths.remove(path)
-            }
-        }
+        val accepted = submitWorkerTask { inspectCandidate(file, path) }
         if (!accepted) pendingPaths.remove(path)
     }
 
-    private fun submitWorkerTask(task: () -> Unit): Boolean = try {
-        worker.execute { task() }
-        true
-    } catch (_: RejectedExecutionException) {
-        warnQueueSaturated()
-        false
-    }
+    private fun inspectCandidate(file: File, path: String) {
+        try {
+            Thread.sleep(500)
+            if (!running || !file.isFile || !file.canRead()) return
+            val sizeBefore = file.length()
+            if (sizeBefore !in 1..MAX_FILE_BYTES) return
+            Thread.sleep(350)
+            if (!file.isFile || file.length() != sizeBefore) return
 
-    private fun warnQueueSaturated() {
-        if (running && queueWarningPosted.compareAndSet(false, true)) {
-            postStatus("Dosya izleme yoğun. Güvenli bellek sınırı nedeniyle bazı yeni dosya incelemeleri ertelenebilir; tam tarama başlat.")
+            val digest = sha256(file) ?: return
+            val known = ThreatHashStore.load(filesDir)
+            val knownThreat = digest in known
+
+            val yaraMatches = if (YaraNativeEngine.isCandidate(file) && YaraNativeEngine.initialize(applicationContext)) {
+                YaraNativeEngine.scanFile(applicationContext, file).matches
+                    .filterNot { it.severity.equals("test", ignoreCase = true) }
+            } else emptyList()
+
+            val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
+                runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
+            } else null
+
+            val alerts = mutableListOf<String>()
+            if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
+            yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
+            if (apkAssessment?.verdict == ApkVerdict.SUSPICIOUS) {
+                alerts += "APK risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
+            }
+            if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
+        } catch (_: Exception) {
+            // A transient file-provider error must not stop the folder monitor.
+        } finally {
+            pendingPaths.remove(path)
         }
     }
 
