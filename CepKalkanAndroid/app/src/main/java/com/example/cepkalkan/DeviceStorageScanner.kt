@@ -84,10 +84,10 @@ data class DeviceScanSummary(
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
-        appendLine("Kurulu sistem uygulaması APK'sı tarama dışında bırakıldı: $preinstalledSystemApks")
-        appendLine("Güvenilir mağaza kaynaklı kurulu uygulamalar (mağaza yükleyicisi bilgisi doğrulanabilenler) kurulu-uygulama taramasından hariç tutulur.")
+        appendLine("Kurulu fabrika/sistem uygulaması APK kaynağı: $preinstalledSystemApks")
+        appendLine("Mağazadan kurulmuş kullanıcı uygulamaları da kurulu-uygulama denetimine dahildir; yükleme kaynağı güvenlik kararı değildir.")
         if (systemApksSkippedQuick > 0) {
-            appendLine("Harici depolama üzerinde bulunan sistem APK kopyası hızlı modda atlandı: $systemApksSkippedQuick")
+            appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
         }
         appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
@@ -96,7 +96,7 @@ data class DeviceScanSummary(
             appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
             appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
         } else {
-            appendLine("Derin mod; hariç tutulan kurulu sistem/mağaza uygulamaları dışında erişilebilen depolama dosyalarını tam SHA-256 ile kontrol eder.")
+            appendLine("Derin mod; Android tarafından erişime açılan depolama dosyalarını ve kurulu uygulama APK kaynaklarını tam SHA-256 ile kontrol eder.")
         }
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
