@@ -181,7 +181,7 @@ class CeriRagActivity : Activity() {
                 connection = (URL(SEARCH_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 7000
-                    readTimeout = 25000
+                    readTimeout = 180000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
