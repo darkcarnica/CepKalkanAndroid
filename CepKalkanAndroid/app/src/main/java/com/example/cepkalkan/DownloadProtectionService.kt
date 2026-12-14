@@ -17,8 +17,12 @@ import android.os.SystemClock
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Opt-in monitoring of accessible shared Download, Documents, Pictures and DCIM folders.
@@ -30,7 +34,18 @@ class DownloadProtectionService : Service() {
     private val watchedDirectories = ConcurrentHashMap.newKeySet<String>()
     private val pendingPaths = ConcurrentHashMap.newKeySet<String>()
     private val burstDetector = FileActivityBurstDetector()
-    private val worker = Executors.newSingleThreadExecutor()
+    private val queueWarningPosted = AtomicBoolean(false)
+    // A bounded queue prevents bursts of filesystem events from retaining an
+    // unbounded number of file paths and delayed scan tasks in memory.
+    private val worker = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(MAX_PENDING_TASKS),
+        { task -> Thread(task, "Ceri-FileMonitor").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy()
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -109,7 +124,7 @@ class DownloadProtectionService : Service() {
                 val target = File(canonical, relativePath)
                 if ((event and IN_ISDIR) != 0) {
                     if ((event and (FileObserver.CREATE or FileObserver.MOVED_TO)) != 0) {
-                        worker.execute { watchTree(target, depth + 1) }
+                        submitWorkerTask { watchTree(target, depth + 1) }
                     }
                     return
                 }
@@ -140,7 +155,12 @@ class DownloadProtectionService : Service() {
         if (!isCandidateExtension(file.extension)) return
         val path = runCatching { file.canonicalPath }.getOrNull() ?: return
         if (!pendingPaths.add(path)) return
-        worker.execute {
+        if (pendingPaths.size > MAX_PENDING_CANDIDATES) {
+            pendingPaths.remove(path)
+            warnQueueSaturated()
+            return
+        }
+        val accepted = submitWorkerTask {
             try {
                 Thread.sleep(500)
                 if (!running || !file.isFile || !file.canRead()) return@execute
@@ -174,6 +194,21 @@ class DownloadProtectionService : Service() {
             } finally {
                 pendingPaths.remove(path)
             }
+        }
+        if (!accepted) pendingPaths.remove(path)
+    }
+
+    private fun submitWorkerTask(task: () -> Unit): Boolean = try {
+        worker.execute { task() }
+        true
+    } catch (_: RejectedExecutionException) {
+        warnQueueSaturated()
+        false
+    }
+
+    private fun warnQueueSaturated() {
+        if (running && queueWarningPosted.compareAndSet(false, true)) {
+            postStatus("Dosya izleme yoğun. Güvenli bellek sınırı nedeniyle bazı yeni dosya incelemeleri ertelenebilir; tam tarama başlat.")
         }
     }
 
@@ -316,6 +351,7 @@ class DownloadProtectionService : Service() {
         observers.clear()
         watchedDirectories.clear()
         pendingPaths.clear()
+        queueWarningPosted.set(false)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -336,6 +372,8 @@ class DownloadProtectionService : Service() {
         private const val FINDINGS_CHANNEL = "ceri_download_findings"
         private const val NOTIFICATION_ID = 7431
         private const val MAX_FILE_BYTES = 256L * 1024L * 1024L
+        private const val MAX_PENDING_TASKS = 128
+        private const val MAX_PENDING_CANDIDATES = 96
         private const val IN_ISDIR = 0x40000000
         private const val MAX_DIRECTORY_DEPTH = 6
         private const val MAX_WATCHED_DIRECTORIES = 512

@@ -793,15 +793,22 @@ class MainActivity : Activity() {
                     filesValue.text = result.filesSeen.toString()
                     matchValue.text = result.matches.toString()
                     details.text = result.report() + (appAuditReport?.let { "\n\n" + it } ?: "")
-                    getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
-                        .putLong(KEY_LAST_SCAN_AT, System.currentTimeMillis()).apply()
+                    val completedAt = System.currentTimeMillis()
+                    if (!result.isPartial) {
+                        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                            .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
+                    }
                     protectionStatusLabel.text = when {
                         result.matches > 0 || result.apkThreats > 0 -> "TEHDİT EŞLEŞMESİ BULUNDU"
                         result.isPartial -> "KISMİ TARAMA TAMAMLANDI"
                         else -> "SON TARAMA TAMAMLANDI"
                     }
-                    protectionStatusSub.text = "Son kontrol: " + formatLastScan(System.currentTimeMillis()) +
-                        " · Bilinen hash eşleşmesi: " + result.matches
+                    protectionStatusSub.text = if (result.isPartial) {
+                        "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Bilinen hash eşleşmesi: " + result.matches
+                    } else {
+                        "Son kontrol: " + formatLastScan(completedAt) +
+                            " · Bilinen hash eşleşmesi: " + result.matches
+                    }
                 }
             }
         }
