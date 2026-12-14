@@ -164,6 +164,35 @@ class DownloadProtectionService : Service() {
         if (!accepted) pendingPaths.remove(path)
     }
 
+    /** Submit work to the bounded monitor queue without letting overload crash FileObserver. */
+    private fun submitWorkerTask(task: () -> Unit): Boolean {
+        if (!running) return false
+        if (worker.queue.size <= MAX_PENDING_TASKS / 2) {
+            queueWarningPosted.set(false)
+        }
+        return try {
+            worker.execute {
+                try {
+                    task()
+                } finally {
+                    if (worker.queue.size <= MAX_PENDING_TASKS / 2) {
+                        queueWarningPosted.set(false)
+                    }
+                }
+            }
+            true
+        } catch (_: RejectedExecutionException) {
+            warnQueueSaturated()
+            false
+        }
+    }
+
+    /** Notify once per congestion period; the flag is reset as the queue drains. */
+    private fun warnQueueSaturated() {
+        if (!queueWarningPosted.compareAndSet(false, true)) return
+        postStatus("Dosya izleme kuyruğu dolu. Yoğunluk nedeniyle bazı yeni dosyalar incelenemedi.")
+    }
+
     private fun inspectCandidate(file: File, path: String) {
         try {
             Thread.sleep(500)
