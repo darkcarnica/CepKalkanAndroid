@@ -1147,6 +1147,14 @@ class MainActivity : Activity() {
             val digest = sha256File(temp)
             val known = ThreatHashStore.load(filesDir)
             val threatMatch = digest in known
+            val yaraResult = if (YaraNativeEngine.initialize(applicationContext)) {
+                YaraNativeEngine.scanFile(applicationContext, temp)
+            } else {
+                YaraScanResult(emptyList(), YaraNativeEngine.status())
+            }
+            val actionableYaraMatches = yaraResult.matches.filterNot {
+                it.severity.equals("test", ignoreCase = true)
+            }
             var entries = 0
             var manifest = false
             var dex = false
@@ -1200,7 +1208,13 @@ class MainActivity : Activity() {
                 appendLine("İmzalayan sertifika SHA-256: ${signerFingerprint ?: "okunamadı"}")
                 appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
                 sensitive.forEach { appendLine(" - $it") }
-                appendLine("Not: Hassas izinler kötü amaçlılık kanıtı değildir. Bu inceleme tam davranış analizi veya YARA taraması değildir.")
+                appendLine("YARA-X motoru: ${if (yaraResult.error == null) "etkin" else "sorun: " + yaraResult.error}")
+                appendLine("YARA-X inceleme eşleşmesi: ${actionableYaraMatches.size}")
+                actionableYaraMatches.forEach { match ->
+                    appendLine(" - ${match.ruleName} (seviye: ${match.severity})" +
+                        (match.sourceName?.let { " · içerik: $it" } ?: ""))
+                }
+                appendLine("Not: YARA eşleşmeleri ve hassas izinler inceleme sinyalidir; tek başına kötü amaçlılık kanıtı değildir. Eşleşme bulunmaması güvenlik garantisi vermez.")
             }
             ApkInspectionResult(report, threatMatch, digest, fileName)
         } catch (e: Exception) {
