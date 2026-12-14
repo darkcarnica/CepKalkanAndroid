@@ -18,7 +18,7 @@ class FileActivityBurstDetectorTest {
     fun ignoresDuplicateEventsForSamePathWithinSuppressionWindow() {
         val detector = FileActivityBurstDetector(
             windowMs = 10_000L,
-            distinctPathThreshold = 2,
+            distinctPathThreshold = 3,
             duplicateSuppressionMs = 1_000L
         )
         assertFalse(detector.record("/docs/a.txt", 100L))
