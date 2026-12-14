@@ -150,6 +150,7 @@ internal object YaraNativeEngine {
             val markerFound = result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }
             val requiredRules = setOf(
                 "Ceri_Android_SMS_Overlay_Accessibility_Combination",
+                "Ceri_Android_Dynamic_Dex_Install_Combination",
                 "Ceri_Android_Credential_Overlay_Accessibility_Combination",
                 "Ceri_Android_Boot_Persistence_Sms_Combination",
                 "Ceri_Android_Install_Accessibility_DynamicCode_Combination",
