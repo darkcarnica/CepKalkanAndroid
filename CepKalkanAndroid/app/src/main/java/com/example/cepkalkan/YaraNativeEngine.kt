@@ -134,20 +134,34 @@ internal object YaraNativeEngine {
                 "EICAR-STANDARD-ANTIVIRUS-TEST-FILE\n" +
                     "android.permission.SEND_SMS\n" +
                     "android.permission.READ_SMS\n" +
+                    "android.permission.RECEIVE_BOOT_COMPLETED\n" +
                     "android.permission.SYSTEM_ALERT_WINDOW\n" +
                     "android.permission.BIND_ACCESSIBILITY_SERVICE\n" +
+                    "android.permission.GET_ACCOUNTS\n" +
+                    "onAccessibilityEvent\n" +
+                    "java/lang/Runtime;->exec\n" +
+                    "java/lang/ProcessBuilder\n" +
                     "dalvik/system/DexClassLoader\n" +
-                    "android.permission.REQUEST_INSTALL_PACKAGES",
+                    "android.permission.REQUEST_INSTALL_PACKAGES\n" +
+                    "android.app.Service",
                 Charsets.US_ASCII
             )
             val result = scanFile(context, testFile)
             val markerFound = result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }
-            val androidRuleFound = result.matches.any { it.ruleName == "Ceri_Android_SMS_Overlay_Accessibility_Combination" }
-            if (markerFound && androidRuleFound) {
-                "YARA-X motoru çalışıyor. Zararsız test dosyasında test imzası ve Android risk kuralı bulundu; bu gerçek zararlı yazılım testi değildir."
+            val requiredRules = setOf(
+                "Ceri_Android_SMS_Overlay_Accessibility_Combination",
+                "Ceri_Android_Credential_Overlay_Accessibility_Combination",
+                "Ceri_Android_Boot_Persistence_Sms_Combination",
+                "Ceri_Android_Install_Accessibility_DynamicCode_Combination",
+                "Ceri_Android_Native_Execution_SensitiveCapability_Combination"
+            )
+            val matchedRules = result.matches.map { it.ruleName }.toSet()
+            val missingRules = requiredRules - matchedRules
+            if (markerFound && missingRules.isEmpty()) {
+                "YARA-X motoru çalışıyor. Zararsız test örneğinde ${requiredRules.size} Android yetenek-korelasyon kuralı doğrulandı. Bu test gerçek zararlı yazılım tespit başarısını ölçmez."
             } else {
                 "YARA-X testi tamamlandı ancak beklenen kuralların tamamı eşleşmedi. EICAR test=" +
-                    markerFound + ", Android kural testi=" + androidRuleFound + ", hata=" + (result.error ?: "yok")
+                    markerFound + ", eksik kurallar=" + missingRules.joinToString() + ", hata=" + (result.error ?: "yok")
             }
         } catch (e: Exception) {
             "YARA-X test hatası: " + (e.message ?: e.javaClass.simpleName)
