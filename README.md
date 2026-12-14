@@ -15,7 +15,7 @@
 - **Local DNS filtering:** optional user-enabled VPN service filters IPv4 UDP DNS using local domain lists and DNS-over-TLS forwarding. It does not inspect IPv6 DNS or application-encrypted DoH traffic.
 - **Wi-Fi review:** checks the security properties Android exposes for the current Wi-Fi connection. It does not audit router firmware or other LAN devices.
 - **Message fraud review:** analyzes only text the user explicitly pastes or shares. It does not read the SMS database or notification contents.
-- **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is selected at scan start from available CPU cores, available/total RAM, Android low-memory state, thermal status and power-saver state. Android safety signals take priority over maximum utilization.
+- **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start. Android safety signals take priority over maximum utilization.
 - **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
 - **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
 
