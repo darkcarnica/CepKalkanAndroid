@@ -370,6 +370,11 @@ class MainActivity : Activity() {
         addAction(advancedTools, "Otomatik taramayı aç / kapat", "Uygulama açılışında ve 12 saatlik arka plan taramasını yönet") {
             toggleAutomaticScans()
         }
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            addAction(advancedTools, "Bilgi tabanı araması", "Bilge RAG yerel bağlantı testi; USB ile bilgisayara bağlanır") {
+                startActivity(Intent(this, CeriRagActivity::class.java))
+            }
+        }
         page.addView(advancedTools)
         advancedToggle.setOnClickListener {
             val expanded = advancedTools.visibility != View.VISIBLE

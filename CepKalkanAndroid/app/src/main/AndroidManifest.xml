@@ -57,6 +57,9 @@
             </intent-filter>
         </receiver>
         <activity
+            android:name=".CeriRagActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
