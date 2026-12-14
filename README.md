@@ -15,7 +15,7 @@
 - **Local DNS filtering:** optional user-enabled VPN service filters IPv4 UDP DNS using local domain lists and DNS-over-TLS forwarding. It does not inspect IPv6 DNS or application-encrypted DoH traffic.
 - **Wi-Fi review:** checks the security properties Android exposes for the current Wi-Fi connection. It does not audit router firmware or other LAN devices.
 - **Message fraud review:** analyzes only text the user explicitly pastes or shares. It does not read the SMS database or notification contents.
-- **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start. Android safety signals take priority over maximum utilization.
+- **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start; CPU frequency is not controlled by the app. Android safety signals take priority over maximum utilization.
 - **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
 - **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
 
@@ -23,7 +23,7 @@
 
 Çeri combines a user-imported SHA-256 list with a separately stored online feed. The online feed is third-party threat intelligence, not an independently certified or exhaustive malware database. Feed availability, freshness and quality depend on its publisher. A failed update must not erase the last valid local database.
 
-The bundled YARA-X set currently contains 16 static Android capability-correlation rules plus one harmless engine self-test rule. These rules are not a broad malware-family signature library and are not independently lab-validated. YARA rules in this project are static capability-correlation rules. Legitimate apps can use the same capabilities, so a match asks for review rather than proving malicious behavior. A clean result does not guarantee that a file is safe. New, packed, modified or unlisted malware may evade static rules and known-hash matching.
+The bundled YARA-X set currently contains 16 static Android capability-correlation rules plus one harmless engine self-test rule. These rules are not a broad malware-family signature library and are not independently lab-validated. The online hash/domain feeds do not currently deliver YARA rule updates: bundled rules change with an app release, while user-imported rules are validated locally before being stored. This avoids silently executing unverified remote rule content. Static capability matches do not constitute runtime behavior analysis. Legitimate apps can use the same capabilities, so a match asks for review rather than proving malicious behavior. A clean result does not guarantee that a file is safe. New, packed, modified or unlisted malware may evade static rules and known-hash matching.
 
 ## Scan scope
 
