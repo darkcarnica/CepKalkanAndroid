@@ -195,7 +195,7 @@ object DeviceStorageScanner {
         val powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
         // Use all cores supported by current free memory; react to Android's
         // low-memory and thermal signals rather than imposing a fixed core cap.
-        var hashWorkerCount = ScanTuning.workerCount(
+        val initialWorkerCount = ScanTuning.workerCount(
             availableCores = cpuCores,
             totalRamBytes = totalRamBytes,
             availableRamBytes = availableRamBytes,
@@ -208,7 +208,8 @@ object DeviceStorageScanner {
         val totalRamBudget = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
         val availableRamBudget = availableRamBytes * 2L / 3L
         val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
-        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
+        val activeWorkerCount = AtomicInteger(initialWorkerCount)
+        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, initialWorkerCount)
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         // Allocate each large buffer once per worker thread and reuse it for all files.
         val hashWorkerResources = ThreadLocal.withInitial {
@@ -218,7 +219,7 @@ object DeviceStorageScanner {
             )
         }
         val hashExecutor = ThreadPoolExecutor(
-            hashWorkerCount, hashWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
+            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
         )
         val progressLock = Any()
         var lastTuningAt = startedAt
@@ -265,14 +266,15 @@ object DeviceStorageScanner {
                         thermalStatus = liveThermal,
                         powerSaveMode = livePowerSave
                     )
-                    if (tunedWorkers > hashWorkerCount) {
+                    val previousWorkers = activeWorkerCount.get()
+                    if (tunedWorkers > previousWorkers) {
                         hashExecutor.maximumPoolSize = tunedWorkers
                         hashExecutor.corePoolSize = tunedWorkers
-                    } else if (tunedWorkers < hashWorkerCount) {
+                    } else if (tunedWorkers < previousWorkers) {
                         hashExecutor.corePoolSize = tunedWorkers
                         hashExecutor.maximumPoolSize = tunedWorkers
                     }
-                    hashWorkerCount = tunedWorkers
+                    activeWorkerCount.set(tunedWorkers)
                     lastTuningAt = now
                 }
                 val sampleElapsed = now - speedSampleAt
@@ -314,7 +316,7 @@ object DeviceStorageScanner {
                         elapsedMillis = spent,
                         appsDone = appsHashed,
                         appsTotal = appsSeen,
-                        workerCount = hashWorkerCount,
+                        workerCount = activeWorkerCount.get(),
                         hashBufferMb = hashBufferMb,
                         memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
                     )
@@ -484,7 +486,7 @@ object DeviceStorageScanner {
         }
 
         fun drainPendingHashes(force: Boolean = false) {
-            while (pendingHashes.isNotEmpty() && (force || pendingHashes.size >= hashWorkerCount)) {
+            while (pendingHashes.isNotEmpty() && (force || pendingHashes.size >= activeWorkerCount.get())) {
                 processHashResult(pendingHashes.removeFirst())
             }
         }
@@ -712,7 +714,7 @@ object DeviceStorageScanner {
             storageVolumes = roots.map { it.label },
             cancelled = cancelled,
             findings = findings,
-            workerCount = hashWorkerCount,
+            workerCount = activeWorkerCount.get(),
             hashBufferMb = hashBufferMb,
             memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
             preinstalledSystemApks = preinstalledSystemApks,
