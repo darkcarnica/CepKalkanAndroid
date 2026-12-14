@@ -143,7 +143,29 @@ internal object YaraNativeEngine {
                     "java/lang/ProcessBuilder\n" +
                     "dalvik/system/DexClassLoader\n" +
                     "android.permission.REQUEST_INSTALL_PACKAGES\n" +
-                    "android.app.Service",
+                    "android.app.Service\n" +
+                    "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\n" +
+                    "android.service.notification.NotificationListenerService\n" +
+                    "android.content.ClipboardManager\n" +
+                    "android.app.action.DEVICE_ADMIN_ENABLED\n" +
+                    "java/net/HttpURLConnection\n" +
+                    "java/net/Socket\n" +
+                    "javax/crypto/Cipher\n" +
+                    "AES/GCM/NoPadding\n" +
+                    "ChaCha20-Poly1305\n" +
+                    "android.permission.MANAGE_EXTERNAL_STORAGE\n" +
+                    "java/io/File;->delete\n" +
+                    "java/io/File;->renameTo\n" +
+                    "android.intent.category.LAUNCHER\n" +
+                    "android.intent.action.MAIN\n" +
+                    "setComponentEnabledSetting\n" +
+                    "android.webkit.WebView\n" +
+                    "setJavaScriptEnabled\n" +
+                    "addJavascriptInterface\n" +
+                    "android/content/pm/PackageInstaller\n" +
+                    "android.permission.READ_CONTACTS\n" +
+                    "android.permission.INTERNET\n" +
+                    "END-SELF-TEST",
                 Charsets.US_ASCII
             )
             val result = scanFile(context, testFile)
@@ -154,7 +176,17 @@ internal object YaraNativeEngine {
                 "Ceri_Android_Credential_Overlay_Accessibility_Combination",
                 "Ceri_Android_Boot_Persistence_Sms_Combination",
                 "Ceri_Android_Install_Accessibility_DynamicCode_Combination",
-                "Ceri_Android_Native_Execution_SensitiveCapability_Combination"
+                "Ceri_Android_Native_Execution_SensitiveCapability_Combination",
+                "Ceri_Android_NotificationListener_SMS_Combination",
+                "Ceri_Android_Accessibility_Clipboard_Overlay_Combination",
+                "Ceri_Android_Boot_DeviceAdmin_SMS_Combination",
+                "Ceri_Android_DynamicCode_Network_Combination",
+                "Ceri_Android_FileEncryption_Ransomware_Review",
+                "Ceri_Android_NativeShell_SensitiveCapability_Combination",
+                "Ceri_Android_HiddenLauncher_BootPersistence_Combination",
+                "Ceri_Android_WebViewCredential_Overlay_Combination",
+                "Ceri_Android_Sideload_DynamicDex_Combination",
+                "Ceri_Android_Contacts_SMS_Network_Combination"
             )
             val matchedRules = result.matches.map { it.ruleName }.toSet()
             val missingRules = requiredRules - matchedRules
