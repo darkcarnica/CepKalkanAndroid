@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.FileObserver
 import android.os.IBinder
+import android.os.SystemClock
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -20,14 +21,15 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * Opt-in monitoring of shared Download folders only.
- * It never deletes files and does not claim system-wide on-access protection.
+ * Opt-in monitoring of accessible shared Download, Documents, Pictures and DCIM folders.
+ * It alerts on rapid file-change bursts but cannot block or roll back system-wide file activity.
  */
 class DownloadProtectionService : Service() {
     @Volatile private var running = false
     private val observers = ConcurrentHashMap<String, FileObserver>()
     private val watchedDirectories = ConcurrentHashMap.newKeySet<String>()
     private val pendingPaths = ConcurrentHashMap.newKeySet<String>()
+    private val burstDetector = FileActivityBurstDetector()
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,9 +49,9 @@ class DownloadProtectionService : Service() {
 
     private fun startMonitoring() {
         if (running) return
-        val roots = downloadRoots()
+        val roots = monitoredRoots()
         if (roots.isEmpty()) {
-            postStatus("İndirilenler klasörüne erişilemiyor. Depolama iznini kontrol et.")
+            postStatus("Ortak dosya klasörlerine erişilemiyor. Depolama iznini kontrol et.")
             stopSelf()
             return
         }
@@ -59,14 +61,14 @@ class DownloadProtectionService : Service() {
         if (observers.isEmpty()) {
             running = false
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
-            postStatus("İndirilenler klasörü izlenemedi.")
+            postStatus("Ortak dosya klasörleri izlenemedi.")
             stopSelf()
             return
         }
-        updateForegroundText("İndirilenler izleniyor · " + observers.size + " klasör")
+        updateForegroundText("Ortak dosya klasörleri izleniyor · " + observers.size + " klasör")
     }
 
-    private fun downloadRoots(): List<File> {
+    private fun monitoredRoots(): List<File> {
         val result = linkedMapOf<String, File>()
         fun add(candidate: File?) {
             if (candidate == null) return
@@ -75,11 +77,19 @@ class DownloadProtectionService : Service() {
                 if (canonical.isDirectory && canonical.canRead()) result.putIfAbsent(canonical.path, canonical)
             }
         }
-        add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        val publicDirectories = listOf(
+            Environment.DIRECTORY_DOWNLOADS,
+            Environment.DIRECTORY_DOCUMENTS,
+            Environment.DIRECTORY_PICTURES,
+            Environment.DIRECTORY_DCIM
+        )
+        publicDirectories.forEach { directory ->
+            add(Environment.getExternalStoragePublicDirectory(directory))
+        }
         applicationContext.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
             var root = appDir
             repeat(4) { root = root.parentFile ?: root }
-            add(File(root, Environment.DIRECTORY_DOWNLOADS))
+            publicDirectories.forEach { directory -> add(File(root, directory)) }
         }
         return result.values.toList()
     }
@@ -91,7 +101,8 @@ class DownloadProtectionService : Service() {
         val path = canonical.path
         if (!watchedDirectories.add(path)) return
 
-        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE
+        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or
+            FileObserver.DELETE or FileObserver.CREATE
         val observer = object : FileObserver(path, mask) {
             override fun onEvent(event: Int, relativePath: String?) {
                 if (!running || relativePath.isNullOrBlank()) return
@@ -101,6 +112,14 @@ class DownloadProtectionService : Service() {
                         worker.execute { watchTree(target, depth + 1) }
                     }
                     return
+                }
+                if ((event and (FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or
+                        FileObserver.MOVED_FROM or FileObserver.DELETE)) != 0
+                ) {
+                    val activityPath = runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)
+                    if (burstDetector.record(activityPath, SystemClock.elapsedRealtime())) {
+                        notifyBulkFileActivity()
+                    }
                 }
                 if ((event and (FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO)) != 0) {
                     enqueueCandidate(target)
@@ -178,7 +197,7 @@ class DownloadProtectionService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Çeri indirme koruması", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, "Çeri dosya koruması", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val openApp = PendingIntent.getActivity(
@@ -193,8 +212,8 @@ class DownloadProtectionService : Service() {
         }
         val notification = builder
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Çeri indirme koruması")
-            .setContentText("İndirilenler klasörü izleniyor.")
+            .setContentTitle("Çeri dosya koruması")
+            .setContentText("İndirilenler, belgeler ve fotoğraf klasörleri izleniyor.")
             .setContentIntent(openApp)
             .setOngoing(true)
             .build()
@@ -215,7 +234,7 @@ class DownloadProtectionService : Service() {
         manager.notify(
             NOTIFICATION_ID,
             builder.setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("Çeri indirme koruması")
+                .setContentTitle("Çeri dosya koruması")
                 .setContentText(message)
                 .setOngoing(true)
                 .build()
@@ -261,6 +280,31 @@ class DownloadProtectionService : Service() {
                 .setContentTitle(title)
                 .setContentText(fileName.take(110))
                 .setStyle(Notification.BigTextStyle().bigText(alerts.joinToString("\n")))
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    private fun notifyBulkFileActivity() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(FINDINGS_CHANNEL, "Çeri dosya güvenliği uyarıları", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, FINDINGS_CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        manager.notify(
+            (System.currentTimeMillis() and 0x7fffffff).toInt(),
+            builder.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("Çeri: Olağandışı toplu dosya değişikliği")
+                .setContentText("Kısa sürede çok sayıda dosya değiştirildi veya silindi. Bu durum fidye yazılımı davranışına benzeyebilir.")
+                .setStyle(Notification.BigTextStyle().bigText(
+                    "İzlenen ortak klasörlerde kısa sürede çok sayıda farklı dosyada yazma, taşıma veya silme olayı algılandı. " +
+                        "Bu bir erken uyarıdır; tek başına zararlı yazılım kanıtı değildir. Çeri dosya işlemlerini durduramaz veya geri alamaz."
+                ))
                 .setAutoCancel(true)
                 .build()
         )

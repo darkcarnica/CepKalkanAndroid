@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         tiles.addView(space(10))
 
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val downloadTile = featureTile("↓", "İndirilenler", "Yeni APK ve arşivler", if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI", Color.rgb(135, 155, 245)) {
+        val downloadTile = featureTile("↓", "Dosya izleme", "İndirme + toplu değişim", if (DownloadProtectionService.isRunning(this)) "İZLENİYOR" else "KAPALI", Color.rgb(135, 155, 245)) {
             toggleDownloadProtection()
         }
         downloadStatusBadge = downloadTile.getChildAt(6) as TextView
@@ -1063,7 +1063,7 @@ class MainActivity : Activity() {
     private fun toggleDownloadProtection() {
         if (DownloadProtectionService.isRunning(this)) {
             startService(Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_STOP))
-            details.text = "Çeri indirme klasörü izlemeyi durduruyor."
+            details.text = "Çeri ortak dosya izlemeyi durduruyor."
             if (::downloadStatusBadge.isInitialized) downloadStatusBadge.text = "DURDURULUYOR"
             window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
             return
@@ -1086,7 +1086,7 @@ class MainActivity : Activity() {
     private fun startDownloadProtectionNow() {
         val intent = Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_START)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-        details.text = "Çeri indirilenler koruması başlatılıyor. Kapsam: erişilebilir ortak Download klasörleri ve alt klasörleri. Bu, tüm uygulamalar için sistem çapında on-access koruma değildir."
+        details.text = "Çeri ortak dosya izlemeyi başlatıyor. Kapsam: erişilebilir Download, Documents, Pictures ve DCIM klasörleri. Yeni APK/arşivler incelenir; kısa sürede çok sayıda dosya değişimi için uyarı verilir. Dosya işlemlerini sistem genelinde durduramaz veya geri alamaz."
         if (::downloadStatusBadge.isInitialized) downloadStatusBadge.text = "BAŞLATILIYOR"
         window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
     }

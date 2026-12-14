@@ -10,7 +10,7 @@
 - **SHA-256 reputation:** local user-provided hashes and a separately stored online feed are checked. Online feed refresh validates HTTPS, response size and hash row structure before replacing the active feed; failed refreshes preserve the previous data. A hash match identifies an exact file, not modified variants.
 - **YARA-X scanning:** native YARA-X scans supported executable/installable candidates and selected archive entries. The bundled rule set contains 16 Android capability-correlation rules covering SMS, notification access, overlays, accessibility, clipboard access, device administration, boot persistence, dynamic code loading, app installation, network access, file-encryption APIs, WebView bridges and related combinations. All matches are review signals; none proves malicious behavior. Users can import additional YARA files.
 - **Manual APK inspection:** reports package metadata, sensitive permissions, signing-certificate fingerprint, known-hash result and YARA-X rule matches.
-- **Download-folder monitoring:** optional foreground service watches accessible shared Download directories for newly written APK/archive candidates. It hashes and inspects candidates and notifies about findings. It does not delete files automatically.
+- **Opt-in shared-folder monitoring:** foreground service watches accessible Download, Documents, Pictures and DCIM folders and their bounded subdirectory trees. New APK/archive candidates are hashed and inspected. A separate burst heuristic warns when many distinct files are written, moved or deleted in a short period. It is an early-warning signal only: it cannot stop, quarantine or roll back file operations and does not cover private app data.
 - **URL and domain checks:** local URL heuristics and domain blocklist matching are available. Optional online URL reputation lookup requires explicit confirmation before the full URL is sent to the configured provider.
 - **Local DNS filtering:** optional user-enabled VPN service filters IPv4 UDP DNS using local domain lists and DNS-over-TLS forwarding. It does not inspect IPv6 DNS or application-encrypted DoH traffic.
 - **Wi-Fi review:** checks the security properties Android exposes for the current Wi-Fi connection. It does not audit router firmware or other LAN devices.
@@ -63,7 +63,7 @@ The app requests permissions needed for shared-storage inspection, package visib
 - compileSdk / targetSdk: 37
 - minSdk: 24
 
-CI validates Kotlin unit tests, Android build outputs, signing/alignment checks and native YARA-X instrumentation tests. These checks verify build integrity and selected engine behavior; they do not establish malware-detection rates or physical-device compatibility. Physical-device testing is still required for storage access, thermal behavior, sustained scan throughput, download monitoring and DNS filtering.
+CI validates Kotlin unit tests, Android build outputs, signing/alignment checks and native YARA-X instrumentation tests. These checks verify build integrity and selected engine behavior; they do not establish malware-detection rates or physical-device compatibility. Physical-device testing is still required for storage access, thermal behavior, sustained scan throughput, shared-folder change alerts, download inspection and DNS filtering.
 
 ## Third-party threat-feed attribution
 
