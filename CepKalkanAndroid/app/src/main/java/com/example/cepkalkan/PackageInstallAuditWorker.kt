@@ -25,6 +25,14 @@ class PackageInstallAuditWorker(context: Context, parameters: WorkerParameters) 
             val info = loadPackageInfo(applicationContext.packageManager, packageName)
                 ?: return Result.success()
             val appInfo = info.applicationInfo ?: return Result.success()
+            val (installer, initiatingInstaller) =
+                AppPackageOriginPolicy.installSource(applicationContext.packageManager, packageName)
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(
+                    appInfo.flags, installer, initiatingInstaller
+                )
+            ) {
+                return Result.success()
+            }
             val requested = info.requestedPermissions?.toSet().orEmpty()
             val hasAccessibility = info.services.orEmpty().any {
                 it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE"
