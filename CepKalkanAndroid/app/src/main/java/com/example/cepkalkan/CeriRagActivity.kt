@@ -53,7 +53,7 @@ class CeriRagActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val background = Color.rgb(10, 16, 29)
+        val pageBackground = Color.rgb(10, 16, 29)
         val panelColor = Color.rgb(20, 30, 48)
         val accent = Color.rgb(42, 190, 255)
         val muted = Color.rgb(155, 172, 194)
@@ -63,7 +63,7 @@ class CeriRagActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(22), dp(18), dp(28))
-            setBackgroundColor(background)
+            setBackgroundColor(pageBackground)
         }
         scroll.addView(page)
 
