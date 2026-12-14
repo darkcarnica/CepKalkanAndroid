@@ -17,8 +17,10 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -193,7 +195,7 @@ object DeviceStorageScanner {
         val powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
         // Use all cores supported by current free memory; react to Android's
         // low-memory and thermal signals rather than imposing a fixed core cap.
-        val hashWorkerCount = ScanTuning.workerCount(
+        var hashWorkerCount = ScanTuning.workerCount(
             availableCores = cpuCores,
             totalRamBytes = totalRamBytes,
             availableRamBytes = availableRamBytes,
@@ -215,8 +217,11 @@ object DeviceStorageScanner {
                 ByteArray(hashBufferSizeBytes)
             )
         }
-        val hashExecutor = Executors.newFixedThreadPool(hashWorkerCount)
+        val hashExecutor = ThreadPoolExecutor(
+            hashWorkerCount, hashWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
+        )
         val progressLock = Any()
+        var lastTuningAt = startedAt
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -245,6 +250,31 @@ object DeviceStorageScanner {
                 if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
                 lastProgressAt = now
                 val spent = elapsed()
+                if (now - lastTuningAt >= 3_000L) {
+                    val liveMemory = ActivityManager.MemoryInfo()
+                    runCatching { activityManager.getMemoryInfo(liveMemory) }
+                    val liveThermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
+                    } else 0
+                    val livePowerSave = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
+                    val tunedWorkers = ScanTuning.workerCount(
+                        availableCores = cpuCores,
+                        totalRamBytes = liveMemory.totalMem.takeIf { it > 0L } ?: totalRamBytes,
+                        availableRamBytes = liveMemory.availMem.coerceAtLeast(0L),
+                        lowMemory = liveMemory.lowMemory,
+                        thermalStatus = liveThermal,
+                        powerSaveMode = livePowerSave
+                    )
+                    if (tunedWorkers > hashWorkerCount) {
+                        hashExecutor.maximumPoolSize = tunedWorkers
+                        hashExecutor.corePoolSize = tunedWorkers
+                    } else if (tunedWorkers < hashWorkerCount) {
+                        hashExecutor.corePoolSize = tunedWorkers
+                        hashExecutor.maximumPoolSize = tunedWorkers
+                    }
+                    hashWorkerCount = tunedWorkers
+                    lastTuningAt = now
+                }
                 val sampleElapsed = now - speedSampleAt
                 if (sampleElapsed >= 1_000L) {
                     val sampleBytes = (contentBytesRead.get() - speedSampleBytes).coerceAtLeast(0L)
