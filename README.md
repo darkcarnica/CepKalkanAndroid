@@ -5,8 +5,8 @@
 ## Current capabilities
 
 - **Quick and Deep scans:** Quick mode prioritizes Downloads, Documents, shared app media and installable/executable formats. Deep mode performs full-content SHA-256 checks on accessible shared-storage files. Android-protected locations and other apps' private data remain inaccessible.
-- **Installed package review:** visible installed packages are reviewed for sensitive permission combinations, accessibility services, debuggable/test flags and exported components. Factory-installed system apps, system-updated apps, and packages whose installer metadata identifies either Google Play Store or Samsung Store are excluded from installed-package auditing. APK copies found independently in shared storage are still scanned.
-- **Post-install review:** package install/update events queue a local WorkManager review. The same system-app and trusted-store exclusions apply. This is post-install triage; Android does not let this app block another app's installation.
+- **Installed package review:** visible installed packages are reviewed for sensitive permission combinations, accessibility services, debuggable/test flags and exported components. Only factory-installed and system-updated packages are excluded from user-app triage. All user-installed apps are reviewed regardless of installation source; store provenance is not treated as a safety verdict. APK copies found independently in shared storage are still scanned.
+- **Post-install review:** package install/update events queue a local WorkManager review with the same factory/system-app exclusion. User-installed apps are checked regardless of installation source. This is post-install triage; Android does not let this app block another app's installation.
 - **SHA-256 reputation:** local user-provided hashes and a separately stored online feed are checked. Online feed refresh validates HTTPS, response size and hash row structure before replacing the active feed; failed refreshes preserve the previous data. A hash match identifies an exact file, not modified variants.
 - **YARA-X scanning:** native YARA-X scans supported executable/installable candidates and selected archive entries. The bundled rule set contains 16 Android capability-correlation rules covering SMS, notification access, overlays, accessibility, clipboard access, device administration, boot persistence, dynamic code loading, app installation, network access, file-encryption APIs, WebView bridges and related combinations. All matches are review signals; none proves malicious behavior. Users can import additional YARA files.
 - **Manual APK inspection:** reports package metadata, sensitive permissions, signing-certificate fingerprint, known-hash result and YARA-X rule matches.
@@ -30,7 +30,7 @@ The bundled YARA-X set currently contains 16 static Android capability-correlati
 - Quick mode does not fully hash every ordinary photo, video, audio or document file. It prioritizes higher-risk file types and locations to reduce routine scan time.
 - Deep mode fully hashes accessible shared-storage files, but it cannot override Android storage restrictions.
 - Installed package visibility is subject to Android package visibility and permission rules.
-- APKs copied into shared storage are scanned independently even when the corresponding installed package is excluded by origin policy.
+- APKs copied into shared storage are scanned independently even when a corresponding installed system package is excluded.
 - The app cannot inspect other apps' private data, protected system partitions, or inaccessible Android/data and Android/obb content.
 
 ## Important protection limitations

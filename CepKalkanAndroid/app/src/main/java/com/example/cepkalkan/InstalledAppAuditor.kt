@@ -34,8 +34,7 @@ internal data class InstalledAppAuditReport(
     val errorCount: Int,
     val elapsedMillis: Long,
     val findings: List<InstalledAppFinding>,
-    val preinstalledSystemApps: Int = 0,
-    val trustedStoreApps: Int = 0
+    val preinstalledSystemApps: Int = 0
 ) {
     fun toReport(): String = buildString {
         val generated = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale("tr", "TR")).apply {
@@ -45,7 +44,6 @@ internal data class InstalledAppAuditReport(
         appendLine("Rapor zamanı: ${generated}")
         appendLine("İncelenen uygulama: ${totalApps}")
         appendLine("Taranmadan atlanan sistem uygulaması: ${preinstalledSystemApps}")
-        appendLine("Taranmadan atlanan güvenilir mağaza uygulaması: ${trustedStoreApps}")
         appendLine("Kullanıcı uygulamalarında yüksek risk sinyali: ${highRiskCount}")
         appendLine("Kullanıcı uygulamalarında inceleme önerisi: ${reviewCount}")
         appendLine("Kullanıcı uygulamalarında belirgin risk kombinasyonu bulunmayan: ${clearCount}")
@@ -54,6 +52,7 @@ internal data class InstalledAppAuditReport(
         appendLine()
         appendLine("ÖNEMLİ: Bu rapor izin ve paket yapılandırması sinyallerini değerlendirir. Tek başına virüs tespiti veya güvenlik garantisi değildir.")
         appendLine("İmza SHA-256 parmak izi yayıncı kimliğini karşılaştırmaya yarar; tek başına güvenilirlik kanıtı değildir.")
+        appendLine("Mağazadan kurulmuş kullanıcı uygulamaları da denetlenir; yükleme kaynağı tek başına güvenlik garantisi sayılmaz.")
         appendLine("Android tarafından fabrika çıkışında yüklenmiş veya sistem güncellemesiyle yenilenmiş uygulamalar, olağan sistem izinleri nedeniyle şüpheli sayılmaz. Bu ayrım zararlı yazılım garantisi değildir; bilinen hash/YARA bulguları ayrı tarama akışında değerlendirilir.")
         appendLine()
 
@@ -116,7 +115,6 @@ internal object InstalledAppAuditor {
         var highCount = 0
         var reviewCount = 0
         var preinstalledSystemApps = 0
-        var trustedStoreApps = 0
         val findings = mutableListOf<InstalledAppFinding>()
 
         packages.forEach { info ->
@@ -128,15 +126,11 @@ internal object InstalledAppAuditor {
                     return@forEach
                 }
                 val flags = appInfo.flags
-                val (installer, initiatingInstaller) = AppPackageOriginPolicy.installSource(packageManager, packageName)
-                if (AppPackageOriginPolicy.isPreinstalledSystemApp(flags)) {
+                if (AppPackageOriginPolicy.shouldSkipInstalledPackage(flags)) {
                     preinstalledSystemApps++
                     return@forEach
                 }
-                if (AppPackageOriginPolicy.isTrustedStoreInstall(installer, initiatingInstaller)) {
-                    trustedStoreApps++
-                    return@forEach
-                }
+                val (installer, _) = AppPackageOriginPolicy.installSource(packageManager, packageName)
                 inspectedCount++
 
                 val requested = info.requestedPermissions?.toSet().orEmpty()
@@ -200,8 +194,7 @@ internal object InstalledAppAuditor {
             errorCount = errors,
             elapsedMillis = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L),
             findings = ordered.take(MAX_REPORTED_APPS),
-            preinstalledSystemApps = preinstalledSystemApps,
-            trustedStoreApps = trustedStoreApps
+            preinstalledSystemApps = preinstalledSystemApps
         )
     }
 

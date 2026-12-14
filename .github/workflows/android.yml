@@ -18,7 +18,7 @@ concurrency:
 jobs:
   verify-play-signing:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -58,9 +58,6 @@ jobs:
     needs: verify-play-signing
     if: ${{ always() && (needs.verify-play-signing.result == 'success' || needs.verify-play-signing.result == 'skipped') }}
     runs-on: ubuntu-latest
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -113,6 +110,10 @@ jobs:
 
       - name: Configure persistent Çeri signing
         id: configure-signing
+        if: github.ref == 'refs/heads/main'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -274,7 +275,7 @@ jobs:
           retention-days: 14
 
       - name: Require signed Google Play bundle for trusted release runs
-        if: steps.configure-signing.outputs.ready != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready != 'true'
         shell: bash
         run: |
           echo "::error::Google Play AAB was not produced because the repository signing secrets are missing or invalid. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD as Repository secrets, then rerun this workflow."

@@ -568,10 +568,8 @@ object DeviceStorageScanner {
             val apkPaths = ArrayList<String>()
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
-            val (installer, initiatingInstaller) =
-                AppPackageOriginPolicy.installSource(context.packageManager, app.packageName)
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
-            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer, initiatingInstaller)) {
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags)) {
                 if (preinstalledSystemApp) preinstalledSystemApks++
                 continue
             }
