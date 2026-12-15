@@ -17,8 +17,10 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -71,7 +73,9 @@ data class DeviceScanSummary(
     val findings: List<String>,
     val workerCount: Int = 1,
     val hashBufferMb: Int = 2,
-    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
+    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT,
+    val preinstalledSystemApks: Int = 0,
+    val systemApksSkippedQuick: Int = 0
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -80,19 +84,25 @@ data class DeviceScanSummary(
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
+        appendLine("Kurulu fabrika/sistem uygulaması APK kaynağı: $preinstalledSystemApks")
+        appendLine("Mağazadan kurulmuş kullanıcı uygulamaları da kurulu-uygulama denetimine dahildir; yükleme kaynağı güvenlik kararı değildir.")
+        if (systemApksSkippedQuick > 0) {
+            appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
+        }
         appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
         if (mode == DeviceScanMode.QUICK) {
             appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
-            appendLine("Hızlı mod; tüm dosyaları envantere alır, çalıştırılabilirleri, kurulum paketlerini, arşivleri ve belgeleri tam SHA-256 ile kontrol eder. Diğer dosyalarda yalnızca kısa başlık kontrolü yapar.")
+            appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
         } else {
-            appendLine("Derin mod; erişilebilen dosyaların tamamını tam SHA-256 ile kontrol eder.")
+            appendLine("Derin mod; Android tarafından erişime açılan depolama dosyalarını ve kurulu uygulama APK kaynaklarını tam SHA-256 ile kontrol eder.")
         }
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada okunan veri (tam dosya + kısa başlık): ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
+        appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("APK otomatik sınıflandırma: $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
         appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
         appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
@@ -121,10 +131,9 @@ object DeviceStorageScanner {
 
 
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
-    private val priorityFolders = listOf("Download", "Documents", "Android/media", "Pictures", "DCIM", "Movies", "Music")
     private val hexChars = "0123456789abcdef".toCharArray()
 
-    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean)
+    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean, val yaraMatches: List<YaraRuleMatch> = emptyList())
     private data class HashWorkerResources(
         val digest: MessageDigest,
         val buffer: ByteArray,
@@ -142,6 +151,7 @@ object DeviceStorageScanner {
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
         val findings = mutableListOf<String>()
+        val yaraEngineReady = YaraNativeEngine.initialize(context)
 
         val filesSeen = AtomicInteger(0)
         var filesHashed = 0
@@ -154,6 +164,8 @@ object DeviceStorageScanner {
         var apkSuspicious = 0
         var apkNoKnownThreat = 0
         var apkUnverified = 0
+        var preinstalledSystemApks = 0
+        var systemApksSkippedQuick = 0
         var review = 0
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
@@ -171,16 +183,33 @@ object DeviceStorageScanner {
         var currentCpuPercentOneCore = 0
         var currentMemoryPssMb = 0
         var currentMemoryPercentRam = 0
-        val totalRamBytes = try {
-            val memoryInfo = ActivityManager.MemoryInfo()
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
-            memoryInfo.totalMem.coerceAtLeast(1L)
-        } catch (_: Exception) { 1L }
-        // Use up to three concurrent hash workers when CPU and physical RAM allow it.
-        val hashWorkerCount = ScanTuning.workerCount(cpuCores, totalRamBytes)
-        // Fifty percent is the scan working-set ceiling, not a target to reserve or fill.
-        val scanMemoryBudgetBytes = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
-        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, hashWorkerCount)
+        val memorySnapshot = ActivityManager.MemoryInfo()
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        runCatching { activityManager.getMemoryInfo(memorySnapshot) }
+        val totalRamBytes = memorySnapshot.totalMem.coerceAtLeast(1L)
+        val availableRamBytes = memorySnapshot.availMem.coerceAtLeast(1L)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
+        } else 0
+        val powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
+        // Use all cores supported by current free memory; react to Android's
+        // low-memory and thermal signals rather than imposing a fixed core cap.
+        val initialWorkerCount = ScanTuning.workerCount(
+            availableCores = cpuCores,
+            totalRamBytes = totalRamBytes,
+            availableRamBytes = availableRamBytes,
+            lowMemory = memorySnapshot.lowMemory,
+            thermalStatus = thermalStatus,
+            powerSaveMode = powerSaveMode
+        )
+        // Dynamically devote a substantial share of currently available RAM to
+        // reusable buffers, divided across active workers. The OS retains priority.
+        val totalRamBudget = totalRamBytes * ScanTuning.MEMORY_BUDGET_PERCENT / 100L
+        val availableRamBudget = availableRamBytes * 2L / 3L
+        val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
+        val activeWorkerCount = AtomicInteger(initialWorkerCount)
+        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, initialWorkerCount)
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         // Allocate each large buffer once per worker thread and reuse it for all files.
         val hashWorkerResources = ThreadLocal.withInitial {
@@ -189,8 +218,11 @@ object DeviceStorageScanner {
                 ByteArray(hashBufferSizeBytes)
             )
         }
-        val hashExecutor = Executors.newFixedThreadPool(hashWorkerCount)
+        val hashExecutor = ThreadPoolExecutor(
+            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
+        )
         val progressLock = Any()
+        var lastTuningAt = startedAt
         var cancelled = false
         var storageInventoryComplete = false
         var inventoryHadErrors = false
@@ -198,6 +230,17 @@ object DeviceStorageScanner {
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
+        }
+        fun recordYaraMatches(file: File, found: List<YaraRuleMatch>) {
+            found.forEach { match ->
+                review++
+                addFinding("YARA KURAL EŞLEŞMESİ: " + file.name.take(120) + " | Kural: " + match.ruleName +
+                    " | Seviye: " + match.severity + (match.sourceName?.let { " | İçerik: " + it } ?: "") +
+                    ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
+            }
+        }
+        if (!yaraEngineReady) {
+            addFinding("YARA-X etkinleştirilemedi: " + YaraNativeEngine.status())
         }
         fun countDiscovered(size: Long) {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
@@ -208,6 +251,32 @@ object DeviceStorageScanner {
                 if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
                 lastProgressAt = now
                 val spent = elapsed()
+                if (now - lastTuningAt >= 3_000L) {
+                    val liveMemory = ActivityManager.MemoryInfo()
+                    runCatching { activityManager.getMemoryInfo(liveMemory) }
+                    val liveThermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
+                    } else 0
+                    val livePowerSave = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
+                    val tunedWorkers = ScanTuning.workerCount(
+                        availableCores = cpuCores,
+                        totalRamBytes = liveMemory.totalMem.takeIf { it > 0L } ?: totalRamBytes,
+                        availableRamBytes = liveMemory.availMem.coerceAtLeast(0L),
+                        lowMemory = liveMemory.lowMemory,
+                        thermalStatus = liveThermal,
+                        powerSaveMode = livePowerSave
+                    )
+                    val previousWorkers = activeWorkerCount.get()
+                    if (tunedWorkers > previousWorkers) {
+                        hashExecutor.maximumPoolSize = tunedWorkers
+                        hashExecutor.corePoolSize = tunedWorkers
+                    } else if (tunedWorkers < previousWorkers) {
+                        hashExecutor.corePoolSize = tunedWorkers
+                        hashExecutor.maximumPoolSize = tunedWorkers
+                    }
+                    activeWorkerCount.set(tunedWorkers)
+                    lastTuningAt = now
+                }
                 val sampleElapsed = now - speedSampleAt
                 if (sampleElapsed >= 1_000L) {
                     val sampleBytes = (contentBytesRead.get() - speedSampleBytes).coerceAtLeast(0L)
@@ -247,7 +316,7 @@ object DeviceStorageScanner {
                         elapsedMillis = spent,
                         appsDone = appsHashed,
                         appsTotal = appsSeen,
-                        workerCount = hashWorkerCount,
+                        workerCount = activeWorkerCount.get(),
                         hashBufferMb = hashBufferMb,
                         memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
                     )
@@ -318,21 +387,28 @@ object DeviceStorageScanner {
                     publish()
                 }
             }
+            val yaraMatches = if (complete && YaraNativeEngine.isCandidate(file)) {
+                YaraNativeEngine.scanFile(context, file).matches
+            } else {
+                emptyList()
+            }
             return HashOutcome(
                 if (complete) toHex(contentDigest.digest()) else null,
                 complete,
                 countRead,
-                complete && isExecutableHeader(prefix, prefixCount)
+                complete && isExecutableHeader(prefix, prefixCount),
+                yaraMatches
             )
         }
-        fun recordVerdict(file: File, hash: String, isApk: Boolean) {
+        fun recordVerdict(file: File, hash: String, isApk: Boolean, preinstalledSystemApk: Boolean) {
             if (hash in knownHashes) {
                 matches++
                 if (isApk) apkThreats++
-                addFinding("TEHDİT TESPİT EDİLDİ: ${file.name.take(160)} — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                val target = if (preinstalledSystemApk) "önceden yüklenmiş sistem APK'sı" else file.name.take(160)
+                addFinding("TEHDİT TESPİT EDİLDİ: $target — SHA-256 bilinen zararlı göstergeyle eşleşti.")
                 return
             }
-            if (!isApk) return
+            if (!isApk || preinstalledSystemApk) return
             val assessment = ApkThreatAnalyzer.assess(context, file, hash, knownHashes)
             when (assessment.verdict) {
                 ApkVerdict.KNOWN_THREAT -> {
@@ -362,6 +438,7 @@ object DeviceStorageScanner {
             val installedApk: Boolean,
             val extension: String,
             val isApk: Boolean,
+            val preinstalledSystemApk: Boolean,
             val pathKey: String,
             val beforeFingerprint: String,
             val future: Future<HashOutcome>
@@ -379,6 +456,7 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
+                recordYaraMatches(pending.file, outcome.yaraMatches)
                 if (outcome.executableHeader && pending.extension !in setOf(
                         ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
                     )
@@ -395,7 +473,7 @@ object DeviceStorageScanner {
                     inventoryHadErrors = true
                 }
                 if (pending.installedApk) appsHashed++ else filesHashed++
-                recordVerdict(pending.file, hash, pending.isApk)
+                recordVerdict(pending.file, hash, pending.isApk, pending.preinstalledSystemApk)
             } catch (_: SecurityException) {
                 readErrors++
                 inventoryHadErrors = true
@@ -408,15 +486,26 @@ object DeviceStorageScanner {
         }
 
         fun drainPendingHashes(force: Boolean = false) {
-            while (pendingHashes.isNotEmpty() && (force || pendingHashes.size >= hashWorkerCount)) {
+            while (pendingHashes.isNotEmpty() && (force || pendingHashes.size >= activeWorkerCount.get())) {
                 processHashResult(pendingHashes.removeFirst())
             }
         }
 
-        fun inspectFile(file: File, installedApk: Boolean, initialStat: StructStat) {
+        fun inspectFile(
+            file: File,
+            installedApk: Boolean,
+            initialStat: StructStat,
+            preinstalledSystemApk: Boolean = false
+        ) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
             countDiscovered(initialStat.st_size)
+            // Factory-installed Android/vendor APKs are classified separately. QUICK mode
+            // avoids re-reading these large, OS-managed packages on every routine scan.
+            if (preinstalledSystemApk && mode == DeviceScanMode.QUICK) {
+                systemApksSkippedQuick++
+                return
+            }
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
@@ -443,14 +532,17 @@ object DeviceStorageScanner {
                 cacheHits++
                 filesHashed++
                 if (installedApk) appsHashed++
-                recordVerdict(file, oldHash, isApk)
+                if (YaraNativeEngine.isCandidate(file)) {
+                    recordYaraMatches(file, YaraNativeEngine.scanFile(context, file).matches)
+                }
+                recordVerdict(file, oldHash, isApk, preinstalledSystemApk)
                 return
             }
 
             try {
                 val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
                 pendingHashes.addLast(
-                    PendingHash(file, installedApk, ext, isApk, pathKey, beforeFingerprint, future)
+                    PendingHash(file, installedApk, ext, isApk, preinstalledSystemApk, pathKey, beforeFingerprint, future)
                 )
                 // Keep no more than the selected worker count in flight; waiting on the
                 // oldest item applies back-pressure and avoids an unbounded file queue.
@@ -476,13 +568,21 @@ object DeviceStorageScanner {
             val apkPaths = ArrayList<String>()
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags)) {
+                if (preinstalledSystemApp) preinstalledSystemApks++
+                continue
+            }
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat != null &&
                     (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
-                ) inspectFile(apk, true, apkStat)
+                ) {
+                    if (preinstalledSystemApp) preinstalledSystemApks++
+                    inspectFile(apk, true, apkStat, preinstalledSystemApk = preinstalledSystemApp)
+                }
                 publish()
             }
             if (cancelled) break
@@ -493,7 +593,7 @@ object DeviceStorageScanner {
         if (!cancelled) {
             val directories = ArrayDeque<File>()
             roots.forEach { root ->
-                priorityFolders.forEach { relative ->
+                ScanPolicy.priorityFolders(mode).forEach { relative ->
                     val preferred = File(root.directory, relative)
                     if (preferred.isDirectory && preferred.canRead()) {
                         val canonicalPreferred = try { preferred.canonicalFile } catch (_: Exception) { null }
@@ -570,7 +670,9 @@ object DeviceStorageScanner {
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
                     if (entryType == OsConstants.S_IFDIR) {
-                        if (!isBlockedDirectory(safeChild.path)) directories.addLast(safeChild)
+                        if (!isBlockedDirectory(safeChild.path) &&
+                            ScanPolicy.shouldDescendInto(mode, safeChild.name)
+                        ) directories.addLast(safeChild)
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)
@@ -610,9 +712,11 @@ object DeviceStorageScanner {
             storageVolumes = roots.map { it.label },
             cancelled = cancelled,
             findings = findings,
-            workerCount = hashWorkerCount,
+            workerCount = activeWorkerCount.get(),
             hashBufferMb = hashBufferMb,
-            memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
+            memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
+            preinstalledSystemApks = preinstalledSystemApks,
+            systemApksSkippedQuick = systemApksSkippedQuick
         )
     }
 

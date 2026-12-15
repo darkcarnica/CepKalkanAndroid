@@ -15,8 +15,9 @@ android {
         applicationId = "com.example.cepkalkan"
         minSdk = 24
         targetSdk = 37
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 26
+        versionName = "1.3.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -31,14 +32,12 @@ android {
     }
 
     buildTypes {
-        // Test APKs use Android's automatic debug signing unless a stable key is present.
+        // Debug/test APKs always use Android's dedicated debug key.
+        // Never expose the Play upload certificate on test APK artifacts.
         getByName("debug") {
-            if (hasCeriSigning) {
-                signingConfig = signingConfigs.getByName("ceriStable")
-            }
+            // Keep the Android Gradle Plugin's default debug signing configuration.
         }
-        // Apply the permanent signature to release builds only when its key is available.
-        // Do not fail configuration of a debug-only build when the release key is absent.
+        // Only Play release bundles use the private upload key.
         getByName("release") {
             isMinifyEnabled = false
             if (hasCeriSigning) {
@@ -55,5 +54,9 @@ android {
 
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation(project(":yarax_android"))
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
 }

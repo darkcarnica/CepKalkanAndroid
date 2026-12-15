@@ -1,62 +1,70 @@
 # Çeri Android
 
-**Çeri 1.1.0** is a sideloadable Android file-scanning utility for Android 7.0+ (API 24+) built with JDK 17 and Android SDK 37.
+**Çeri 1.3.0** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
-- Two scan profiles: **Quick** inventories every accessible file and fully hashes executable/installable formats, archives and common document formats; ordinary media/data files receive a short header check.
-- **Deep** reads and SHA-256 hashes every accessible file.
-- Persistent indexed SQLite hash cache with batched writes; unchanged files can reuse their verified hash after app updates without rereading their contents.
-- Live throughput reporting in MB/s and files/s.
-- A 2 MiB private read buffer per hash worker.
-- Bounded parallel SHA-256 hashing: up to three workers on devices with at least three available CPU cores and 1.5 GiB reported RAM; lower-capacity devices use fewer workers. Directory traversal, SQLite cache access, and verdict recording remain serialized to protect scan integrity.
-- Each hash worker uses a private read buffer of up to 16 MiB. The scan's buffer working set is kept below a 50% physical-RAM budget ceiling; it does not reserve or deliberately fill half of device memory.
-- Live Çeri-process CPU and PSS memory telemetry, plus throughput and worker-count reporting.
-- Mounted internal/shared external volume discovery, including SD cards and USB storage when Android exposes them.
-- File-name/extension review hints and executable/archive header checks. These are triage signals, not malware verdicts.
-- Installed-app security audit: explainable risk combinations across sensitive permissions, accessibility services, debug/test flags, old target API levels, exposed components, install source, and signing-certificate SHA-256 fingerprints.
-- APK inspection: SHA-256 reputation match, ZIP/manifest/DEX presence, requested sensitive permissions, shared package-risk scoring, and signing-certificate SHA-256 fingerprint.
-- Manual, user-confirmed APK quarantine into app-private storage; restore/export and delete controls.
-- Online SHA-256 threat data refresh on launch when stale, on demand, and in the background once per day when network is available.
-- Periodic background scans with a foreground notification. Android may still defer or stop background work based on system policy and foreground-service quotas.
+- **Quick and Deep scans:** Quick mode prioritizes Downloads, Documents, shared app media and installable/executable formats. Deep mode performs full-content SHA-256 checks on accessible shared-storage files. Android-protected locations and other apps' private data remain inaccessible.
+- **Installed package review:** visible installed packages are reviewed for sensitive permission combinations, accessibility services, debuggable/test flags and exported components. Only factory-installed and system-updated packages are excluded from user-app triage. All user-installed apps are reviewed regardless of installation source; store provenance is not treated as a safety verdict. APK copies found independently in shared storage are still scanned.
+- **Post-install review:** package install/update events queue a local WorkManager review with the same factory/system-app exclusion. User-installed apps are checked regardless of installation source. This is post-install triage; Android does not let this app block another app's installation.
+- **SHA-256 reputation:** local user-provided hashes and a separately stored online feed are checked. Online feed refresh validates HTTPS, response size and hash row structure before replacing the active feed; failed refreshes preserve the previous data. A hash match identifies an exact file, not modified variants.
+- **YARA-X scanning:** native YARA-X scans supported executable/installable candidates and selected archive entries. The bundled rule set contains 16 Android capability-correlation rules covering SMS, notification access, overlays, accessibility, clipboard access, device administration, boot persistence, dynamic code loading, app installation, network access, file-encryption APIs, WebView bridges and related combinations. All matches are review signals; none proves malicious behavior. Users can import additional YARA files.
+- **Manual APK inspection:** reports package metadata, sensitive permissions, signing-certificate fingerprint, known-hash result and YARA-X rule matches.
+- **Opt-in shared-folder monitoring:** foreground service watches accessible Download, Documents, Pictures and DCIM folders and their bounded subdirectory trees. New APK/archive candidates are hashed and inspected. A separate burst heuristic warns when many distinct files are written, moved or deleted in a short period. It is an early-warning signal only: it cannot stop, quarantine or roll back file operations and does not cover private app data.
+- **URL and domain checks:** local URL heuristics and domain blocklist matching are available. Optional online URL reputation lookup requires explicit confirmation before the full URL is sent to the configured provider.
+- **Local DNS filtering:** optional user-enabled VPN service filters IPv4 UDP DNS using local domain lists and DNS-over-TLS forwarding. It does not inspect IPv6 DNS or application-encrypted DoH traffic.
+- **Wi-Fi review:** checks the security properties Android exposes for the current Wi-Fi connection. It does not audit router firmware or other LAN devices.
+- **Message fraud review:** analyzes only text the user explicitly pastes or shares. It does not read the SMS database or notification contents.
+- **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start; CPU frequency is not controlled by the app. Android safety signals take priority over maximum utilization.
+- **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
+- **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
 
-## Threat database
+## Threat data and detection limits
 
-Çeri combines two local lists:
-1. A user-imported SHA-256 file (`threat-hashes.txt`).
-2. An automatically refreshed online feed stored separately (`threat-hashes-online.txt`).
+Çeri combines a user-imported SHA-256 list with a separately stored online feed. The online feed is third-party threat intelligence, not an independently certified or exhaustive malware database. Feed availability, freshness and quality depend on its publisher. A failed update must not erase the last valid local database.
 
-The online source is the public [ThreatCluster / Public-Feeds-IOCs hash feed](https://github.com/Jam0k/Public-Feeds-IOCs), which publishes recent high-confidence file hashes from a rolling 30-day window. Çeri uses only SHA-256 rows; MD5 and SHA-1 rows are ignored. The feed is updated at most daily and is checked for HTTPS, size, row format, generated date, minimum record count and drastic unexplained shrinkage. A failed refresh preserves the previous database. Attribution and the source repository's GPL-3.0 license notice are retained in the local database header.
+The bundled YARA-X set currently contains 16 static Android capability-correlation rules plus one harmless engine self-test rule. These rules are not a broad malware-family signature library and are not independently lab-validated. The online hash/domain feeds do not currently deliver YARA rule updates: bundled rules change with an app release, while user-imported rules are validated locally before being stored. This avoids silently executing unverified remote rule content. Static capability matches do not constitute runtime behavior analysis. Legitimate apps can use the same capabilities, so a match asks for review rather than proving malicious behavior. A clean result does not guarantee that a file is safe. New, packed, modified or unlisted malware may evade static rules and known-hash matching.
 
-The feed is third-party threat intelligence, not an independently certified antivirus signature set. False positives and missed threats are possible. A hash match identifies an exact file, not every modified variant.
+## Scan scope
 
-## Scan profiles
+- Quick mode does not fully hash every ordinary photo, video, audio or document file. It prioritizes higher-risk file types and locations to reduce routine scan time.
+- Deep mode fully hashes accessible shared-storage files, but it cannot override Android storage restrictions.
+- Installed package visibility is subject to Android package visibility and permission rules.
+- APKs copied into shared storage are scanned independently even when a corresponding installed system package is excluded.
+- The app cannot inspect other apps' private data, protected system partitions, or inaccessible Android/data and Android/obb content.
 
-Quick scan is the default for launch and scheduled background checks. It still walks the accessible storage tree, checks installed APKs, and fully hashes executable/installable formats, archives, PDF and common Office/document formats. For ordinary photos, videos, audio and other non-candidate files, it reads only a short header to detect common disguised executable/archive signatures. Those files are not fully hash-matched in Quick mode, so a known bad hash in an otherwise ordinary media/data file can be missed.
+## Important protection limitations
 
-Deep scan is available from the main screen's scan-mode selector and fully SHA-256 hashes every accessible file. It can take hours on large storage devices. The SQLite cache is indexed by path and a file metadata fingerprint, and unchanged content hashes are reused. Installing an update with a different signing key requires uninstalling the old app and therefore removes its private cache; configure the repository signing secrets to keep the app signature stable between builds.
+- Çeri is not system-wide on-access protection. Android does not provide ordinary apps with unrestricted kernel-level file interception or the ability to block all file opens.
+- Download monitoring is opt-in, limited to accessible shared Download directories and supported candidate extensions while its foreground service is running. Android may stop the service.
+- Post-install package review is asynchronous and cannot prevent installation.
+- No dynamic malware sandbox or comprehensive runtime behavior monitor is included.
+- DNS filtering is limited to IPv4 UDP DNS routed through the local VPN resolver; IPv6 DNS and app-encrypted DoH are outside its inspection scope.
+- Wi-Fi checks do not inspect router firmware, connected LAN devices or all radio-layer attacks.
+- Message review is user initiated and does not monitor private messages in the background.
+- A YARA match, permission combination or URL heuristic can produce false positives. Review findings before taking action; quarantine is user-confirmed.
 
-## Important limitations
+## Privacy
 
-- This is **not** real-time/on-access protection and does not replace Google Play Protect or a commercial mobile security product.
-- The installed-app audit is configuration triage, not proof that an app is malicious. No YARA engine, dynamic sandbox, network traffic inspection, or comprehensive behavioral analysis is included.
-- SHA-256 detection only matches an exact known hash. New, packed, modified or unlisted malware may not match.
-- File access is limited by Android. Other apps' private data and protected areas such as `Android/data` and `Android/obb` may be inaccessible even with broad shared-storage access.
-- Background scheduling is controlled by Android and is not guaranteed to run at an exact time.
-- The app does not upload user files or scan contents to a server. Internet access is used to download the public hash list only. The installed-app inventory audit also runs locally and does not upload the package list.
-- `MANAGE_EXTERNAL_STORAGE` is a sensitive Android permission. This build is intended for direct/sideload installation; distribution through an app store requires review of that store's policies.
+- Device file contents, installed-app inventories and message text are not uploaded by local scans.
+- Network use is limited to threat-feed refresh, optional URL reputation requests after confirmation, and DNS-over-TLS while the user-enabled DNS filter is active.
+- The online URL reputation feature sends the full URL only after a separate confirmation.
+- API credentials, where configured, are stored using Android Keystore-backed encryption.
 
-## Build
+## Android permissions and distribution
 
-The GitHub Actions workflow builds a debug APK for testing. If the permanent signing secrets are configured, the debug variant uses the stable Çeri key; otherwise Android's automatic debug key is used. A debug-signed APK cannot update an installation signed with a different key.
+The app requests permissions needed for shared-storage inspection, package visibility, notifications and optional foreground services/VPN. These are sensitive capabilities and require clear in-app disclosure and store-policy review. A successful signed AAB build does not guarantee acceptance by a distribution platform.
+
+## Build and validation
 
 - Gradle: 9.9.4
 - Android Gradle Plugin: 9.4.0
 - JDK: 17
 - compileSdk / targetSdk: 37
+- minSdk: 24
 
-## Privacy and source attribution
+CI validates Kotlin unit tests, Android build outputs, signing/alignment checks and native YARA-X instrumentation tests. These checks verify build integrity and selected engine behavior; they do not establish malware-detection rates or physical-device compatibility. Physical-device testing is still required for storage access, thermal behavior, sustained scan throughput, shared-folder change alerts, download inspection and DNS filtering.
 
-- Threat intelligence source: [ThreatCluster public feeds](https://threatcluster.io/free-threat-intelligence-feeds)
-- Feed mirror: [Jam0k/Public-Feeds-IOCs](https://github.com/Jam0k/Public-Feeds-IOCs)
-- No device file content is transmitted.
+## Third-party threat-feed attribution
+
+The configured public hash/domain feed is maintained outside this repository. Its upstream terms, attribution and license notices must remain available with redistributed feed data. Çeri's own source and rules are maintained separately.

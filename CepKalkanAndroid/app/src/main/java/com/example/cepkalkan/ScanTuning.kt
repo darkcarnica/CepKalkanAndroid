@@ -1,23 +1,37 @@
 package com.example.cepkalkan
 
 /**
- * Conservative throughput tuning for file hashing.
- *
- * The RAM percentage is a ceiling for scan-owned working memory, not a
- * request to allocate half of physical RAM. Disk hashing does not benefit
- * from reserving unused heap, and Android must retain memory for the system.
+ * Adapts scanner parallelism and reusable I/O buffers to the device's live
+ * resources. It can use every available CPU core; Android's emergency memory
+ * and thermal signals remain authoritative to prevent process/device failure.
  */
 internal object ScanTuning {
-    const val MEMORY_BUDGET_PERCENT = 50
-    private const val MIN_RAM_FOR_THREE_WORKERS = 1536L * 1024L * 1024L
-    private const val MIN_RAM_FOR_TWO_WORKERS = 1024L * 1024L * 1024L
-    private const val MIN_BUFFER_BYTES = 2 * 1024 * 1024
-    private const val MAX_BUFFER_BYTES = 16 * 1024 * 1024
+    const val MEMORY_BUDGET_PERCENT = 65
+    private const val MIN_BUFFER_BYTES = 4 * 1024 * 1024
+    private const val MAX_BUFFER_BYTES = 32 * 1024 * 1024
+    private const val MIN_AVAILABLE_PER_WORKER = 48L * 1024L * 1024L
+    private const val CRITICAL_AVAILABLE_RAM = 128L * 1024L * 1024L
 
-    fun workerCount(availableCores: Int, totalRamBytes: Long): Int = when {
-        availableCores >= 3 && totalRamBytes >= MIN_RAM_FOR_THREE_WORKERS -> 3
-        availableCores >= 2 && totalRamBytes >= MIN_RAM_FOR_TWO_WORKERS -> 2
-        else -> 1
+    fun workerCount(
+        availableCores: Int,
+        totalRamBytes: Long,
+        availableRamBytes: Long = totalRamBytes,
+        lowMemory: Boolean = false,
+        thermalStatus: Int = 0,
+        powerSaveMode: Boolean = false
+    ): Int {
+        val cores = availableCores.coerceAtLeast(1)
+        val totalRam = totalRamBytes.coerceAtLeast(0L)
+        val availableRam = availableRamBytes.coerceAtLeast(0L)
+        if (lowMemory || availableRam < CRITICAL_AVAILABLE_RAM || totalRam <= 0L) return 1
+
+        val memoryLimitedWorkers = (availableRam / MIN_AVAILABLE_PER_WORKER)
+            .coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        var workers = minOf(cores, memoryLimitedWorkers)
+        if (powerSaveMode) workers = minOf(workers, maxOf(1, cores / 2))
+        if (thermalStatus >= 3) workers = 1
+        else if (thermalStatus == 2) workers = maxOf(1, workers - 1)
+        return workers.coerceIn(1, cores)
     }
 
     fun hashBufferSizeBytes(memoryBudgetBytes: Long, workers: Int): Int {
