@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
+    private var pendingDownloadProtectionAfterStorage = false
     private var pendingAutoScanEnable = false
     private var pendingSmartScanStart = false
     @Volatile private var isAppAuditRunning = false
@@ -559,9 +560,15 @@ class MainActivity : Activity() {
                         .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
                 }
                 if (automaticScansEnabled()) scheduleAutomaticScans()
-                startScan()
+                if (pendingDownloadProtectionAfterStorage) {
+                    pendingDownloadProtectionAfterStorage = false
+                    startDownloadProtectionNow()
+                } else {
+                    startScan()
+                }
             } else {
                 pendingAutoScanEnable = false
+                pendingDownloadProtectionAfterStorage = false
                 status.text = "Depolama erişimi verilmedi"
                 Toast.makeText(this, "Manuel ve otomatik dosya taraması için depolama erişimi gerekiyor.", Toast.LENGTH_LONG).show()
             }
@@ -656,9 +663,15 @@ class MainActivity : Activity() {
                     .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
             }
             if (automaticScansEnabled()) scheduleAutomaticScans()
-            startScan()
+            if (pendingDownloadProtectionAfterStorage) {
+                pendingDownloadProtectionAfterStorage = false
+                startDownloadProtectionNow()
+            } else {
+                startScan()
+            }
         } else if (requestCode == REQ_LEGACY_STORAGE) {
             pendingAutoScanEnable = false
+            pendingDownloadProtectionAfterStorage = false
             status.text = "Depolama izni verilmedi"
         }
     }
@@ -1242,6 +1255,7 @@ class MainActivity : Activity() {
             return
         }
         if (!hasStorageAccess()) {
+            pendingDownloadProtectionAfterStorage = true
             showAccessExplanation()
             return
         }
