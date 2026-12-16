@@ -61,7 +61,9 @@ internal data class InstalledAppAuditReport(
         appendLine()
 
         if (findings.isEmpty()) {
-            appendLine("İnceleme gerektiren hassas izin beyanı veya yüksek riskli birleşim bulunmadı.")
+            if (!cancelled) {
+                appendLine("İnceleme gerektiren hassas izin beyanı veya yüksek riskli birleşim bulunmadı.")
+            }
         } else {
             appendLine("İNCELEME GEREKTİREN UYGULAMALAR")
             findings.forEachIndexed { index, app ->
