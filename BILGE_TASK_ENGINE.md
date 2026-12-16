@@ -31,6 +31,14 @@
 
 - İndirme/Downloads klasörüne sınırlı tarama isteği açıkça reddedilir; bu güvenlik kuralı indirme korumasını açma veya kapatma komutlarını engellemez.
 
+
+## Tarama ve görev güvenliği
+- Google Play Store ve Samsung Galaxy Store tarafından yüklenmiş uygulamalar hem kurulu APK kaynak taramasında hem de kurulu uygulama izin denetiminde atlanır. Diğer veya kaynağı bilinmeyen yüklemeler tarama dışında bırakılmaz.
+- Akıllı tarama sırasında kullanıcı durdurma isterse uygulama denetimi de paketler arasında iptal kontrolü yapar; iptal edilmiş rapor “bulgu yok” sonucunu vermez.
+- Tarama sırasında içeriği veya dosya kimliği değişen dosya için hash/YARA/APK hükmü üretilmez ve tarama eksik olarak raporlanır.
+- İndirme/Downloads klasörüyle sınırlı tarama isteği tüm depolama taramasına çevrilmez. Bu kapsam, indirme korumasını açıp kapatma görevlerinden ayrıdır.
+- Bilge görev örnekleri değiştiğinde önbellek sürümü artırılır; geçersiz veya eski vektörler kullanılmaz. Uygulama kapanırken örnek vektörü oluşturma işlemi iptal edilir.
+
 ## Model kaynağı ve lisans
 
 - Kullanılan dosya: `risorc-Bilge-embedding-1B-Q4_K_M.gguf`.
