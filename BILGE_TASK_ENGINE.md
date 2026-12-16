@@ -1,10 +1,34 @@
 # Bilge destekli görev yönlendirme — teknik not
 
-- Bilge-Embedding-1B is an embedding model, not a text generator. Çeri uses it only to compare a Turkish command with a fixed, allow-listed task catalogue.
-- The first exact-tokenizer mobile target uses a pinned llama.cpp commit that includes the upstream Bilge pre-tokenizer. Do not downgrade the native dependency below that commit.
-- The runtime is CPU-only. It does not expose text generation, a local HTTP server, Ollama, or chat.
-- The model file is optional and is not packaged inside the APK. The app must require explicit user action before downloading it.
-- Devices without the native ABI, enough free disk, or adequate available RAM continue using the deterministic command router.
-- Every model result is only a task candidate. The task allow-list, explicit-action rules, and confirmation requirements remain authoritative.
-- The community Q4_K_M GGUF is an unofficial quantization, not an official TÜBİTAK release. Include attribution, license and usage-policy notices, and make the model source visible in the app.
-- Never auto-delete, quarantine, or change security settings solely because a semantic score matched.
+## Amaç
+
+- Bilge-Embedding-1B bir metin gömme modelidir; sohbet veya metin üretimi yapmaz.
+- Çeri modeli yalnızca Türkçe komutu, önceden tanımlanmış ve izin listesinde bulunan güvenlik görevlerinden biriyle anlamsal olarak eşleştirmek için kullanır.
+- Bilge'nin sonucu bir görev önerisidir. Kullanıcı onayı olmadan model tarafından önerilen görev çalıştırılmaz.
+
+## Yerel çalışma
+
+- Native motor CPU üzerinde çalışır; GPU, Ollama, yerel HTTP sunucusu veya bulut API'si kullanmaz.
+- GGUF dosyası APK'ya dahil edilmez. Kullanıcı açıkça onay verirse özel uygulama alanına indirilir.
+- Model indirildikten sonra ilk yükleme RAM ve boş alan kontrolüyle yapılır. Bellek yetersiz veya yerel ABI desteklenmiyorsa sabit komut yönlendiricisi kullanılmaya devam eder.
+- Bilge tokenizer desteği içeren sabit llama.cpp commit'i kullanılır: `5303dd9c7bf2ce61248dff810d091d7b5a5b9f89`. Bu commit'in altına inilmemelidir.
+- Embedding boyutu 2048, bağlam sınırı uygulamada 512 token, pooling MEAN ve attention NON_CAUSAL olarak ayarlanır.
+- Görev örnekleri vektörleri uygulamanın özel alanında önbelleğe alınır.
+
+## Güvenlik sınırları
+
+- Bilge yalnızca `CeriTaskIntent` allow-list'indeki görevleri önerebilir.
+- Eşik ve en yakın ikinci eşleşme farkı düşükse komut reddedilir ve hiçbir işlem başlatılmaz.
+- Bilge tarafından önerilen her görev için kullanıcıdan ayrıca onay alınır.
+- Dosya silme veya otomatik karantina gibi yıkıcı işlemler Bilge allow-list'inde bulunmaz.
+- İndirilenler klasörüne özel tarama mevcut değil. Bu kapsam isteği hiçbir koşulda tüm depolamayı tarama görevine yükseltilmez.
+- Benzerlik eşikleri ilk uygulama değerleridir; gerçek Android telefonlarında test edilip ayarlanmadan üretim doğruluğu iddia edilmemelidir.
+
+## Model kaynağı ve lisans
+
+- Kullanılan dosya: `risorc-Bilge-embedding-1B-Q4_K_M.gguf`.
+- Kaynak: https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF
+- Bu, TÜBİTAK BİLGEM'in resmî dosyası değildir; topluluk tarafından dönüştürülmüş/nicemlenmiş sürümdür. TÜBİTAK tarafından üretilmemiş, test edilmemiş ve onaylanmamıştır.
+- Uygulamada görünür atıf: “Built with Bilge — Bilge ile geliştirilmiştir” ve https://bilge.gov.tr/license bağlantısı.
+- Lisans tanımlayıcısı `bilge-community-1.0`; Apache-2.0 temel hükümlerine ek koşullar içerir. Kabul edilebilir kullanım, garanti reddi ve marka/adlandırma kuralları geçerlidir.
+- Kullanıcıya model indirmeden önce resmî lisans ve kullanım şartları ile topluluk model kaynağı gösterilir.
