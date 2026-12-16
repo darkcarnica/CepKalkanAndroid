@@ -313,6 +313,7 @@ class MainActivity : Activity() {
             }
         }
         modeRow.addView(scanModeButton)
+        updateScanModeButton()
         scanPanel.addView(modeRow)
         scanPanel.addView(space(13))
 
