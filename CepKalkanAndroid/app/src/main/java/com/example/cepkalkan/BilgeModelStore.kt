@@ -74,6 +74,12 @@ internal object BilgeModelStore {
         activeConnection?.disconnect()
     }
 
+    private fun ensureDownloadActive() {
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Bilge indirmesi kullanıcı tarafından durduruldu.")
+        }
+    }
+
     fun download(
         context: Context,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
@@ -100,7 +106,9 @@ internal object BilgeModelStore {
         destination: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ) {
+        ensureDownloadActive()
         val remote = resolveRemoteModel()
+        ensureDownloadActive()
         val partial = File(destination.parentFile, destination.name + ".part")
         val partialMetadata = File(destination.parentFile, destination.name + ".part.properties")
 
@@ -118,9 +126,11 @@ internal object BilgeModelStore {
      * commit on the resolver response. Pin the subsequent download to that commit.
      */
     private fun resolveRemoteModel(): RemoteModel {
+        ensureDownloadActive()
         val connection = URL(MODEL_URL).openConnection() as HttpURLConnection
         activeConnection = connection
         try {
+            ensureDownloadActive()
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 20_000
             connection.readTimeout = 20_000
@@ -129,7 +139,9 @@ internal object BilgeModelStore {
             connection.requestMethod = "HEAD"
             connection.setRequestProperty("User-Agent", "Ceri-Android")
 
+            ensureDownloadActive()
             val response = connection.responseCode
+            ensureDownloadActive()
             if (response !in 200..399) {
                 throw IllegalStateException("Hugging Face model bilgisi HTTP $response yanıtı verdi.")
             }
@@ -169,10 +181,12 @@ internal object BilgeModelStore {
             throw IllegalStateException("Kısmi model dosyasının boyutu beklenen sürümle uyuşmuyor.")
         }
 
+        ensureDownloadActive()
         val pinnedUrl = MODEL_URL.replace("/resolve/main/", "/resolve/${remote.commit}/")
         val connection = URL(pinnedUrl).openConnection() as HttpURLConnection
         activeConnection = connection
         try {
+            ensureDownloadActive()
             connection.instanceFollowRedirects = true
             connection.connectTimeout = 20_000
             connection.readTimeout = 45_000
@@ -180,7 +194,9 @@ internal object BilgeModelStore {
             connection.setRequestProperty("User-Agent", "Ceri-Android")
             if (existing > 0L) connection.setRequestProperty("Range", "bytes=$existing-")
 
+            ensureDownloadActive()
             val response = connection.responseCode
+            ensureDownloadActive()
             if (response == 416 && existing > 0L && !restarted) {
                 connection.disconnect()
                 if (activeConnection === connection) activeConnection = null
@@ -210,6 +226,7 @@ internal object BilgeModelStore {
                 }
             }
 
+            ensureDownloadActive()
             FileOutputStream(partial, append).use { fileOutput ->
                 BufferedInputStream(connection.inputStream).use { input ->
                     BufferedOutputStream(fileOutput).use { output ->
