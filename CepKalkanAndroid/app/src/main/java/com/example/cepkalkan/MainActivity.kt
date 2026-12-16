@@ -1017,6 +1017,10 @@ class MainActivity : Activity() {
     }
 
     private fun executeTaskCommand(rawCommand: String) {
+        if (isBilgeBusy) {
+            details.text = "Bilge şu anda bir görev hazırlıyor. Mevcut işlem tamamlandığında yeniden dene."
+            return
+        }
         val direct = CeriTaskIntentRouter.resolve(rawCommand)
         if (direct.intent != CeriTaskIntent.UNKNOWN) {
             dispatchTaskResolution(direct)
@@ -1872,8 +1876,26 @@ class MainActivity : Activity() {
             if (stroke != null) setStroke(dp(1), stroke)
         }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && bilgeNativeHandle != 0L && !isBilgeBusy) {
+            unloadBilgeModel()
+        }
+    }
+
     override fun onDestroy() {
         cancelRequested = true
+        bilgeDownloadFuture?.cancel(true)
+        bilgeDownloadFuture = null
+        val handle = bilgeNativeHandle
+        bilgeNativeHandle = 0L
+        bilgeTaskClassifier = null
+        if (handle != 0L) {
+            runCatching {
+                taskExecutor.execute { BilgeEmbeddingNative.nativeReleaseModel(handle) }
+            }
+        }
+        taskExecutor.shutdown()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         executor.shutdownNow()
         databaseExecutor.shutdownNow()
