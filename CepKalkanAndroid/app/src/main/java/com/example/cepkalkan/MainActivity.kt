@@ -89,11 +89,12 @@ class MainActivity : Activity() {
         val fileName: String
     )
 
-    private val bg = Color.rgb(10, 16, 29)
-    private val panel = Color.rgb(20, 30, 48)
-    private val mint = Color.rgb(42, 190, 255)
-    private val muted = Color.rgb(155, 172, 194)
-    private val white = Color.rgb(239, 246, 255)
+    // Premium security-center palette: deep graphite navy, restrained teal and cool blue.
+    private val bg = Color.rgb(7, 13, 24)
+    private val panel = Color.rgb(17, 29, 46)
+    private val mint = Color.rgb(70, 211, 188)
+    private val muted = Color.rgb(145, 165, 187)
+    private val white = Color.rgb(241, 247, 253)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -538,27 +539,40 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun metricCard(title: String, initial: String): LinearLayout {
-        val box = card()
-        box.setPadding(dp(14), dp(13), dp(14), dp(13))
-        box.addView(label(title, 10f, muted, true))
+    private fun metricCard(title: String, initial: String, accent: Int): LinearLayout {
+        val box = card().apply {
+            setPadding(dp(12), dp(12), dp(10), dp(11))
+            background = rounded(Color.rgb(16, 27, 43), 17, Color.rgb(38, 56, 76))
+            elevation = dp(1).toFloat()
+        }
+        box.addView(label(title, 8f, accent, true).apply { letterSpacing = 0.08f })
         box.addView(space(8))
-        box.addView(label(initial, 23f, white, true))
+        box.addView(label(initial, 20f, white, true).apply {
+            maxLines = 1
+            includeFontPadding = false
+        })
         return box
     }
 
     private fun addAction(parent: LinearLayout, title: String, subtitle: String, action: () -> Unit) {
-        val row = card().apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(15), dp(13), dp(15), dp(13))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(13), dp(12))
+            background = rounded(Color.rgb(16, 27, 43), 15, Color.rgb(38, 56, 76))
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
         }
-        row.addView(label(title, 14f, white, true))
-        row.addView(space(4))
-        row.addView(label(subtitle, 11f, muted, false))
-        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val copy = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(title, 11f, white, true))
+            addView(space(3))
+            addView(label(subtitle, 9.5f, muted, false))
+        }
+        row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(label("›", 22f, mint, true).apply { gravity = Gravity.CENTER })
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
     }
 
     private fun showAccessExplanation() {
@@ -805,7 +819,13 @@ class MainActivity : Activity() {
     }
 
     private fun updateScanModeButton() {
-        scanModeButton.text = if (deepScanEnabled) "MANUEL TARAMA MODU: DERİN · TÜM DOSYALAR" else "MANUEL TARAMA MODU: HIZLI · ÖNERİLEN"
+        scanModeButton.text = if (deepScanEnabled) "DERİN MOD" else "HIZLI MOD  ·  ÖNERİLEN"
+        scanModeButton.setTextColor(if (deepScanEnabled) Color.rgb(255, 207, 140) else Color.rgb(213, 238, 242))
+        scanModeButton.background = rounded(
+            if (deepScanEnabled) Color.rgb(62, 48, 34) else Color.rgb(28, 58, 67),
+            12,
+            if (deepScanEnabled) Color.rgb(131, 93, 53) else Color.rgb(49, 111, 112)
+        )
     }
 
     private fun startSmartScan() {
