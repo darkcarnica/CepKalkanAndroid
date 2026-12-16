@@ -28,6 +28,8 @@
 - İndirilenler klasörüne özel tarama mevcut değil. Bu kapsam isteği hiçbir koşulda tüm depolamayı tarama görevine yükseltilmez.
 - Benzerlik eşikleri ilk uygulama değerleridir; gerçek Android telefonlarında test edilip ayarlanmadan üretim doğruluğu iddia edilmemelidir.
 
+- İndirme/Downloads klasörüne sınırlı tarama isteği açıkça reddedilir; bu güvenlik kuralı indirme korumasını açma veya kapatma komutlarını engellemez.
+
 ## Model kaynağı ve lisans
 
 - Kullanılan dosya: `risorc-Bilge-embedding-1B-Q4_K_M.gguf`.
