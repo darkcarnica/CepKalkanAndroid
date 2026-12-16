@@ -124,17 +124,17 @@ internal object BilgeModelStore {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 20_000
             connection.readTimeout = 20_000
-            connection.requestMethod = "GET"
+            // Hugging Face's Hub client uses HEAD for file metadata; this avoids
+            // transferring even a single model byte during the integrity preflight.
+            connection.requestMethod = "HEAD"
             connection.setRequestProperty("User-Agent", "Ceri-Android")
-            connection.setRequestProperty("Range", "bytes=0-0")
 
             val response = connection.responseCode
             if (response !in 200..399) {
                 throw IllegalStateException("Hugging Face model bilgisi HTTP $response yanıtı verdi.")
             }
 
-            val sha = (connection.getHeaderField("X-Linked-Etag")
-                ?: connection.getHeaderField("ETag"))
+            val sha = connection.getHeaderField("X-Linked-Etag")
                 ?.trim()?.trim('"')?.removePrefix("sha256:")?.lowercase()
             val size = connection.getHeaderField("X-Linked-Size")?.toLongOrNull()
             val commit = connection.getHeaderField("X-Repo-Commit")?.lowercase()
