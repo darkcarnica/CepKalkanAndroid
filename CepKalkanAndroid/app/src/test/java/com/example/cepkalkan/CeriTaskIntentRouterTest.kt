@@ -86,6 +86,8 @@ class CeriTaskIntentRouterTest {
     fun doesNotBlockDownloadProtectionCommandsAsFolderScans() {
         assertEquals(CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION,
             CeriTaskIntentRouter.resolve("İndirme korumasını aç").intent)
+        assertEquals(CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION,
+            CeriTaskIntentRouter.resolve("Sadece indirme korumasını aç").intent)
         assertEquals(CeriTaskIntent.UNKNOWN,
             CeriTaskIntentRouter.resolve("İndirilen dosyaları otomatik olarak izlemeyi aç").intent)
     }

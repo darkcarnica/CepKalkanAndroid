@@ -52,8 +52,11 @@ object CeriTaskIntentRouter {
             "kontrol et", "kontrol", "incele", "inceleme", "denetle",
             "denetim", "analiz et", "gozden gecir", "bak"
         )
+        val mentionsOnlyDownloadFiles =
+            containsAny(normalized, "sadece", "yalnizca", "yalniz") &&
+                containsAny(normalized, "indirilen", "download dosya")
         val asksForNarrowFolder =
-            containsAny(normalized, "sadece", "yalnizca", "yalniz", "klasor", "folder")
+            containsAny(normalized, "klasor", "folder", "downloads") || mentionsOnlyDownloadFiles
         if (asksForDownloadScope && (hasScanAction || asksForNarrowFolder)) {
             return CeriTaskResolution(CeriTaskIntent.UNSUPPORTED)
         }
