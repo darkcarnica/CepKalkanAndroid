@@ -500,7 +500,7 @@ class MainActivity : Activity() {
         ).apply { setPadding(dp(9), 0, dp(5), 0) }
         bilgeRow.addView(bilgeStatusText, LinearLayout.LayoutParams(0, -2, 1f))
         bilgeModelButton = Button(this).apply {
-            text = if (BilgeModelStore.modelExists(this)) "MODELİ AÇ" else "MODELİ İNDİR"
+            text = if (BilgeModelStore.modelExists(this@MainActivity)) "MODELİ AÇ" else "MODELİ İNDİR"
             textSize = 9f
             isAllCaps = false
             minHeight = 0

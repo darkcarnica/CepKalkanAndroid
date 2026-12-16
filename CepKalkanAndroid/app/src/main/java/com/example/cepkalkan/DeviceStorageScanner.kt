@@ -581,10 +581,10 @@ object DeviceStorageScanner {
                 preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
                 continue
             }
-            val (installer, initiator) = AppPackageOriginPolicy.installSource(
+            val installer = AppPackageOriginPolicy.installSource(
                 context.packageManager, app.packageName
             )
-            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer, initiator)) {
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer)) {
                 storeInstalledAppsSkipped++
                 continue
             }
