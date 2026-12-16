@@ -117,7 +117,7 @@ internal class BilgeTaskClassifier(
             "Yönerge: Anlamsal olarak benzer metni getirin\nSorgu: "
         private const val MIN_SIMILARITY = 0.72f
         private const val MIN_MARGIN = 0.07f
-        private val URL_PATTERN = Regex("""(?i)(https?://[^\\s<>()]+|www\\.[^\\s<>()]+)""")
+        private val URL_PATTERN = Regex("""(?i)(https?://[^\s<>()]+|www\.[^\s<>()]+)""")
 
         private val EXAMPLES: List<Pair<CeriTaskIntent, List<String>>> = listOf(
             CeriTaskIntent.SMART_SCAN to listOf(
