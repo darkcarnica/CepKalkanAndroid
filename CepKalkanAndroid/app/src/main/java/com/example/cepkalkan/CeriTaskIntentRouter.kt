@@ -130,7 +130,9 @@ object CeriTaskIntentRouter {
         }
 
         // Avoid interpreting destructive or unspecified requests as a scan.
-        if (containsAny(normalized, "sil", "dosyayi kaldir", "temizle", "karantinaya al")) {
+        // Match complete words/phrases only: substring matching "sil" also matches
+        // harmless Turkish words such as "nasılsın" after normalization.
+        if (containsWholePhrase(normalized, "sil", "dosyayi kaldir", "temizle", "karantinaya al")) {
             return CeriTaskResolution(CeriTaskIntent.UNSUPPORTED)
         }
 
@@ -139,6 +141,11 @@ object CeriTaskIntentRouter {
 
     private fun containsAny(value: String, vararg phrases: String): Boolean =
         phrases.any { phrase -> value.contains(phrase) }
+
+    private fun containsWholePhrase(value: String, vararg phrases: String): Boolean =
+        phrases.any { phrase ->
+            Regex("""(?<![a-z0-9])${Regex.escape(phrase)}(?![a-z0-9])""").containsMatchIn(value)
+        }
 
     private fun normalize(value: String): String {
         val turkishLower = value.lowercase(Locale.forLanguageTag("tr"))
