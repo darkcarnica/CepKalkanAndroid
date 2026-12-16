@@ -140,6 +140,10 @@ object DeviceStorageScanner {
         val prefix: ByteArray = ByteArray(4)
     )
 
+    /**
+     * Scans until all Android-accessible entries have been visited or the caller cancels.
+     * Elapsed time is reported for telemetry only; there is no app-defined scan deadline.
+     */
     fun scan(
         context: Context,
         isCancelled: () -> Boolean = { false },
