@@ -55,6 +55,21 @@ internal object BilgeModelStore {
         return stats.availableBytes >= MIN_FREE_DISK_BYTES
     }
 
+    /**
+     * Re-hash the full model immediately before native loading. The fast
+     * modelExists() check is suitable for UI rendering only; it is not a
+     * substitute for verifying the bytes that will be mapped into memory.
+     */
+    fun verifyModelIntegrity(file: File): Boolean {
+        val expected = readMetadata(verifiedMetadataFile(file)) ?: return false
+        if (!file.isFile || file.length() != expected.size || !hasGgufHeader(file)) return false
+        return runCatching { sha256(file) == expected.sha256 }.getOrDefault(false)
+    }
+
+    fun invalidateModelVerification(file: File) {
+        verifiedMetadataFile(file).delete()
+    }
+
     fun cancelDownload() {
         activeConnection?.disconnect()
     }

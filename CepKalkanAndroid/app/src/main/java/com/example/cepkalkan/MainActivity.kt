@@ -959,6 +959,11 @@ class MainActivity : Activity() {
         taskExecutor.execute {
             var handle = 0L
             try {
+                val modelFile = File(modelPath)
+                check(BilgeModelStore.verifyModelIntegrity(modelFile)) {
+                    BilgeModelStore.invalidateModelVerification(modelFile)
+                    "Bilge model dosyasının SHA-256 doğrulaması başarısız. Model güvenlik için yüklenmedi; yeniden indir."
+                }
                 val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 4)
                 handle = BilgeEmbeddingNative.nativeLoadModel(modelPath, threads, 512)
                 check(handle != 0L) { "Bilge modeli bu cihazda yüklenemedi." }
