@@ -13,10 +13,11 @@ android {
 
     defaultConfig {
         applicationId = "com.example.cepkalkan"
+        // API 24 keeps Android 7 support and includes the requested Android 8 (API 26) through Android 17 (API 37).
         minSdk = 24
         targetSdk = 37
-        versionCode = 26
-        versionName = "1.3.0"
+        versionCode = 27
+        versionName = "1.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
