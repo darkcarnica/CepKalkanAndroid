@@ -1897,6 +1897,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         cancelRequested = true
+        // Disconnect an active HTTP read as Future.cancel(true) alone may not interrupt it.
+        BilgeModelStore.cancelDownload()
         bilgeDownloadFuture?.cancel(true)
         bilgeDownloadFuture = null
         val handle = bilgeNativeHandle
