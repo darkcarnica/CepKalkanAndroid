@@ -43,16 +43,14 @@ object CeriTaskIntentRouter {
         val normalized = normalize(command)
         if (normalized.isBlank()) return CeriTaskResolution(CeriTaskIntent.UNKNOWN)
 
-        // Do not silently broaden a request for a narrower scan scope.
-        if (containsAny(
-                normalized,
-                "sadece indirilen dosyalari tara",
-                "yalnizca indirilen dosyalari tara",
-                "yalnizca indirilenleri tara",
-                "sadece download klasorunu tara",
-                "yalnizca download klasorunu tara"
-            )
-        ) return CeriTaskResolution(CeriTaskIntent.UNSUPPORTED)
+        // Download-folder scans are not implemented. Never broaden a narrower request.
+        val asksForDownloadScope =
+            normalized.contains("indirilen") || normalized.contains("download")
+        val hasScanAction =
+            containsAny(normalized, "tara", "tarama", "guvenlik kontrolu", "kontrol et", "incele")
+        if (asksForDownloadScope && hasScanAction) {
+            return CeriTaskResolution(CeriTaskIntent.UNSUPPORTED)
+        }
 
         if (containsAny(normalized, "komut yardimi", "desteklenen gorevler", "neler yapabilirsin", "yardim goster")) {
             return CeriTaskResolution(CeriTaskIntent.HELP)
