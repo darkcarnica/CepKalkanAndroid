@@ -93,7 +93,7 @@ object CeriTaskIntentRouter {
         }
 
         if (containsAny(normalized, "wifi guvenligini kontrol et", "wifi agini kontrol et",
-                "wifi agini incele", "kablosuz agi kontrol et", "bagli agi incele", "ag guvenligini denetle")) {
+                "wifi agini incele", "wi fi guvenligini kontrol et", "bagli wi fi agini incele", "kablosuz agi kontrol et", "bagli agi incele", "ag guvenligini denetle")) {
             return CeriTaskResolution(CeriTaskIntent.WIFI_AUDIT)
         }
 
@@ -103,7 +103,7 @@ object CeriTaskIntentRouter {
         }
 
         if (containsAny(normalized, "sms kontrol", "mesaji kontrol et", "mesaji incele",
-                "dolandiricilik kontrolu", "mesaj guvenli mi", "bu mesaj dolandiricilik mi")) {
+                "dolandiricilik kontrolu", "mesaj guvenli mi", "bu mesaj dolandiricilik mi", "bu sms dolandiricilik mi")) {
             return CeriTaskResolution(CeriTaskIntent.MESSAGE_CHECK)
         }
 
@@ -125,7 +125,7 @@ object CeriTaskIntentRouter {
         }
 
         if (containsAny(normalized, "akilli tarama", "telefonumu tara", "telefonu tara", "cihazi tara",
-                "telefonumu kontrol et", "cihazi kontrol et", "guvenlik kontrolu yap", "genel guvenlik kontrolu",
+                "telefonumu kontrol et", "telefonumu guvenlik acisindan kontrol et", "cihazi kontrol et", "guvenlik kontrolu yap", "genel guvenlik kontrolu",
                 "tarama baslat")) {
             return CeriTaskResolution(CeriTaskIntent.SMART_SCAN)
         }
@@ -146,7 +146,8 @@ object CeriTaskIntentRouter {
         return Normalizer.normalize(turkishLower, Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .replace('ı', 'i')
-            .replace(Regex("[^a-z0-9:/?._-]+"), " ")
+            .replace('-', ' ')
+            .replace(Regex("[^a-z0-9:/?._]+"), " ")
             .trim()
             .replace(Regex("\\s+"), " ")
     }
