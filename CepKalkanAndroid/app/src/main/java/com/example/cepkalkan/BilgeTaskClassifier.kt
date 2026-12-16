@@ -29,11 +29,9 @@ internal class BilgeTaskClassifier(
 
         // A limited-scope request must never be widened to a whole-device scan.
         val lowered = command.lowercase()
-        if (listOf("indirilen", "download", "sadece", "yalnizca", "yalnızca").all { token ->
-                token !in lowered
-            }.not() && (lowered.contains("indirilen") || lowered.contains("download"))) {
-            return null
-        }
+        // Download-only scanning has its own scope and is not implemented yet.
+        // Never let semantic matching silently upgrade it to a whole-device scan.
+        if (lowered.contains("indirilen") || lowered.contains("download")) return null
 
         val query = BilgeEmbeddingNative.nativeEmbed(nativeHandle, SIMILARITY_PREFIX + command.trim())
         if (query.size != EMBEDDING_SIZE || prototypes.isEmpty()) return null
