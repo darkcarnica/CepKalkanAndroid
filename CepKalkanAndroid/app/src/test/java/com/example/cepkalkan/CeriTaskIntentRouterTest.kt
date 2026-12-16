@@ -71,6 +71,26 @@ class CeriTaskIntentRouterTest {
     }
 
     @Test
+    fun rejectsTurkishDownloadFolderScanScopeWithoutWidening() {
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("İndirme klasörünü tara").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Sadece indirilen dosyaları denetle").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Yalnızca Downloads klasörünü incele").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("İndirme klasöründeki dosyaları analiz et").intent)
+    }
+
+    @Test
+    fun doesNotBlockDownloadProtectionCommandsAsFolderScans() {
+        assertEquals(CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION,
+            CeriTaskIntentRouter.resolve("İndirme korumasını aç").intent)
+        assertEquals(CeriTaskIntent.UNKNOWN,
+            CeriTaskIntentRouter.resolve("İndirilen dosyaları otomatik olarak izlemeyi aç").intent)
+    }
+
+    @Test
     fun doesNotExecuteDestructiveOrUnknownCommands() {
         assertEquals(CeriTaskIntent.UNSUPPORTED, CeriTaskIntentRouter.resolve("Bu dosyayı sil").intent)
         assertEquals(CeriTaskIntent.UNKNOWN, CeriTaskIntentRouter.resolve("Merhaba nasılsın").intent)

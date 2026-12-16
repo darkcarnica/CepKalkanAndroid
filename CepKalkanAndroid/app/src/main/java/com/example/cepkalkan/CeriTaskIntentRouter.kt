@@ -45,10 +45,16 @@ object CeriTaskIntentRouter {
 
         // Download-folder scans are not implemented. Never broaden a narrower request.
         val asksForDownloadScope =
-            normalized.contains("indirilen") || normalized.contains("download")
-        val hasScanAction =
-            containsAny(normalized, "tara", "tarama", "guvenlik kontrolu", "kontrol et", "incele")
-        if (asksForDownloadScope && hasScanAction) {
+            containsAny(normalized, "indirilen", "indirme", "download", "downloads")
+        val hasScanAction = containsAny(
+            normalized,
+            "tara", "tarama", "tarat", "scan", "guvenlik kontrolu",
+            "kontrol et", "kontrol", "incele", "inceleme", "denetle",
+            "denetim", "analiz et", "gozden gecir", "bak"
+        )
+        val asksForNarrowFolder =
+            containsAny(normalized, "sadece", "yalnizca", "yalniz", "klasor", "folder")
+        if (asksForDownloadScope && (hasScanAction || asksForNarrowFolder)) {
             return CeriTaskResolution(CeriTaskIntent.UNSUPPORTED)
         }
 

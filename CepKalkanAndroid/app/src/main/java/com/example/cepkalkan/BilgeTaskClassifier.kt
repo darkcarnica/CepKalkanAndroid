@@ -27,12 +27,6 @@ internal class BilgeTaskClassifier(
         val normalizedFallback = CeriTaskIntentRouter.resolve(command)
         if (normalizedFallback.intent != CeriTaskIntent.UNKNOWN) return normalizedFallback
 
-        // A limited-scope request must never be widened to a whole-device scan.
-        val lowered = command.lowercase()
-        // Download-only scanning has its own scope and is not implemented yet.
-        // Never let semantic matching silently upgrade it to a whole-device scan.
-        if (lowered.contains("indirilen") || lowered.contains("download")) return null
-
         val query = BilgeEmbeddingNative.nativeEmbed(nativeHandle, SIMILARITY_PREFIX + command.trim())
         if (query.size != EMBEDDING_SIZE || prototypes.isEmpty()) return null
 
@@ -177,7 +171,7 @@ internal class BilgeTaskClassifier(
             ),
             CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION to listOf(
                 "İndirilen dosyalar için koruma izlemeyi etkinleştir",
-                "Dosya indirme güvenliği denetimini çalıştır"
+                "İndirilen dosyaları otomatik olarak izlemeyi aç"
             ),
             CeriTaskIntent.DISABLE_DOWNLOAD_PROTECTION to listOf(
                 "İndirilen dosya izleme korumasını kapat",
