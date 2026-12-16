@@ -24,6 +24,7 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
         }
         if (!hasAccess) return Result.failure()
         return try {
+            // This timeout only waits for foreground-notification setup; it is not a scan-duration limit.
             setForegroundAsync(createForegroundInfo()).get(10, TimeUnit.SECONDS)
             val result = DeviceStorageScanner.scan(applicationContext, { isStopped }, DeviceScanMode.QUICK)
             val yaraMatches = result.findings.count { it.startsWith("YARA KURAL EŞLEŞMESİ:") }
