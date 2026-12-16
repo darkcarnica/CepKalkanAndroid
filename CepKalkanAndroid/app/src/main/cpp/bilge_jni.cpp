@@ -18,6 +18,7 @@ struct BilgeHandle {
     llama_model * model = nullptr;
     llama_context * context = nullptr;
     int32_t dimensions = 0;
+    uint32_t context_size = 0;
 };
 
 std::once_flag backend_once;
@@ -110,6 +111,7 @@ Java_com_example_cepkalkan_BilgeEmbeddingNative_nativeLoadModel(
     handle->model = model;
     handle->context = context;
     handle->dimensions = dimensions;
+    handle->context_size = context_size;
     return reinterpret_cast<jlong>(handle);
 }
 
@@ -127,7 +129,7 @@ Java_com_example_cepkalkan_BilgeEmbeddingNative_nativeEmbed(
 
     const auto * vocab = llama_model_get_vocab(handle->model);
     std::vector<llama_token> tokens = tokenize(vocab, text);
-    if (tokens.empty() || tokens.size() > llama_n_ctx(handle->context)) {
+    if (tokens.empty() || tokens.size() > handle->context_size) {
         CERI_LOGE("Input is empty, invalid or exceeds the Bilge context limit");
         return env->NewFloatArray(0);
     }
