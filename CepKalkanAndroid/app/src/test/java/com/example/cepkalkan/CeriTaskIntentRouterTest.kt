@@ -83,6 +83,16 @@ class CeriTaskIntentRouterTest {
     }
 
     @Test
+    fun rejectsImplicitDownloadFolderThreatQuestionsInsteadOfRunningWholeDeviceScan() {
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("İndirmelerimde virüs var mı?").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Downloads içeriğinde tehdit var mı?").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("İndirilen dosyalarım güvenli mi?").intent)
+    }
+
+    @Test
     fun doesNotBlockDownloadProtectionCommandsAsFolderScans() {
         assertEquals(CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION,
             CeriTaskIntentRouter.resolve("İndirme korumasını aç").intent)

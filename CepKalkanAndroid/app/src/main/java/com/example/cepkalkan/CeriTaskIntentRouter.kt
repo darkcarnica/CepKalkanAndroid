@@ -50,7 +50,8 @@ object CeriTaskIntentRouter {
             normalized,
             "tara", "tarama", "tarat", "scan", "guvenlik kontrolu",
             "kontrol et", "kontrol", "incele", "inceleme", "denetle",
-            "denetim", "analiz et", "gozden gecir", "bak"
+            "denetim", "analiz et", "gozden gecir", "bak", "var mi",
+            "virus", "zararli", "tehdit", "supheli", "guvenli mi", "tehlikeli"
         )
         val mentionsOnlyDownloadFiles =
             containsAny(normalized, "sadece", "yalnizca", "yalniz") &&
