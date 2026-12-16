@@ -25,7 +25,13 @@ class PackageInstallAuditWorker(context: Context, parameters: WorkerParameters) 
             val info = loadPackageInfo(applicationContext.packageManager, packageName)
                 ?: return Result.success()
             val appInfo = info.applicationInfo ?: return Result.success()
-            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(appInfo.flags)) {
+            if (AppPackageOriginPolicy.isPreinstalledSystemApp(appInfo.flags)) {
+                return Result.success()
+            }
+            val installer = AppPackageOriginPolicy.installSource(
+                applicationContext.packageManager, packageName
+            )
+            if (AppPackageOriginPolicy.isTrustedStoreInstaller(installer)) {
                 return Result.success()
             }
             val requested = info.requestedPermissions?.toSet().orEmpty()
