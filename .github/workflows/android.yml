@@ -1,5 +1,5 @@
 name: Çeri Android Test and Google Play Bundle
-run-name: Çeri Android 1.3.0 Protection Suite – fresh signing check
+run-name: Çeri Android 1.3.1 – Android 8 (API 26) to Android 17 (API 37)
 
 on:
   push:
@@ -162,7 +162,7 @@ jobs:
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-android17-test-apk
+          name: Ceri-1.3.1-android17-test-apk
           path: CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -208,7 +208,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-stable-signed-release-apk
+          name: Ceri-1.3.1-stable-signed-release-apk
           path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -231,7 +231,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-google-play-aab
+          name: Ceri-1.3.1-google-play-aab
           path: CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -253,11 +253,11 @@ jobs:
             echo "::notice::KVM is unavailable; the emulator is using the software CPU emulation (TCG) fallback."
           fi
 
-      - name: Run native YARA-X instrumentation tests on emulator
-        id: native-tests
+      - name: Run instrumentation tests on Android 8 (API 26)
+        id: native-tests-api26
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 26
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -267,11 +267,36 @@ jobs:
           disable-animations: true
           script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
 
-      - name: Upload Android instrumentation test reports
-        if: always() && steps.native-tests.outcome != 'skipped'
+      - name: Upload Android 8 instrumentation test reports
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-android-test-reports
+          name: Ceri-1.3.1-android8-api26-test-reports
+          path: |
+            CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
+            CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Run instrumentation tests on Android 17 (API 37)
+        id: native-tests-api37
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 37
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
+
+      - name: Upload Android 17 instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ceri-1.3.1-android17-api37-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
