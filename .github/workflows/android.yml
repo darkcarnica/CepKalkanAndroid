@@ -282,7 +282,9 @@ jobs:
         id: native-tests-api37
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 37
+          # Android 17 SDK packages use the explicit 37.0 minor-version identifier.
+          api-level: 37.0
+          system-image-api-level: 37.0
           target: google_apis
           arch: x86_64
           profile: pixel_2
