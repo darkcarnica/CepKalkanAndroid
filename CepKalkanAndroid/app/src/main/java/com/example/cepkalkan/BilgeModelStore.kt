@@ -24,7 +24,7 @@ internal object BilgeModelStore {
     private const val MODEL_FILE = "risorc-Bilge-embedding-1B-Q4_K_M.gguf"
     private const val MODEL_URL =
         "https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF/resolve/main/risorc-Bilge-embedding-1B-Q4_K_M.gguf?download=true"
-    private const val MIN_MODEL_BYTES = 700_000_000L
+    private const val MIN_MODEL_BYTES = 800_000_000L
     private const val MIN_FREE_DISK_BYTES = 1_200_000_000L
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -132,7 +132,10 @@ internal object BilgeModelStore {
                 }
             }
 
-            if (partial.length() < MIN_MODEL_BYTES || !hasGgufHeader(partial)) {
+            if (partial.length() < MIN_MODEL_BYTES ||
+                (total > 0L && partial.length() != total) ||
+                !hasGgufHeader(partial)
+            ) {
                 throw IllegalStateException("İndirilen Bilge model dosyası eksik veya GGUF biçiminde değil")
             }
             if (destination.exists() && !destination.delete()) {
