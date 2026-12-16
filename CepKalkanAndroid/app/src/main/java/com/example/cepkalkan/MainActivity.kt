@@ -820,6 +820,202 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun onBilgeModelButtonClicked() {
+        val runningDownload = bilgeDownloadFuture
+        if (runningDownload != null && !runningDownload.isDone) {
+            runningDownload.cancel(true)
+            bilgeDownloadFuture = null
+            isBilgeBusy = false
+            bilgeModelButton.isEnabled = true
+            bilgeModelButton.text = "BİLGE MODELİNİ İNDİR / AÇ"
+            bilgeStatusText.text = "İndirme durduruldu. Kısmi dosya sonraki denemede sürdürülebilir."
+            return
+        }
+        if (isBilgeBusy) {
+            details.text = "Bilge şu anda bir işlem yürütüyor."
+            return
+        }
+
+        if (bilgeNativeHandle != 0L && bilgeTaskClassifier != null) {
+            AlertDialog.Builder(this)
+                .setTitle("Bilge modelini kapat")
+                .setMessage("Bilge modelini bellekten kaldır. Sabit Türkçe komutlar çalışmaya devam eder.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Bellekten kaldır") { _, _ -> unloadBilgeModel() }
+                .show()
+            return
+        }
+
+        if (!BilgeModelStore.modelExists(this)) {
+            if (!BilgeModelStore.hasEnoughFreeDisk(this)) {
+                bilgeStatusText.text = "Model için en az 1,2 GB boş depolama alanı gerekiyor."
+                return
+            }
+            showBilgeModelNotice()
+        } else {
+            loadBilgeModel()
+        }
+    }
+
+    private fun showBilgeModelNotice() {
+        AlertDialog.Builder(this)
+            .setTitle("Bilge modelini indir")
+            .setMessage(
+                "Bilge yalnızca Türkçe komutları önceden tanımlanmış Çeri görevleriyle eşleştirmek için kullanılacak. " +
+                    "Sohbet etmez ve metin üretmez. Model cihazına indirilecek; komut metinleri sunucuya gönderilmez.\n\n" +
+                    BilgeModelStore.SOURCE_NOTICE + "\n\n" +
+                    "Bu dosya TÜBİTAK'ın resmî dağıtımı değil, topluluk tarafından hazırlanmış Q4_K_M GGUF nicemlemesidir. " +
+                    "Model indirilmeden önce kaynak ve kullanım koşullarını incele. İndirme yaklaşık 830 MB veri kullanır.\n\n" +
+                    "Resmî bilgilendirme: https://www.bilge.gov.tr/kullanici-bilgilendirme-ve-sorumluluk-metni/\n" +
+                    "Model kaynağı: https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF"
+            )
+            .setNegativeButton("İptal", null)
+            .setNeutralButton("Model sayfasını aç") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF"
+                    )))
+                }
+            }
+            .setPositiveButton("Koşulları inceledim · indir") { _, _ -> downloadBilgeModel() }
+            .show()
+    }
+
+    private fun downloadBilgeModel() {
+        if (isBilgeBusy) return
+        if (!BilgeModelStore.hasEnoughFreeDisk(this)) {
+            bilgeStatusText.text = "Bilge modeli için yeterli boş depolama alanı yok."
+            return
+        }
+        isBilgeBusy = true
+        bilgeModelButton.text = "İNDİRMEYİ DURDUR"
+        bilgeStatusText.text = "Bilge modeli indiriliyor…"
+        val future = runCatching {
+            BilgeModelStore.download(
+                applicationContext,
+                onProgress = { downloaded, total ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            val progress = if (total > 0) " · %d%%".format((downloaded * 100 / total).coerceIn(0, 100)) else ""
+                            bilgeStatusText.text = "Bilge indiriliyor: ${formatBytes(downloaded)} / " +
+                                (if (total > 0) formatBytes(total) else "boyut bilinmiyor") + progress
+                        }
+                    }
+                },
+                onComplete = { result ->
+                    runOnUiThread {
+                        isBilgeBusy = false
+                        bilgeDownloadFuture = null
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        result.fold(
+                            onSuccess = {
+                                bilgeStatusText.text = "Model indirildi. Yüklemek için düğmeye yeniden bas."
+                                bilgeModelButton.text = "BİLGE MODELİNİ YÜKLE"
+                                details.text = "Bilge modeli Çeri'nin özel uygulama alanına kaydedildi. Henüz belleğe yüklenmedi."
+                            },
+                            onFailure = { error ->
+                                bilgeStatusText.text = "Model indirilemedi: ${error.message ?: error.javaClass.simpleName}"
+                                bilgeModelButton.text = "BİLGE MODELİNİ YENİDEN DENE"
+                            }
+                        )
+                    }
+                }
+            )
+        }.getOrElse { error ->
+            isBilgeBusy = false
+            bilgeStatusText.text = "İndirme başlatılamadı: ${error.message ?: error.javaClass.simpleName}"
+            bilgeModelButton.text = "BİLGE MODELİNİ YENİDEN DENE"
+            return
+        }
+        bilgeDownloadFuture = future
+    }
+
+    private fun loadBilgeModel() {
+        if (isBilgeBusy || bilgeNativeHandle != 0L) return
+        val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        val totalGb = memory.totalMem / (1024.0 * 1024.0 * 1024.0)
+        val availableGb = memory.availMem / (1024.0 * 1024.0 * 1024.0)
+        if (totalGb < 4.0 || availableGb < 1.8) {
+            bilgeStatusText.text = "Bu anda yeterli RAM yok. Bilge kapalı kalacak; temel komutlar çalışır."
+            details.text = "Bilge Q4 modeli için en az 4 GB toplam RAM ve yükleme sırasında yaklaşık 1,8 GB kullanılabilir RAM aranır. " +
+                "Şu an toplam: %.1f GB · kullanılabilir: %.1f GB.".format(totalGb, availableGb)
+            return
+        }
+
+        val modelPath = BilgeModelStore.modelFile(this).absolutePath
+        isBilgeBusy = true
+        bilgeModelButton.isEnabled = false
+        bilgeModelButton.text = "BİLGE YÜKLENİYOR…"
+        bilgeStatusText.text = "Bilge modeli belleğe yükleniyor…"
+        taskExecutor.execute {
+            var handle = 0L
+            try {
+                val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 4)
+                handle = BilgeEmbeddingNative.nativeLoadModel(modelPath, threads, 512)
+                check(handle != 0L) { "Bilge modeli bu cihazda yüklenemedi." }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        bilgeStatusText.text = "Bilge modeli yüklendi · görev örnekleri hazırlanıyor…"
+                    }
+                }
+                val classifier = BilgeTaskClassifier(applicationContext, handle)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        BilgeEmbeddingNative.nativeReleaseModel(handle)
+                        return@runOnUiThread
+                    }
+                    bilgeNativeHandle = handle
+                    bilgeTaskClassifier = classifier
+                    isBilgeBusy = false
+                    bilgeModelButton.isEnabled = true
+                    bilgeModelButton.text = "BİLGE MODELİNİ KAPAT"
+                    bilgeStatusText.text = "Bilge etkin · Türkçe görev eşleştirme cihaz üzerinde çalışıyor."
+                    details.text = "Bilge yalnızca izin verilen görevlerden birini önerebilir. Modelin önerdiği her görev başlamadan önce onay istenir."
+                }
+            } catch (error: Throwable) {
+                if (handle != 0L) runCatching { BilgeEmbeddingNative.nativeReleaseModel(handle) }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        isBilgeBusy = false
+                        bilgeModelButton.isEnabled = true
+                        bilgeModelButton.text = "BİLGE MODELİNİ YENİDEN YÜKLE"
+                        bilgeStatusText.text = "Bilge yüklenemedi; temel komutlar kullanılabilir."
+                        details.text = "Bilge yerel modeli başlatılamadı: ${error.message ?: error.javaClass.simpleName}"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun unloadBilgeModel() {
+        if (isBilgeBusy) return
+        val handle = bilgeNativeHandle
+        if (handle == 0L) return
+        isBilgeBusy = true
+        bilgeModelButton.isEnabled = false
+        bilgeStatusText.text = "Bilge bellekten kaldırılıyor…"
+        taskExecutor.execute {
+            runCatching { BilgeEmbeddingNative.nativeReleaseModel(handle) }
+            runOnUiThread {
+                bilgeNativeHandle = 0L
+                bilgeTaskClassifier = null
+                isBilgeBusy = false
+                if (!isFinishing && !isDestroyed) {
+                    bilgeModelButton.isEnabled = true
+                    bilgeModelButton.text = "BİLGE MODELİNİ YÜKLE"
+                    bilgeStatusText.text = "Bilge kapalı · temel komut yönlendirmesi etkin."
+                }
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) "%.2f GB".format(mb / 1024.0) else "%.0f MB".format(mb)
+    }
+
     private fun executeTaskCommand(rawCommand: String) {
         val direct = CeriTaskIntentRouter.resolve(rawCommand)
         if (direct.intent != CeriTaskIntent.UNKNOWN) {
