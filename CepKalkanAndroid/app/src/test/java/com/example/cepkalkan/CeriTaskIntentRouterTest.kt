@@ -10,6 +10,8 @@ class CeriTaskIntentRouterTest {
         assertEquals(CeriTaskIntent.DEEP_SCAN, CeriTaskIntentRouter.resolve("Telefonu baştan sona tara").intent)
         assertEquals(CeriTaskIntent.DEEP_SCAN, CeriTaskIntentRouter.resolve("Tüm dosyaları tara").intent)
         assertEquals(CeriTaskIntent.DEEP_SCAN, CeriTaskIntentRouter.resolve("Derin tarama başlat").intent)
+        assertEquals(CeriTaskIntent.DEEP_SCAN, CeriTaskIntentRouter.resolve("Telefonumu derinlemesine tara").intent)
+        assertEquals(CeriTaskIntent.DEEP_SCAN, CeriTaskIntentRouter.resolve("Derinlemesine tarama yap").intent)
     }
 
     @Test
@@ -36,6 +38,7 @@ class CeriTaskIntentRouterTest {
         assertEquals(CeriTaskIntent.APP_AUDIT, CeriTaskIntentRouter.resolve("Yüklü uygulamaları denetle").intent)
         assertEquals(CeriTaskIntent.MESSAGE_CHECK, CeriTaskIntentRouter.resolve("Bu SMS dolandırıcılık mı kontrol et").intent)
         assertEquals(CeriTaskIntent.UPDATE_THREAT_DATABASE, CeriTaskIntentRouter.resolve("Tehdit listelerini güncelle").intent)
+        assertEquals(CeriTaskIntent.UPDATE_THREAT_DATABASE, CeriTaskIntentRouter.resolve("Tehdit veritabanını yenile").intent)
         assertEquals(CeriTaskIntent.OPEN_QUARANTINE, CeriTaskIntentRouter.resolve("Karantinadaki dosyaları göster").intent)
     }
 
