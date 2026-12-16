@@ -295,7 +295,7 @@ internal object BilgeModelStore {
     private fun readMetadata(file: File): RemoteModel? = runCatching {
         if (!file.isFile || file.length() > 4096L) return null
         val properties = Properties()
-        file.inputStream().use(properties::load)
+        file.inputStream().use { input -> properties.load(input) }
         val commit = properties.getProperty("commit")?.lowercase() ?: return null
         val sha = properties.getProperty("sha256")?.lowercase() ?: return null
         val size = properties.getProperty("size")?.toLongOrNull() ?: return null

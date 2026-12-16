@@ -25,8 +25,7 @@ internal object AppPackageOriginPolicy {
 
     fun shouldSkipInstalledPackage(
         applicationFlags: Int,
-        installingPackageName: String? = null,
-        initiatingPackageName: String? = null
+        installingPackageName: String? = null
     ): Boolean =
         isPreinstalledSystemApp(applicationFlags) ||
             isTrustedStoreInstaller(installingPackageName)
@@ -36,21 +35,19 @@ internal object AppPackageOriginPolicy {
         packageManager: PackageManager
     ): Boolean {
         if (isPreinstalledSystemApp(applicationInfo.flags)) return true
-        val (installer, initiator) = installSource(packageManager, applicationInfo.packageName)
-        return shouldSkipInstalledPackage(applicationInfo.flags, installer, initiator)
+        val installer = installSource(packageManager, applicationInfo.packageName)
+        return shouldSkipInstalledPackage(applicationInfo.flags, installer)
     }
 
-    fun installSource(packageManager: PackageManager, packageName: String): Pair<String?, String?> {
+    fun installSource(packageManager: PackageManager, packageName: String): String? {
         if (Build.VERSION.SDK_INT >= 30) {
             return runCatching {
-                val source = packageManager.getInstallSourceInfo(packageName)
-                source.installingPackageName to source.initiatingPackageName
-            }.getOrDefault(null to null)
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            }.getOrNull()
         }
         @Suppress("DEPRECATION")
-        val installer = runCatching {
+        return runCatching {
             packageManager.getInstallerPackageName(packageName)
         }.getOrNull()
-        return installer to null
     }
 }

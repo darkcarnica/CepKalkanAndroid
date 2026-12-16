@@ -462,13 +462,6 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
-                if (outcome.executableHeader && pending.extension !in setOf(
-                        ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
-                    )
-                ) {
-                    review++
-                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
-                }
                 val afterFingerprint = try {
                     fileFingerprint(Os.stat(pending.file.absolutePath))
                 } catch (_: Exception) { null }
@@ -479,6 +472,13 @@ object DeviceStorageScanner {
                     return
                 }
                 cache.put(pending.pathKey, afterFingerprint, hash)
+                if (outcome.executableHeader && pending.extension !in setOf(
+                        ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
+                    )
+                ) {
+                    review++
+                    addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
+                }
                 recordYaraMatches(pending.file, outcome.yaraMatches)
                 if (pending.installedApk) appsHashed++ else filesHashed++
                 recordVerdict(pending.file, hash, pending.isApk, pending.preinstalledSystemApk)

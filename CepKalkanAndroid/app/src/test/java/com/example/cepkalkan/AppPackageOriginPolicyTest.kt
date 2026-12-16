@@ -28,13 +28,9 @@ class AppPackageOriginPolicyTest {
                 0, installingPackageName = "com.sec.android.app.samsungapps"
             )
         )
-        // An app that merely requests an installation through Play Store is
-        // not itself treated as Play-Store-installed; the recorded installer wins.
         assertFalse(
             AppPackageOriginPolicy.shouldSkipInstalledPackage(
-                0,
-                installingPackageName = "com.android.packageinstaller",
-                initiatingPackageName = "com.android.vending"
+                0, installingPackageName = "com.android.packageinstaller"
             )
         )
     }
