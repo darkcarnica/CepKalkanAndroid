@@ -2,6 +2,7 @@ package com.example.cepkalkan
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -37,6 +38,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
@@ -44,6 +46,11 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val databaseExecutor = Executors.newSingleThreadExecutor()
     private val auditExecutor = Executors.newSingleThreadExecutor()
+    private val taskExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var bilgeNativeHandle: Long = 0L
+    @Volatile private var bilgeTaskClassifier: BilgeTaskClassifier? = null
+    @Volatile private var bilgeDownloadFuture: Future<*>? = null
+    @Volatile private var isBilgeBusy = false
     private lateinit var status: TextView
     private lateinit var totalValue: TextView
     private lateinit var filesValue: TextView
@@ -63,6 +70,8 @@ class MainActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var progressDetails: TextView
     private lateinit var taskCommandInput: EditText
+    private lateinit var bilgeStatusText: TextView
+    private lateinit var bilgeModelButton: Button
     @Volatile private var cancelRequested = false
     private var isScanning = false
     private var pendingRestoreFile: File? = null
