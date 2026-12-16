@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var cancelButton: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var progressDetails: TextView
+    private lateinit var taskCommandInput: EditText
     @Volatile private var cancelRequested = false
     private var isScanning = false
     private var pendingRestoreFile: File? = null
@@ -181,6 +182,44 @@ class MainActivity : Activity() {
         overviewRow.addView(overviewText, LinearLayout.LayoutParams(0, -2, 1f))
         overview.addView(overviewRow)
         page.addView(overview)
+        page.addView(space(14))
+
+        // Task commands: actions only, no chat transcript or free-form model responses.
+        val taskPanel = card().apply { setPadding(dp(15), dp(14), dp(15), dp(14)) }
+        taskPanel.addView(label("GÖREV KOMUTU", 11f, mint, true))
+        taskPanel.addView(space(5))
+        taskPanel.addView(label(
+            "Türkçe komut yaz. Çeri yalnızca desteklenen güvenlik görevlerini çalıştırır; sohbet etmez.",
+            11f, muted, false
+        ))
+        taskPanel.addView(space(9))
+        taskCommandInput = EditText(this).apply {
+            hint = "Örn. Telefonumu derinlemesine tara"
+            setHintTextColor(muted)
+            setTextColor(white)
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 1
+            maxLines = 2
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.rgb(12, 24, 39), 12, Color.rgb(54, 76, 102))
+        }
+        taskPanel.addView(taskCommandInput, LinearLayout.LayoutParams(-1, -2))
+        taskPanel.addView(space(9))
+        val runTaskButton = Button(this).apply {
+            text = "GÖREVİ ÇALIŞTIR"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.rgb(5, 23, 34))
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(mint, 12)
+            setOnClickListener { executeTaskCommand(taskCommandInput.text?.toString().orEmpty()) }
+        }
+        taskPanel.addView(runTaskButton, LinearLayout.LayoutParams(-1, dp(45)))
+        taskPanel.addView(space(6))
+        taskPanel.addView(label("Örnek: Hızlı tara · Derin tara · URL kontrol et · Wi-Fi güvenliğini incele",
+            10f, muted, false))
+        page.addView(taskPanel)
         page.addView(space(14))
 
         // Smart scan panel
@@ -729,6 +768,111 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun executeTaskCommand(rawCommand: String) {
+        val resolution = CeriTaskIntentRouter.resolve(rawCommand)
+        when (resolution.intent) {
+            CeriTaskIntent.HELP -> {
+                status.text = "Desteklenen görevler"
+                details.text = """
+                    - Hızlı tarama: "Hızlı tara"
+                    - Derin tarama: "Telefonu baştan sona tara"
+                    - Akıllı tarama: "Telefonumu güvenlik açısından kontrol et"
+                    - Durdurma: "Taramayı durdur"
+                    - URL: "Bu bağlantıyı kontrol et https://..."
+                    - Wi-Fi: "Bağlı Wi-Fi ağını incele"
+                    - Uygulamalar: "Yüklü uygulamaları denetle"
+                    - Mesaj: "Bu SMS dolandırıcılık mı kontrol et"
+                    - İndirme koruması: "İndirme korumasını aç/kapat"
+                    - DNS koruması: "DNS korumasını aç/kapat"
+                    - Tehdit listeleri: "Tehdit listelerini güncelle"
+                    - APK: "APK dosyasını incele"
+                    - Karantina: "Karantinadaki dosyaları göster"
+
+                    Yalnızca açıkça desteklenen görevler çalıştırılır. Desteklenmeyen veya belirsiz komutlar işlem başlatmaz.
+                """.trimIndent()
+            }
+            CeriTaskIntent.SMART_SCAN -> {
+                if (isScanning || isAppAuditRunning) {
+                    details.text = "Başka bir tarama veya uygulama denetimi zaten çalışıyor."
+                } else {
+                    status.text = "Akıllı tarama görevi seçildi"
+                    startSmartScan()
+                }
+            }
+            CeriTaskIntent.QUICK_SCAN -> {
+                deepScanEnabled = false
+                getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit().putBoolean(KEY_DEEP_SCAN, false).apply()
+                updateScanModeButton()
+                if (isScanning) details.text = "Tarama zaten çalışıyor; yeni görev başlatılmadı."
+                else {
+                    status.text = "Hızlı tarama görevi seçildi"
+                    startScan(DeviceScanMode.QUICK)
+                }
+            }
+            CeriTaskIntent.DEEP_SCAN -> {
+                deepScanEnabled = true
+                getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit().putBoolean(KEY_DEEP_SCAN, true).apply()
+                updateScanModeButton()
+                if (isScanning) details.text = "Tarama zaten çalışıyor; yeni görev başlatılmadı."
+                else {
+                    status.text = "Derin tarama görevi seçildi"
+                    startScan(DeviceScanMode.DEEP)
+                }
+            }
+            CeriTaskIntent.STOP_SCAN -> {
+                if (isScanning) {
+                    cancelRequested = true
+                    cancelButton.text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
+                    cancelButton.isEnabled = false
+                    status.text = "Tarama güvenli şekilde durduruluyor…"
+                    details.text = "Durdurma isteği tarama motoruna iletildi."
+                } else {
+                    details.text = "Şu anda çalışan bir tarama yok."
+                }
+            }
+            CeriTaskIntent.CHECK_URL -> {
+                status.text = "Bağlantı kontrolü seçildi"
+                promptUrlCheck(resolution.extractedUrl.orEmpty())
+            }
+            CeriTaskIntent.WIFI_AUDIT -> {
+                status.text = "Wi-Fi güvenlik incelemesi başlatıldı"
+                inspectWifiSecurity()
+            }
+            CeriTaskIntent.APP_AUDIT -> {
+                status.text = "Yüklü uygulama denetimi seçildi"
+                runInstalledAppAudit()
+            }
+            CeriTaskIntent.MESSAGE_CHECK -> {
+                status.text = "Mesaj güvenlik kontrolü seçildi"
+                promptMessageCheck()
+            }
+            CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION -> setDownloadProtectionEnabled(true)
+            CeriTaskIntent.DISABLE_DOWNLOAD_PROTECTION -> setDownloadProtectionEnabled(false)
+            CeriTaskIntent.ENABLE_DNS_PROTECTION -> setLocalDnsFilterEnabled(true)
+            CeriTaskIntent.DISABLE_DNS_PROTECTION -> setLocalDnsFilterEnabled(false)
+            CeriTaskIntent.UPDATE_THREAT_DATABASE -> {
+                status.text = "Tehdit veritabanı güncellemesi başlatıldı"
+                refreshThreatDatabase(force = true)
+            }
+            CeriTaskIntent.SELECT_APK -> {
+                status.text = "APK incelemesi için dosya seç"
+                chooseApk()
+            }
+            CeriTaskIntent.OPEN_QUARANTINE -> {
+                status.text = "Karantina kayıtları açıldı"
+                showQuarantine()
+            }
+            CeriTaskIntent.UNSUPPORTED -> {
+                status.text = "Bu görev ayrı olarak desteklenmiyor"
+                details.text = "İstenen işlem güvenli biçimde eşleştirilemedi. Çeri yalnızca listelenen görevleri çalıştırır. Örneğin yalnızca İndirilenler klasörünü tarama ayrı bir tarama kapsamı olarak henüz bulunmuyor."
+            }
+            CeriTaskIntent.UNKNOWN -> {
+                status.text = "Komut eşleşmedi"
+                details.text = "Hiçbir işlem başlatılmadı. Desteklenen komutları görmek için 'komut yardımı' yaz."
+            }
+        }
+    }
+
     private fun startScan(mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK, includeAppAudit: Boolean = false) {
         if (isScanning) return
         if (!hasStorageAccess()) { showAccessExplanation(); return }
@@ -1077,11 +1221,24 @@ class MainActivity : Activity() {
     }
 
     private fun toggleDownloadProtection() {
-        if (DownloadProtectionService.isRunning(this)) {
+        setDownloadProtectionEnabled(!DownloadProtectionService.isRunning(this))
+    }
+
+    private fun setDownloadProtectionEnabled(enabled: Boolean) {
+        val running = DownloadProtectionService.isRunning(this)
+        if (!enabled) {
+            if (!running) {
+                details.text = "İndirme koruması zaten kapalı."
+                return
+            }
             startService(Intent(this, DownloadProtectionService::class.java).setAction(DownloadProtectionService.ACTION_STOP))
             details.text = "Çeri ortak dosya izlemeyi durduruyor."
             if (::downloadStatusBadge.isInitialized) downloadStatusBadge.text = "DURDURULUYOR"
             window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
+            return
+        }
+        if (running) {
+            details.text = "İndirme koruması zaten etkin."
             return
         }
         if (!hasStorageAccess()) {
@@ -1108,11 +1265,24 @@ class MainActivity : Activity() {
     }
 
     private fun toggleLocalDnsFilter() {
-        if (LocalDnsFilterVpnService.isRunning(this)) {
+        setLocalDnsFilterEnabled(!LocalDnsFilterVpnService.isRunning(this))
+    }
+
+    private fun setLocalDnsFilterEnabled(enabled: Boolean) {
+        val running = LocalDnsFilterVpnService.isRunning(this)
+        if (!enabled) {
+            if (!running) {
+                details.text = "DNS koruması zaten kapalı."
+                return
+            }
             startService(Intent(this, LocalDnsFilterVpnService::class.java).setAction(LocalDnsFilterVpnService.ACTION_STOP))
             details.text = "Çeri DNS koruması durduruluyor."
             if (::dnsStatusBadge.isInitialized) dnsStatusBadge.text = "DURDURULUYOR"
             window.decorView.postDelayed({ refreshProtectionBadges() }, 900L)
+            return
+        }
+        if (running) {
+            details.text = "DNS koruması zaten etkin."
             return
         }
         if (DomainBlocklist.count(this) == 0) {
