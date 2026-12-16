@@ -743,6 +743,7 @@ class MainActivity : Activity() {
         cancelButton.isEnabled = true
         cancelButton.text = "TARAMAYI DURDUR"
         progressBar.visibility = View.VISIBLE
+        progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressDetails.text = if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
         status.text = if (includeAppAudit) "Akıllı tarama başlatılıyor…" else if (mode == DeviceScanMode.DEEP) "Derin tarama başlatılıyor…" else "Hızlı tarama başlatılıyor…"
@@ -771,7 +772,10 @@ class MainActivity : Activity() {
                 scanButton.text = "YENİDEN AKILLI TARA  →"
                 cancelButton.visibility = View.GONE
                 cancelButton.isEnabled = true
+                // Stop the indeterminate animation on every terminal path (success, partial, cancel, or error).
+                progressBar.isIndeterminate = false
                 if (result == null) {
+                    progressBar.progress = 0
                     status.text = "Tarama tamamlanamadı"
                     progressDetails.text = "Tarama sırasında beklenmeyen bir hata oluştu."
                     details.text = "Tarama sırasında beklenmeyen bir hata oluştu."
