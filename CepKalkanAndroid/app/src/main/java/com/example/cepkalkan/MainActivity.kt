@@ -1712,8 +1712,13 @@ class MainActivity : Activity() {
                 }
             }
 
-            val flags = PackageManager.GET_PERMISSIONS or
-                if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
+            @Suppress("DEPRECATION")
+            val signingFlags = if (Build.VERSION.SDK_INT >= 28) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val flags = PackageManager.GET_PERMISSIONS or signingFlags
             val packageInfo = packageManager.getPackageArchiveInfo(temp.absolutePath, flags)
             val requested = packageInfo?.requestedPermissions?.toList().orEmpty()
             val noteworthyPermissions = setOf(
@@ -1732,12 +1737,18 @@ class MainActivity : Activity() {
                 "android.permission.ACCESS_FINE_LOCATION"
             )
             val sensitive = requested.filter { it in noteworthyPermissions }
-            val signerFingerprint = if (Build.VERSION.SDK_INT >= 28) {
-                packageInfo?.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()?.let { cert ->
-                    MessageDigest.getInstance("SHA-256").digest(cert)
+            @Suppress("DEPRECATION")
+            val signerCertificates = if (Build.VERSION.SDK_INT >= 28) {
+                packageInfo?.signingInfo?.apkContentsSigners?.toList()
+            } else {
+                packageInfo?.signatures?.toList()
+            }
+            val signerFingerprint = signerCertificates.orEmpty().mapNotNull { signature ->
+                runCatching {
+                    MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
                         .joinToString("") { "%02X".format(it) }
-                }
-            } else null
+                }.getOrNull()
+            }.distinct().sorted().takeIf { it.isNotEmpty() }?.joinToString(", ")
 
             val report = buildString {
                 appendLine("APK incelemesi")
