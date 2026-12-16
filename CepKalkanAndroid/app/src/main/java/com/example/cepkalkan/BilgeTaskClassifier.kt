@@ -18,7 +18,7 @@ internal class BilgeTaskClassifier(
     context: Context,
     private val nativeHandle: Long
 ) {
-    private val cacheFile = File(context.filesDir, "bilge_task_intents_q4km_v1.bin")
+    private val cacheFile = File(context.filesDir, "bilge_task_intents_q4km_v2.bin")
     private val prototypes: List<Prototype> = loadCachedPrototypes() ?: buildPrototypes().also(::savePrototypes)
 
     private data class Prototype(val intent: CeriTaskIntent, val vector: FloatArray)
@@ -66,25 +66,37 @@ internal class BilgeTaskClassifier(
     }
 
     private fun loadCachedPrototypes(): List<Prototype>? = runCatching {
-        if (!cacheFile.isFile) return null
+        if (!cacheFile.isFile || cacheFile.length() !in 1..MAX_CACHE_BYTES) return null
         DataInputStream(FileInputStream(cacheFile)).use { input ->
             if (input.readUTF() != CACHE_VERSION) return null
+            val expectedIntents = EXAMPLES.map { it.first }.toMutableSet()
             val count = input.readInt()
-            if (count != EXAMPLES.size) return null
+            if (count != expectedIntents.size) return null
             val loaded = ArrayList<Prototype>(count)
             repeat(count) {
-                val intent = CeriTaskIntent.valueOf(input.readUTF())
+                val intent = runCatching { CeriTaskIntent.valueOf(input.readUTF()) }.getOrNull()
+                    ?: return null
+                if (!expectedIntents.remove(intent)) return null
                 val size = input.readInt()
                 if (size != EMBEDDING_SIZE) return null
                 val values = FloatArray(size) { input.readFloat() }
+                if (values.any { !it.isFinite() }) return null
+                val norm = sqrt(values.sumOf { it.toDouble() * it })
+                if (!norm.isFinite() || norm !in 0.95..1.05) return null
                 loaded += Prototype(intent, values)
             }
+            if (expectedIntents.isNotEmpty() || input.read() != -1) return null
             loaded
         }
     }.getOrNull()
 
     private fun savePrototypes(values: List<Prototype>) {
+        require(values.size == EXAMPLES.size && values.all {
+            it.vector.size == EMBEDDING_SIZE && it.vector.all(Float::isFinite)
+        }) { "Bilge görev önbelleği geçersiz vektör içeriyor." }
+
         val temp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
+        val backup = File(cacheFile.parentFile, cacheFile.name + ".previous")
         DataOutputStream(FileOutputStream(temp)).use { output ->
             output.writeUTF(CACHE_VERSION)
             output.writeInt(values.size)
@@ -95,8 +107,18 @@ internal class BilgeTaskClassifier(
             }
             output.flush()
         }
-        if (cacheFile.exists()) cacheFile.delete()
-        temp.renameTo(cacheFile)
+        backup.delete()
+        val hadCache = cacheFile.exists()
+        if (hadCache && !cacheFile.renameTo(backup)) {
+            temp.delete()
+            throw IllegalStateException("Bilge görev önbelleği yedeklenemedi.")
+        }
+        if (!temp.renameTo(cacheFile)) {
+            if (hadCache) backup.renameTo(cacheFile)
+            temp.delete()
+            throw IllegalStateException("Bilge görev önbelleği kaydedilemedi.")
+        }
+        backup.delete()
     }
 
     private fun normalize(values: FloatArray) {
@@ -112,7 +134,8 @@ internal class BilgeTaskClassifier(
 
     companion object {
         private const val EMBEDDING_SIZE = 2048
-        private const val CACHE_VERSION = "bilge-q4km-llamacpp-20261211-v1"
+        private const val CACHE_VERSION = "bilge-q4km-llamacpp-20261211-v2"
+        private const val MAX_CACHE_BYTES = 512L * 1024L
         private const val SIMILARITY_PREFIX =
             "Yönerge: Anlamsal olarak benzer metni getirin\nSorgu: "
         private const val MIN_SIMILARITY = 0.72f

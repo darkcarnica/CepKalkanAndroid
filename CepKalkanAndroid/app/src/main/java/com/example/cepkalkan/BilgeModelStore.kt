@@ -9,18 +9,21 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Properties
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
 /**
- * Optional model file store. The GGUF is downloaded only after explicit user approval
- * and remains inside Çeri's private app directory (no shared-storage permission).
+ * Optional model file store. Downloads only after explicit user approval,
+ * verifies the Hugging Face LFS SHA-256 before activation, and keeps the model
+ * in Çeri's private app directory.
  */
 internal object BilgeModelStore {
     const val ATTRIBUTION = "Built with Bilge — Bilge ile geliştirilmiştir · bilge.gov.tr/license"
     const val SOURCE_NOTICE =
         "TÜBİTAK BİLGEM Bilge-Embedding-1B modelinden türetilmiş, risorc tarafından hazırlanmış resmî olmayan topluluk Q4_K_M nicemlemesidir. TÜBİTAK tarafından oluşturulmamış, test edilmemiş veya onaylanmamıştır."
+
     private const val MODEL_FILE = "risorc-Bilge-embedding-1B-Q4_K_M.gguf"
     private const val MODEL_URL =
         "https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF/resolve/main/risorc-Bilge-embedding-1B-Q4_K_M.gguf?download=true"
@@ -28,17 +31,32 @@ internal object BilgeModelStore {
     private const val MIN_FREE_DISK_BYTES = 1_200_000_000L
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    private data class RemoteModel(
+        val commit: String,
+        val sha256: String,
+        val size: Long
+    )
+
     fun modelFile(context: Context): File =
         File(File(context.filesDir, "bilge-models"), MODEL_FILE)
 
     fun modelExists(context: Context): Boolean {
         val file = modelFile(context)
-        return file.isFile && file.length() >= MIN_MODEL_BYTES && hasGgufHeader(file)
+        if (!file.isFile || file.length() < MIN_MODEL_BYTES || !hasGgufHeader(file)) return false
+        val verified = readMetadata(verifiedMetadataFile(file)) ?: return false
+        return verified.size == file.length()
     }
 
     fun hasEnoughFreeDisk(context: Context): Boolean {
         val stats = StatFs(context.filesDir.absolutePath)
         return stats.availableBytes >= MIN_FREE_DISK_BYTES
+    }
+
+    fun cancelDownload() {
+        activeConnection?.disconnect()
     }
 
     fun download(
@@ -47,17 +65,19 @@ internal object BilgeModelStore {
         onComplete: (Result<File>) -> Unit
     ): Future<*> {
         val destination = modelFile(context)
-        val directory = destination.parentFile ?: throw IllegalStateException("Bilge model folder is unavailable")
+        val directory = destination.parentFile
+            ?: throw IllegalStateException("Bilge model klasörü kullanılamıyor.")
         if (!directory.exists() && !directory.mkdirs()) {
-            throw IllegalStateException("Could not create Bilge model folder")
+            throw IllegalStateException("Bilge model klasörü oluşturulamadı.")
         }
         return executor.submit {
-            try {
+            val result = try {
                 downloadResumable(destination, onProgress)
-                onComplete(Result.success(destination))
-            } catch (error: Throwable) {
-                onComplete(Result.failure(error))
+                Result.success(destination)
+            } catch (error: Exception) {
+                Result.failure(error)
             }
+            onComplete(result)
         }
     }
 
@@ -65,88 +85,244 @@ internal object BilgeModelStore {
         destination: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ) {
+        val remote = resolveRemoteModel()
         val partial = File(destination.parentFile, destination.name + ".part")
-        var existing = partial.takeIf { it.isFile }?.length() ?: 0L
+        val partialMetadata = File(destination.parentFile, destination.name + ".part.properties")
 
-        if (existing > MIN_MODEL_BYTES) {
+        // Never append bytes from a previous model revision to a newer revision.
+        if (!partial.isFile || readMetadata(partialMetadata) != remote) {
             partial.delete()
-            existing = 0L
+            partialMetadata.delete()
+            writeMetadataAtomically(partialMetadata, remote)
+        }
+        downloadPinnedRevision(destination, partial, partialMetadata, remote, onProgress, restarted = false)
+    }
+
+    /**
+     * Hugging Face exposes the LFS SHA-256, exact size and immutable repository
+     * commit on the resolver response. Pin the subsequent download to that commit.
+     */
+    private fun resolveRemoteModel(): RemoteModel {
+        val connection = URL(MODEL_URL).openConnection() as HttpURLConnection
+        activeConnection = connection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 20_000
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "Ceri-Android")
+            connection.setRequestProperty("Range", "bytes=0-0")
+
+            val response = connection.responseCode
+            if (response !in 200..399) {
+                throw IllegalStateException("Hugging Face model bilgisi HTTP $response yanıtı verdi.")
+            }
+
+            val sha = (connection.getHeaderField("X-Linked-Etag")
+                ?: connection.getHeaderField("ETag"))
+                ?.trim()?.trim('"')?.removePrefix("sha256:")?.lowercase()
+            val size = connection.getHeaderField("X-Linked-Size")?.toLongOrNull()
+            val commit = connection.getHeaderField("X-Repo-Commit")?.lowercase()
+
+            require(sha != null && SHA256_PATTERN.matches(sha)) {
+                "Hugging Face güvenilir SHA-256 model özeti sağlamadı; indirme güvenlik için durduruldu."
+            }
+            require(size != null && size >= MIN_MODEL_BYTES) {
+                "Hugging Face model boyutu doğrulanamadı veya beklenenden küçük."
+            }
+            require(commit != null && COMMIT_PATTERN.matches(commit)) {
+                "Hugging Face değişmez model sürüm kimliği sağlamadı; indirme güvenlik için durduruldu."
+            }
+            return RemoteModel(commit, sha, size)
+        } finally {
+            connection.disconnect()
+            if (activeConnection === connection) activeConnection = null
+        }
+    }
+
+    private fun downloadPinnedRevision(
+        destination: File,
+        partial: File,
+        partialMetadata: File,
+        remote: RemoteModel,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+        restarted: Boolean
+    ) {
+        val existing = partial.takeIf { it.isFile }?.length() ?: 0L
+        if (existing > remote.size) {
+            partial.delete()
+            throw IllegalStateException("Kısmi model dosyasının boyutu beklenen sürümle uyuşmuyor.")
         }
 
-        var connection: HttpURLConnection? = null
+        val pinnedUrl = MODEL_URL.replace("/resolve/main/", "/resolve/${remote.commit}/")
+        val connection = URL(pinnedUrl).openConnection() as HttpURLConnection
+        activeConnection = connection
         try {
-            connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 20_000
-                readTimeout = 45_000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "Ceri-Android")
-                if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
-            }
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 45_000
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "Ceri-Android")
+            if (existing > 0L) connection.setRequestProperty("Range", "bytes=$existing-")
+
             val response = connection.responseCode
-            if (response == 416 && existing > 0) {
-                partial.delete()
+            if (response == 416 && existing > 0L && !restarted) {
                 connection.disconnect()
-                downloadResumable(destination, onProgress)
+                if (activeConnection === connection) activeConnection = null
+                partial.delete()
+                downloadPinnedRevision(
+                    destination, partial, partialMetadata, remote, onProgress, restarted = true
+                )
                 return
             }
-            if (response != HttpURLConnection.HTTP_OK && response != HttpURLConnection.HTTP_PARTIAL) {
-                throw IllegalStateException("Bilge indirme sunucusu HTTP $response yanıtı verdi")
+            if (response != HttpURLConnection.HTTP_OK &&
+                response != HttpURLConnection.HTTP_PARTIAL
+            ) {
+                throw IllegalStateException("Bilge indirme sunucusu HTTP $response yanıtı verdi.")
             }
 
-            val append = response == HttpURLConnection.HTTP_PARTIAL && existing > 0
-            if (!append && existing > 0) {
-                partial.delete()
-                existing = 0L
+            val append = response == HttpURLConnection.HTTP_PARTIAL && existing > 0L
+            if (response == HttpURLConnection.HTTP_PARTIAL && existing == 0L) {
+                throw IllegalStateException("Sunucu beklenmeyen kısmi model yanıtı verdi.")
             }
+            if (!append && existing > 0L) partial.delete()
+            val startingBytes = if (append) existing else 0L
 
-            val contentLength = connection.contentLengthLong.coerceAtLeast(0L)
-            val total = if (append) {
-                val contentRange = connection.getHeaderField("Content-Range")
-                val rangeTotal = contentRange?.substringAfterLast('/')?.toLongOrNull() ?: 0L
-                if (rangeTotal > 0) rangeTotal else existing + contentLength
-            } else {
-                contentLength
-            }
-
-            BufferedInputStream(connection.inputStream).use { input ->
-                BufferedOutputStream(FileOutputStream(partial, append)).use { output ->
-                    val buffer = ByteArray(256 * 1024)
-                    var downloaded = if (append) existing else 0L
-                    var lastReported = 0L
-                    while (true) {
-                        if (Thread.currentThread().isInterrupted) {
-                            throw InterruptedException("Bilge indirmesi kullanıcı tarafından durduruldu")
-                        }
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        if (downloaded - lastReported >= 2L * 1024L * 1024L) {
-                            onProgress(downloaded, total)
-                            lastReported = downloaded
-                        }
-                    }
-                    output.flush()
-                    onProgress(downloaded, total)
+            if (append) {
+                val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+                require(contentRange.startsWith("bytes $existing-")) {
+                    "İndirme devam aralığı sunucudan doğrulanamadı."
                 }
             }
 
-            if (partial.length() < MIN_MODEL_BYTES ||
-                (total > 0L && partial.length() != total) ||
-                !hasGgufHeader(partial)
-            ) {
-                throw IllegalStateException("İndirilen Bilge model dosyası eksik veya GGUF biçiminde değil")
+            FileOutputStream(partial, append).use { fileOutput ->
+                BufferedInputStream(connection.inputStream).use { input ->
+                    BufferedOutputStream(fileOutput).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        var downloaded = startingBytes
+                        var lastReported = startingBytes
+                        while (true) {
+                            if (Thread.currentThread().isInterrupted) {
+                                throw InterruptedException("Bilge indirmesi kullanıcı tarafından durduruldu.")
+                            }
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            if (downloaded - lastReported >= 2L * 1024L * 1024L) {
+                                onProgress(downloaded, remote.size)
+                                lastReported = downloaded
+                            }
+                        }
+                        output.flush()
+                        fileOutput.fd.sync()
+                        onProgress(downloaded, remote.size)
+                    }
+                }
             }
-            if (destination.exists() && !destination.delete()) {
-                throw IllegalStateException("Eski Bilge model dosyası değiştirilemedi")
+
+            require(partial.length() == remote.size) {
+                "İndirilen modelin boyutu doğrulanamadı; kısmi dosya korunuyor ve devam ettirilebilir."
             }
-            if (!partial.renameTo(destination)) {
-                throw IllegalStateException("Bilge model dosyası son konumuna taşınamadı")
+            require(hasGgufHeader(partial)) {
+                "İndirilen dosya geçerli GGUF başlığı taşımıyor."
             }
-            writeLocalSha256(destination)
+            val actualSha = sha256(partial)
+            if (actualSha != remote.sha256) {
+                partial.delete()
+                partialMetadata.delete()
+                throw SecurityException(
+                    "Bilge model SHA-256 doğrulaması başarısız. Dosya etkinleştirilmedi."
+                )
+            }
+
+            activateVerifiedModel(destination, partial, partialMetadata, remote)
         } finally {
-            connection?.disconnect()
+            connection.disconnect()
+            if (activeConnection === connection) activeConnection = null
+        }
+    }
+
+    private fun activateVerifiedModel(
+        destination: File,
+        partial: File,
+        partialMetadata: File,
+        remote: RemoteModel
+    ) {
+        val verified = verifiedMetadataFile(destination)
+        val temporaryVerified = File(destination.parentFile, destination.name + ".verified.tmp")
+        writeMetadataAtomically(temporaryVerified, remote)
+
+        val backup = File(destination.parentFile, destination.name + ".previous")
+        val verifiedBackup = File(destination.parentFile, destination.name + ".verified.previous")
+        backup.delete()
+        verifiedBackup.delete()
+
+        val hadDestination = destination.exists()
+        val hadVerified = verified.exists()
+        if (hadDestination && !destination.renameTo(backup)) {
+            temporaryVerified.delete()
+            throw IllegalStateException("Önceki Bilge modeli güvenli biçimde yedeklenemedi.")
+        }
+        if (hadVerified && !verified.renameTo(verifiedBackup)) {
+            if (hadDestination) backup.renameTo(destination)
+            temporaryVerified.delete()
+            throw IllegalStateException("Önceki Bilge doğrulama kaydı yedeklenemedi.")
+        }
+
+        if (!partial.renameTo(destination)) {
+            if (hadDestination) backup.renameTo(destination)
+            if (hadVerified) verifiedBackup.renameTo(verified)
+            temporaryVerified.delete()
+            throw IllegalStateException("Doğrulanmış Bilge modeli etkin konuma taşınamadı.")
+        }
+        if (!temporaryVerified.renameTo(verified)) {
+            destination.delete()
+            if (hadDestination) backup.renameTo(destination)
+            if (hadVerified) verifiedBackup.renameTo(verified)
+            throw IllegalStateException("Bilge model doğrulama kaydı etkinleştirilemedi.")
+        }
+
+        backup.delete()
+        verifiedBackup.delete()
+        partialMetadata.delete()
+    }
+
+    private fun verifiedMetadataFile(model: File): File =
+        File(model.parentFile, model.name + ".verified")
+
+    private fun readMetadata(file: File): RemoteModel? = runCatching {
+        if (!file.isFile || file.length() > 4096L) return null
+        val properties = Properties()
+        file.inputStream().use(properties::load)
+        val commit = properties.getProperty("commit")?.lowercase() ?: return null
+        val sha = properties.getProperty("sha256")?.lowercase() ?: return null
+        val size = properties.getProperty("size")?.toLongOrNull() ?: return null
+        if (!COMMIT_PATTERN.matches(commit) || !SHA256_PATTERN.matches(sha) || size < MIN_MODEL_BYTES) {
+            return null
+        }
+        RemoteModel(commit, sha, size)
+    }.getOrNull()
+
+    private fun writeMetadataAtomically(file: File, remote: RemoteModel) {
+        val temp = File(file.parentFile, file.name + ".tmp")
+        val properties = Properties().apply {
+            setProperty("commit", remote.commit)
+            setProperty("sha256", remote.sha256)
+            setProperty("size", remote.size.toString())
+        }
+        FileOutputStream(temp).use { output ->
+            properties.store(output, "Verified Hugging Face model metadata")
+            output.fd.sync()
+        }
+        if (file.exists() && !file.delete()) {
+            temp.delete()
+            throw IllegalStateException("Model doğrulama kaydı güncellenemedi.")
+        }
+        if (!temp.renameTo(file)) {
+            temp.delete()
+            throw IllegalStateException("Model doğrulama kaydı etkinleştirilemedi.")
         }
     }
 
@@ -162,17 +338,22 @@ internal object BilgeModelStore {
             }
         }.getOrDefault(false)
 
-    private fun writeLocalSha256(file: File) {
+    private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered(256 * 1024).use { input ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedException("SHA-256 doğrulaması kullanıcı tarafından durduruldu.")
+                }
                 val count = input.read(buffer)
                 if (count < 0) break
-                digest.update(buffer, 0, count)
+                if (count > 0) digest.update(buffer, 0, count)
             }
         }
-        val hex = digest.digest().joinToString("") { "%02x".format(it) }
-        File(file.parentFile, file.name + ".sha256").writeText("$hex  ${file.name}\n")
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
+
+    private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
+    private val COMMIT_PATTERN = Regex("[0-9a-f]{40}")
 }

@@ -829,6 +829,7 @@ class MainActivity : Activity() {
     private fun onBilgeModelButtonClicked() {
         val runningDownload = bilgeDownloadFuture
         if (runningDownload != null && !runningDownload.isDone) {
+            BilgeModelStore.cancelDownload()
             runningDownload.cancel(true)
             bilgeDownloadFuture = null
             isBilgeBusy = false

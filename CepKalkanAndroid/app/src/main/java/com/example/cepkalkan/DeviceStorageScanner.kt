@@ -75,7 +75,8 @@ data class DeviceScanSummary(
     val hashBufferMb: Int = 2,
     val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT,
     val preinstalledSystemApks: Int = 0,
-    val systemApksSkippedQuick: Int = 0
+    val systemApksSkippedQuick: Int = 0,
+    val storeInstalledAppsSkipped: Int = 0
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -85,7 +86,7 @@ data class DeviceScanSummary(
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen uygulama APK'sı: $appsHashed")
         appendLine("Kurulu fabrika/sistem uygulaması APK kaynağı: $preinstalledSystemApks")
-        appendLine("Mağazadan kurulmuş kullanıcı uygulamaları da kurulu-uygulama denetimine dahildir; yükleme kaynağı güvenlik kararı değildir.")
+        appendLine("Google Play / Samsung Galaxy Store üzerinden kurulan uygulamalar atlandı: $storeInstalledAppsSkipped")
         if (systemApksSkippedQuick > 0) {
             appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
         }
@@ -170,6 +171,7 @@ object DeviceStorageScanner {
         var apkUnverified = 0
         var preinstalledSystemApks = 0
         var systemApksSkippedQuick = 0
+        var storeInstalledAppsSkipped = 0
         var review = 0
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
@@ -460,7 +462,6 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
-                recordYaraMatches(pending.file, outcome.yaraMatches)
                 if (outcome.executableHeader && pending.extension !in setOf(
                         ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
                     )
@@ -471,11 +472,14 @@ object DeviceStorageScanner {
                 val afterFingerprint = try {
                     fileFingerprint(Os.stat(pending.file.absolutePath))
                 } catch (_: Exception) { null }
-                if (afterFingerprint != null && pending.beforeFingerprint == afterFingerprint) {
-                    cache.put(pending.pathKey, afterFingerprint, hash)
-                } else {
+                if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
+                    readErrors++
                     inventoryHadErrors = true
+                    addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
+                    return
                 }
+                cache.put(pending.pathKey, afterFingerprint, hash)
+                recordYaraMatches(pending.file, outcome.yaraMatches)
                 if (pending.installedApk) appsHashed++ else filesHashed++
                 recordVerdict(pending.file, hash, pending.isApk, pending.preinstalledSystemApk)
             } catch (_: SecurityException) {
@@ -573,8 +577,15 @@ object DeviceStorageScanner {
             try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
-            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags)) {
-                if (preinstalledSystemApp) preinstalledSystemApks++
+            if (preinstalledSystemApp) {
+                preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
+                continue
+            }
+            val (installer, initiator) = AppPackageOriginPolicy.installSource(
+                context.packageManager, app.packageName
+            )
+            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer, initiator)) {
+                storeInstalledAppsSkipped++
                 continue
             }
             for (path in apkPaths.distinct()) {
@@ -720,7 +731,8 @@ object DeviceStorageScanner {
             hashBufferMb = hashBufferMb,
             memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
             preinstalledSystemApks = preinstalledSystemApks,
-            systemApksSkippedQuick = systemApksSkippedQuick
+            systemApksSkippedQuick = systemApksSkippedQuick,
+            storeInstalledAppsSkipped = storeInstalledAppsSkipped
         )
     }
 
