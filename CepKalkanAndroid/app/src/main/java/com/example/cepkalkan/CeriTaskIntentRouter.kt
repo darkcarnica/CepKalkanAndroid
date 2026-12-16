@@ -76,7 +76,8 @@ object CeriTaskIntentRouter {
             return CeriTaskResolution(CeriTaskIntent.ENABLE_DNS_PROTECTION)
         }
 
-        if (containsAny(normalized, "derin tara", "derin tarama", "tam tarama", "tum dosyalari tara",
+        if (containsAny(normalized, "derin tara", "derin tarama", "derinlemesine tara",
+                "derinlemesine tarama", "telefonumu derinlemesine tara", "tam tarama", "tum dosyalari tara",
                 "butun dosyalari tara", "tum depolamayi tara", "bastan sona tara", "komple tara", "her seyi tara")) {
             return CeriTaskResolution(CeriTaskIntent.DEEP_SCAN)
         }
@@ -88,7 +89,7 @@ object CeriTaskIntentRouter {
         val extractedUrl = urlPattern.find(command)?.value?.trimEnd('.', ',', ';', ')', ']', '}', '!')
 
         if (containsAny(normalized, "tehdit listesini guncelle", "tehdit listelerini guncelle",
-                "veritabanini guncelle", "guvenlik veritabanini yenile")) {
+                "veritabanini guncelle", "tehdit veritabanini yenile", "guvenlik veritabanini yenile")) {
             return CeriTaskResolution(CeriTaskIntent.UPDATE_THREAT_DATABASE)
         }
 
