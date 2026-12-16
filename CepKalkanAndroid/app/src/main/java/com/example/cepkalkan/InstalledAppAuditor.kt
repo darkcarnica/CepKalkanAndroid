@@ -34,7 +34,9 @@ internal data class InstalledAppAuditReport(
     val errorCount: Int,
     val elapsedMillis: Long,
     val findings: List<InstalledAppFinding>,
-    val preinstalledSystemApps: Int = 0
+    val preinstalledSystemApps: Int = 0,
+    val storeInstalledAppsSkipped: Int = 0,
+    val cancelled: Boolean = false
 ) {
     fun toReport(): String = buildString {
         val generated = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale("tr", "TR")).apply {
@@ -44,6 +46,8 @@ internal data class InstalledAppAuditReport(
         appendLine("Rapor zamanı: ${generated}")
         appendLine("İncelenen uygulama: ${totalApps}")
         appendLine("Taranmadan atlanan sistem uygulaması: ${preinstalledSystemApps}")
+        appendLine("Google Play / Samsung Galaxy Store uygulaması olarak atlanan: ${storeInstalledAppsSkipped}")
+        if (cancelled) appendLine("Uygulama denetimi kullanıcı isteğiyle durduruldu; rapor kısmidir.")
         appendLine("Kullanıcı uygulamalarında yüksek risk sinyali: ${highRiskCount}")
         appendLine("Kullanıcı uygulamalarında inceleme önerisi: ${reviewCount}")
         appendLine("Kullanıcı uygulamalarında belirgin risk kombinasyonu bulunmayan: ${clearCount}")
@@ -52,7 +56,7 @@ internal data class InstalledAppAuditReport(
         appendLine()
         appendLine("ÖNEMLİ: Bu rapor izin ve paket yapılandırması sinyallerini değerlendirir. Tek başına virüs tespiti veya güvenlik garantisi değildir.")
         appendLine("İmza SHA-256 parmak izi yayıncı kimliğini karşılaştırmaya yarar; tek başına güvenilirlik kanıtı değildir.")
-        appendLine("Mağazadan kurulmuş kullanıcı uygulamaları da denetlenir; yükleme kaynağı tek başına güvenlik garantisi sayılmaz.")
+        appendLine("Google Play ve Samsung Galaxy Store üzerinden kurulan uygulamalar kapsam dışıdır. Diğer yükleme kaynakları güvenli oldukları anlamına gelmez.")
         appendLine("Android tarafından fabrika çıkışında yüklenmiş veya sistem güncellemesiyle yenilenmiş uygulamalar, olağan sistem izinleri nedeniyle şüpheli sayılmaz. Bu ayrım zararlı yazılım garantisi değildir; bilinen hash/YARA bulguları ayrı tarama akışında değerlendirilir.")
         appendLine()
 
@@ -105,7 +109,7 @@ internal object InstalledAppAuditor {
         "android.permission.SYSTEM_ALERT_WINDOW" to "Diğer uygulamaların üzerinde pencere"
     )
 
-    fun audit(context: Context): InstalledAppAuditReport {
+    fun audit(context: Context, isCancelled: () -> Boolean = { false }): InstalledAppAuditReport {
         val started = SystemClock.elapsedRealtime()
         val packageManager = context.packageManager
         val packages = installedPackages(packageManager)
@@ -115,9 +119,15 @@ internal object InstalledAppAuditor {
         var highCount = 0
         var reviewCount = 0
         var preinstalledSystemApps = 0
+        var storeInstalledAppsSkipped = 0
+        var cancelled = false
         val findings = mutableListOf<InstalledAppFinding>()
 
         packages.forEach { info ->
+            if (isCancelled()) {
+                cancelled = true
+                return@forEach
+            }
             val packageName = info.packageName ?: return@forEach
             if (packageName == context.packageName) return@forEach
             try {
@@ -126,11 +136,15 @@ internal object InstalledAppAuditor {
                     return@forEach
                 }
                 val flags = appInfo.flags
-                if (AppPackageOriginPolicy.shouldSkipInstalledPackage(flags)) {
+                if (AppPackageOriginPolicy.isPreinstalledSystemApp(flags)) {
                     preinstalledSystemApps++
                     return@forEach
                 }
-                val (installer, _) = AppPackageOriginPolicy.installSource(packageManager, packageName)
+                val installer = AppPackageOriginPolicy.installSource(packageManager, packageName)
+                if (AppPackageOriginPolicy.isTrustedStoreInstaller(installer)) {
+                    storeInstalledAppsSkipped++
+                    return@forEach
+                }
                 inspectedCount++
 
                 val requested = info.requestedPermissions?.toSet().orEmpty()
@@ -175,6 +189,7 @@ internal object InstalledAppAuditor {
             }
         }
 
+        cancelled = cancelled || isCancelled()
         val ordered = findings.sortedWith(
             compareByDescending<InstalledAppFinding> {
                 when (it.risk.level) {
@@ -194,7 +209,9 @@ internal object InstalledAppAuditor {
             errorCount = errors,
             elapsedMillis = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L),
             findings = ordered.take(MAX_REPORTED_APPS),
-            preinstalledSystemApps = preinstalledSystemApps
+            preinstalledSystemApps = preinstalledSystemApps,
+            storeInstalledAppsSkipped = storeInstalledAppsSkipped,
+            cancelled = cancelled
         )
     }
 

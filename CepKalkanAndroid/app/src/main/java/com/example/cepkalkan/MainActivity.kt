@@ -1238,13 +1238,22 @@ class MainActivity : Activity() {
                     runOnUiThread { updateProgress(p) }
                 }
             } catch (e: Exception) { null }
+            var appAuditCompleted = !includeAppAudit
+            var appAuditCancelled = false
             val appAuditReport = if (includeAppAudit && result != null && !result.cancelled && !cancelRequested) {
                 runOnUiThread {
                     status.text = "Yüklü uygulamaların güvenlik ayarları inceleniyor…"
                     progressDetails.text = "Dosya taraması bitti. Görünür uygulama izinleri ve paket ayarları kontrol ediliyor."
                 }
-                runCatching { InstalledAppAuditor.audit(applicationContext).toReport() }
-                    .getOrElse { "Yüklü uygulama denetimi tamamlanamadı: " + (it.message ?: it.javaClass.simpleName) }
+                runCatching {
+                    val audit = InstalledAppAuditor.audit(applicationContext) { cancelRequested }
+                    appAuditCancelled = audit.cancelled
+                    appAuditCompleted = !audit.cancelled && !cancelRequested
+                    audit.toReport()
+                }.getOrElse {
+                    appAuditCompleted = false
+                    "Yüklü uygulama denetimi tamamlanamadı: " + (it.message ?: it.javaClass.simpleName)
+                }
             } else null
             runOnUiThread {
                 isScanning = false
@@ -1264,17 +1273,22 @@ class MainActivity : Activity() {
                     protectionStatusLabel.text = "TARAMA BAŞARISIZ"
                     protectionStatusSub.text = "Ayrıntılar ve hata bilgisi kontrol edilmeli."
                 } else {
+                    val userCancelled = result.cancelled || appAuditCancelled || cancelRequested
+                    val overallPartial = result.isPartial || !appAuditCompleted || userCancelled
                     status.text = when {
-                        result.cancelled -> "Tarama durduruldu"
-                        result.storageInventoryComplete && includeAppAudit -> "Akıllı tarama tamamlandı"
-                        result.storageInventoryComplete -> "Depolama taraması tamamlandı"
-                        else -> "Tarama kısmi tamamlandı"
+                        userCancelled -> "Tarama durduruldu"
+                        overallPartial && includeAppAudit -> "Akıllı tarama kısmi tamamlandı"
+                        overallPartial -> "Tarama kısmi tamamlandı"
+                        includeAppAudit -> "Akıllı tarama tamamlandı"
+                        else -> "Depolama taraması tamamlandı"
                     }
-                    progressBar.progress = if (result.isPartial) {
-                        0
-                    } else 100
-                    progressDetails.text = if (result.isPartial) {
-                        "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
+                    progressBar.progress = if (overallPartial) 0 else 100
+                    progressDetails.text = if (overallPartial) {
+                        if (appAuditCancelled || (includeAppAudit && !appAuditCompleted)) {
+                            "Uygulama denetimi tamamlanmadan durdu veya hata verdi. Ayrıntılar raporda."
+                        } else {
+                            "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
+                        }
                     } else if (result.mode == DeviceScanMode.QUICK) {
                         "Hızlı tarama tamamlandı. Kapsam ve atlanan dosya sayısı sonuç raporunda."
                     } else {
@@ -1285,16 +1299,16 @@ class MainActivity : Activity() {
                     matchValue.text = result.matches.toString()
                     details.text = result.report() + (appAuditReport?.let { "\n\n" + it } ?: "")
                     val completedAt = System.currentTimeMillis()
-                    if (!result.isPartial) {
+                    if (!overallPartial) {
                         getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
                             .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
                     }
                     protectionStatusLabel.text = when {
                         result.matches > 0 || result.apkThreats > 0 -> "TEHDİT EŞLEŞMESİ BULUNDU"
-                        result.isPartial -> "KISMİ TARAMA TAMAMLANDI"
+                        overallPartial -> "KISMİ TARAMA TAMAMLANDI"
                         else -> "SON TARAMA TAMAMLANDI"
                     }
-                    protectionStatusSub.text = if (result.isPartial) {
+                    protectionStatusSub.text = if (overallPartial) {
                         "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Bilinen hash eşleşmesi: " + result.matches
                     } else {
                         "Son kontrol: " + formatLastScan(completedAt) +
