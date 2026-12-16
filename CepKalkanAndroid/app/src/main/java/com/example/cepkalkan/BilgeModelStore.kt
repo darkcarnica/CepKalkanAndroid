@@ -18,9 +18,9 @@ import java.util.concurrent.Future
  * and remains inside Çeri's private app directory (no shared-storage permission).
  */
 internal object BilgeModelStore {
-    const val ATTRIBUTION = "Built with Bilge — Bilge ile geliştirilmiştir."
+    const val ATTRIBUTION = "Built with Bilge — Bilge ile geliştirilmiştir · bilge.gov.tr/license"
     const val SOURCE_NOTICE =
-        "Unofficial community Q4_K_M quantization by risorc; derived from TÜBİTAK BİLGEM Bilge-embedding-1B. Not an official TÜBİTAK release."
+        "TÜBİTAK BİLGEM Bilge-Embedding-1B modelinden türetilmiş, risorc tarafından hazırlanmış resmî olmayan topluluk Q4_K_M nicemlemesidir. TÜBİTAK tarafından oluşturulmamış, test edilmemiş veya onaylanmamıştır."
     private const val MODEL_FILE = "risorc-Bilge-embedding-1B-Q4_K_M.gguf"
     private const val MODEL_URL =
         "https://huggingface.co/risorc/risorc-Bilge-embedding-1B-GGUF/resolve/main/risorc-Bilge-embedding-1B-Q4_K_M.gguf?download=true"
