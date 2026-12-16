@@ -1,5 +1,5 @@
 name: Çeri Android Test and Google Play Bundle
-run-name: Çeri Android 1.3.1 – Android 8 (API 26) to Android 17 (API 37)
+run-name: Çeri Android 1.4.0 – Bilge görev sistemi · Android 8 (API 26) to Android 17 (API 37)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -162,7 +162,7 @@ jobs:
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.1-android17-test-apk
+          name: Ceri-1.4.0-bilge-android17-test-apk
           path: CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -208,7 +208,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.1-stable-signed-release-apk
+          name: Ceri-1.4.0-stable-signed-release-apk
           path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -231,7 +231,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.1-google-play-aab
+          name: Ceri-1.4.0-google-play-aab
           path: CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -271,7 +271,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.1-android8-api26-test-reports
+          name: Ceri-1.4.0-android8-api26-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
@@ -299,7 +299,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.1-android17-api37-test-reports
+          name: Ceri-1.4.0-android17-api37-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
@@ -312,3 +312,22 @@ jobs:
         run: |
           echo "::error::Google Play AAB was not produced because the repository signing secrets are missing or invalid. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD as Repository secrets, then rerun this workflow."
           exit 1
+
+      - name: Publish Çeri 1.4.0 GitHub Release
+        if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk"
+          AAB="CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          gh release create "v1.4.0" \
+            "$APK#Ceri-1.4.0.apk" \
+            "$AAB#Ceri-1.4.0.aab" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Çeri 1.4.0" \
+            --notes "Çeri 1.4.0 — Bilge destekli, sohbet etmeyen Türkçe görev yönlendirmesi. Android 8 (API 26) ve Android 17 (API 37) doğrulama testleri başarılı. Bilge modeli isteğe bağlı indirilir; desteklenmeyen cihazlarda sabit komut yönlendirmesi kullanılabilir."
