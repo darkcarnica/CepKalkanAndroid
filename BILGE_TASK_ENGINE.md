@@ -14,6 +14,10 @@
 - Bilge tokenizer desteği içeren sabit llama.cpp commit'i kullanılır: `5303dd9c7bf2ce61248dff810d091d7b5a5b9f89`. Bu commit'in altına inilmemelidir.
 - Embedding boyutu 2048, bağlam sınırı uygulamada 512 token, pooling MEAN ve attention NON_CAUSAL olarak ayarlanır.
 - Görev örnekleri vektörleri uygulamanın özel alanında önbelleğe alınır.
+- Model resolution is pinned to the immutable Hugging Face repository commit returned by the Hub; the returned LFS SHA-256 and exact byte length are checked before activation.
+- An interrupted download resumes only when its partial-file metadata matches the same model commit, SHA-256 and expected size.
+- The completed model is SHA-256 checked again immediately before native memory mapping. If verification fails, the verification marker is invalidated and the model is not loaded.
+- A model with an invalid or missing verification marker is treated as not installed and must be downloaded and verified again.
 
 ## Güvenlik sınırları
 
