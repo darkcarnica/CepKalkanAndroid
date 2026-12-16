@@ -972,7 +972,9 @@ class MainActivity : Activity() {
                         bilgeStatusText.text = "Bilge modeli yüklendi · görev örnekleri hazırlanıyor…"
                     }
                 }
-                val classifier = BilgeTaskClassifier(applicationContext, handle)
+                val classifier = BilgeTaskClassifier(applicationContext, handle) {
+                    isFinishing || isDestroyed
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) {
                         BilgeEmbeddingNative.nativeReleaseModel(handle)

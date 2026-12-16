@@ -16,9 +16,10 @@ import kotlin.math.sqrt
  */
 internal class BilgeTaskClassifier(
     context: Context,
-    private val nativeHandle: Long
+    private val nativeHandle: Long,
+    private val shouldCancel: () -> Boolean = { false }
 ) {
-    private val cacheFile = File(context.filesDir, "bilge_task_intents_q4km_v2.bin")
+    private val cacheFile = File(context.filesDir, "bilge_task_intents_q4km_v3.bin")
     private val prototypes: List<Prototype> = loadCachedPrototypes() ?: buildPrototypes().also(::savePrototypes)
 
     private data class Prototype(val intent: CeriTaskIntent, val vector: FloatArray)
@@ -27,6 +28,7 @@ internal class BilgeTaskClassifier(
         val normalizedFallback = CeriTaskIntentRouter.resolve(command)
         if (normalizedFallback.intent != CeriTaskIntent.UNKNOWN) return normalizedFallback
 
+        checkActive()
         val query = BilgeEmbeddingNative.nativeEmbed(nativeHandle, SIMILARITY_PREFIX + command.trim())
         if (query.size != EMBEDDING_SIZE || prototypes.isEmpty()) return null
 
@@ -44,7 +46,9 @@ internal class BilgeTaskClassifier(
     private fun buildPrototypes(): List<Prototype> {
         val output = mutableListOf<Prototype>()
         for ((intent, phrases) in EXAMPLES) {
+            checkActive()
             val vectors = phrases.map { phrase ->
+                checkActive()
                 BilgeEmbeddingNative.nativeEmbed(nativeHandle, SIMILARITY_PREFIX + phrase)
                     .takeIf { it.size == EMBEDDING_SIZE }
                     ?: throw IllegalStateException("Bilge görev örneği vektöre dönüştürülemedi: $intent")
@@ -56,7 +60,14 @@ internal class BilgeTaskClassifier(
             normalize(average)
             output += Prototype(intent, average)
         }
+        checkActive()
         return output
+    }
+
+    private fun checkActive() {
+        if (Thread.currentThread().isInterrupted || shouldCancel()) {
+            throw InterruptedException("Bilge görev örneği hazırlığı iptal edildi.")
+        }
     }
 
     private fun loadCachedPrototypes(): List<Prototype>? = runCatching {
@@ -86,7 +97,9 @@ internal class BilgeTaskClassifier(
 
     private fun savePrototypes(values: List<Prototype>) {
         require(values.size == EXAMPLES.size && values.all {
-            it.vector.size == EMBEDDING_SIZE && it.vector.all(Float::isFinite)
+            it.vector.size == EMBEDDING_SIZE &&
+                it.vector.all(Float::isFinite) &&
+                sqrt(it.vector.sumOf { value -> value.toDouble() * value }) in 0.95..1.05
         }) { "Bilge görev önbelleği geçersiz vektör içeriyor." }
 
         val temp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
@@ -117,7 +130,10 @@ internal class BilgeTaskClassifier(
 
     private fun normalize(values: FloatArray) {
         val norm = sqrt(values.sumOf { it.toDouble() * it })
-        if (norm > 0.0) for (i in values.indices) values[i] = (values[i] / norm).toFloat()
+        require(norm.isFinite() && norm > 1e-12) {
+            "Bilge görev örneği geçerli bir embedding vektörü üretmedi."
+        }
+        for (i in values.indices) values[i] = (values[i] / norm).toFloat()
     }
 
     private fun dot(a: FloatArray, b: FloatArray): Float {
@@ -128,7 +144,7 @@ internal class BilgeTaskClassifier(
 
     companion object {
         private const val EMBEDDING_SIZE = 2048
-        private const val CACHE_VERSION = "bilge-q4km-llamacpp-20261211-v2"
+        private const val CACHE_VERSION = "bilge-q4km-llamacpp-20261211-v3"
         private const val MAX_CACHE_BYTES = 512L * 1024L
         private const val SIMILARITY_PREFIX =
             "Yönerge: Anlamsal olarak benzer metni getirin\nSorgu: "
