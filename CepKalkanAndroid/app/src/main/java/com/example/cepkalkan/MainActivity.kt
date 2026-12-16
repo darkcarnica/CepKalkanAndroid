@@ -258,7 +258,13 @@ class MainActivity : Activity() {
         }
         bilgePanel.addView(bilgeModelButton, LinearLayout.LayoutParams(-1, dp(43)))
         bilgePanel.addView(space(5))
-        bilgePanel.addView(label(BilgeModelStore.ATTRIBUTION, 9f, muted, false))
+        bilgePanel.addView(label(BilgeModelStore.ATTRIBUTION, 9f, muted, false).apply {
+            setOnClickListener {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bilge.gov.tr/license")))
+                }
+            }
+        })
         page.addView(bilgePanel)
         page.addView(space(14))
 
