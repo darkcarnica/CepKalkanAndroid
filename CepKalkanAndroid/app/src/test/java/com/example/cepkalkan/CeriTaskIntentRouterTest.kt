@@ -61,6 +61,16 @@ class CeriTaskIntentRouterTest {
     }
 
     @Test
+    fun doesNotBroadenDownloadFolderRequestsToWholeDeviceScans() {
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Sadece indirilen dosyaları tara").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Telefonumu güvenlik açısından kontrol et, yalnızca indirilenleri").intent)
+        assertEquals(CeriTaskIntent.UNSUPPORTED,
+            CeriTaskIntentRouter.resolve("Download klasörünü tara").intent)
+    }
+
+    @Test
     fun doesNotExecuteDestructiveOrUnknownCommands() {
         assertEquals(CeriTaskIntent.UNSUPPORTED, CeriTaskIntentRouter.resolve("Bu dosyayı sil").intent)
         assertEquals(CeriTaskIntent.UNKNOWN, CeriTaskIntentRouter.resolve("Merhaba nasılsın").intent)
