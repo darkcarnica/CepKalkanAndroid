@@ -258,7 +258,10 @@ class MainActivity : Activity() {
         }
         bilgePanel.addView(bilgeModelButton, LinearLayout.LayoutParams(-1, dp(43)))
         bilgePanel.addView(space(5))
-        bilgePanel.addView(label(BilgeModelStore.ATTRIBUTION, 9f, muted, false).apply {
+        bilgePanel.addView(label(BilgeModelStore.ATTRIBUTION, 11f, mint, true).apply {
+            setPadding(dp(4), dp(7), dp(4), dp(4))
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            contentDescription = "Built with Bilge lisans ve atıf bilgilerini aç"
             setOnClickListener {
                 runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://bilge.gov.tr/license")))
