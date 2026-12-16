@@ -821,7 +821,77 @@ class MainActivity : Activity() {
     }
 
     private fun executeTaskCommand(rawCommand: String) {
-        val resolution = CeriTaskIntentRouter.resolve(rawCommand)
+        val direct = CeriTaskIntentRouter.resolve(rawCommand)
+        if (direct.intent != CeriTaskIntent.UNKNOWN) {
+            dispatchTaskResolution(direct)
+            return
+        }
+
+        val classifier = bilgeTaskClassifier
+        if (classifier == null) {
+            dispatchTaskResolution(CeriTaskResolution(CeriTaskIntent.UNKNOWN))
+            return
+        }
+        if (isBilgeBusy) {
+            details.text = "Bilge şu anda başka bir komutu değerlendiriyor."
+            return
+        }
+
+        isBilgeBusy = true
+        status.text = "Bilge komutun anlamını eşleştiriyor…"
+        details.text = "Bilge yalnızca Çeri'nin izin verilen görev listesinden seçim yapabilir. Görev başlamadan önce senden onay istenecek."
+        taskExecutor.execute {
+            val candidate = runCatching { classifier.classify(rawCommand) }.getOrNull()
+            runOnUiThread {
+                isBilgeBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                if (candidate == null ||
+                    candidate.intent == CeriTaskIntent.UNKNOWN ||
+                    candidate.intent == CeriTaskIntent.UNSUPPORTED ||
+                    candidate.intent == CeriTaskIntent.HELP
+                ) {
+                    status.text = "Bilge güvenilir bir görev eşleşmesi bulamadı"
+                    details.text = "Hiçbir işlem başlatılmadı. Komutu daha açık yaz veya desteklenen görevler için 'komut yardımı' yaz."
+                    return@runOnUiThread
+                }
+
+                val taskName = describeTaskIntent(candidate.intent)
+                AlertDialog.Builder(this)
+                    .setTitle("Bilge görev önerisi")
+                    .setMessage(
+                        "Komutun şu görevle eşleşti:\n\n$taskName\n\n" +
+                            "Bilge yalnızca görev önerir. Çeri bu işlemi sen onayladıktan sonra başlatacak."
+                    )
+                    .setNegativeButton("İptal", null)
+                    .setPositiveButton("Görevi çalıştır") { _, _ ->
+                        dispatchTaskResolution(candidate)
+                    }
+                    .show()
+            }
+        }
+    }
+
+    private fun describeTaskIntent(intent: CeriTaskIntent): String = when (intent) {
+        CeriTaskIntent.SMART_SCAN -> "Akıllı tarama"
+        CeriTaskIntent.QUICK_SCAN -> "Hızlı tarama"
+        CeriTaskIntent.DEEP_SCAN -> "Derin tarama"
+        CeriTaskIntent.STOP_SCAN -> "Çalışan taramayı durdurma"
+        CeriTaskIntent.CHECK_URL -> "Bağlantı güvenlik kontrolü"
+        CeriTaskIntent.WIFI_AUDIT -> "Wi-Fi güvenlik denetimi"
+        CeriTaskIntent.APP_AUDIT -> "Yüklü uygulama denetimi"
+        CeriTaskIntent.MESSAGE_CHECK -> "Mesaj güvenlik kontrolü"
+        CeriTaskIntent.ENABLE_DOWNLOAD_PROTECTION -> "İndirme korumasını açma"
+        CeriTaskIntent.DISABLE_DOWNLOAD_PROTECTION -> "İndirme korumasını kapatma"
+        CeriTaskIntent.ENABLE_DNS_PROTECTION -> "DNS korumasını açma"
+        CeriTaskIntent.DISABLE_DNS_PROTECTION -> "DNS korumasını kapatma"
+        CeriTaskIntent.UPDATE_THREAT_DATABASE -> "Tehdit veritabanını güncelleme"
+        CeriTaskIntent.SELECT_APK -> "APK dosyası inceleme"
+        CeriTaskIntent.OPEN_QUARANTINE -> "Karantina kayıtlarını açma"
+        else -> "Desteklenmeyen görev"
+    }
+
+    private fun dispatchTaskResolution(resolution: CeriTaskResolution) {
         when (resolution.intent) {
             CeriTaskIntent.HELP -> {
                 status.text = "Desteklenen görevler"
@@ -840,7 +910,7 @@ class MainActivity : Activity() {
                     - APK: "APK dosyasını incele"
                     - Karantina: "Karantinadaki dosyaları göster"
 
-                    Yalnızca açıkça desteklenen görevler çalıştırılır. Desteklenmeyen veya belirsiz komutlar işlem başlatmaz.
+                    Bilge modeli etkinse, belirsiz Türkçe komutları bu görevlerle eşleştirmeye yardımcı olur. Bilge sohbet etmez; önerdiği her görev için onay ister.
                 """.trimIndent()
             }
             CeriTaskIntent.SMART_SCAN -> {
@@ -920,7 +990,11 @@ class MainActivity : Activity() {
             }
             CeriTaskIntent.UNKNOWN -> {
                 status.text = "Komut eşleşmedi"
-                details.text = "Hiçbir işlem başlatılmadı. Desteklenen komutları görmek için 'komut yardımı' yaz."
+                details.text = if (bilgeTaskClassifier == null) {
+                    "Bilge modeli etkin değil; temel komut eşleştirmesi kullanılıyor. Belirsiz komutlarda işlem başlatılmadı."
+                } else {
+                    "Bilge bu komutu desteklenen bir görevle yeterli güven düzeyinde eşleştiremedi. Hiçbir işlem başlatılmadı."
+                }
             }
         }
     }
