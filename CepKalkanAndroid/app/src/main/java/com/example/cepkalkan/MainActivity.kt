@@ -230,6 +230,36 @@ class MainActivity : Activity() {
         taskPanel.addView(label("Örnek: Hızlı tara · Derin tara · URL kontrol et · Wi-Fi güvenliğini incele",
             10f, muted, false))
         page.addView(taskPanel)
+        page.addView(space(10))
+
+        // Optional Bilge semantic matching. There is no chat or text generation.
+        val bilgePanel = card().apply { setPadding(dp(15), dp(13), dp(15), dp(13)) }
+        bilgePanel.addView(label("BİLGE · ANLAMSAL GÖREV EŞLEŞTİRME", 11f, mint, true))
+        bilgePanel.addView(space(5))
+        bilgePanel.addView(label(
+            "İsteğe bağlı, cihaz üzerinde Türkçe komut benzerliği. Sohbet etmez ve kendi başına işlem yapmaz. Model yoksa temel komutlar çalışmaya devam eder.",
+            11f, muted, false
+        ))
+        bilgePanel.addView(space(7))
+        bilgeStatusText = label(
+            if (BilgeModelStore.modelExists(this)) "Bilge modeli kurulu · henüz yüklenmedi."
+            else "Bilge kapalı · temel komut yönlendirmesi etkin.",
+            10f, muted, false
+        )
+        bilgePanel.addView(bilgeStatusText)
+        bilgePanel.addView(space(8))
+        bilgeModelButton = Button(this).apply {
+            text = "BİLGE MODELİNİ İNDİR / AÇ"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(white)
+            background = rounded(Color.rgb(35, 65, 91), 12, Color.rgb(58, 104, 137))
+            setOnClickListener { onBilgeModelButtonClicked() }
+        }
+        bilgePanel.addView(bilgeModelButton, LinearLayout.LayoutParams(-1, dp(43)))
+        bilgePanel.addView(space(5))
+        bilgePanel.addView(label(BilgeModelStore.ATTRIBUTION, 9f, muted, false))
+        page.addView(bilgePanel)
         page.addView(space(14))
 
         // Smart scan panel
