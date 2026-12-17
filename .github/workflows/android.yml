@@ -271,6 +271,36 @@ jobs:
             echo "::notice::KVM is unavailable; the emulator is using the software CPU emulation (TCG) fallback."
           fi
 
+      - name: Preinstall and verify Android Emulator with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            echo "Installing Android Emulator package (attempt $attempt/5)…"
+            if "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "emulator" --channel=0 &&
+               [[ -x "$ANDROID_HOME/emulator/emulator" ]] &&
+               "$ANDROID_HOME/emulator/emulator" -version; then
+              echo "Android Emulator package is installed and executable."
+              exit 0
+            fi
+
+            echo "::warning::Android Emulator package installation/verification failed on attempt $attempt."
+            # Clear only SDK Manager's temporary download/extraction directories;
+            # preserve already installed SDK packages and system images.
+            rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/temp"
+            if [[ "$attempt" -lt 5 ]]; then
+              sleep "$((attempt * 10))"
+            fi
+          done
+
+          echo "::error::Android Emulator could not be installed and verified after five attempts."
+          exit 1
+
       - name: Run instrumentation tests on Android 8 (API 26)
         id: native-tests-api26
         uses: reactivecircus/android-emulator-runner@v2
@@ -297,6 +327,7 @@ jobs:
           retention-days: 14
 
       - name: Run instrumentation tests on Android 17 (API 37)
+        if: always()
         id: native-tests-api37
         uses: reactivecircus/android-emulator-runner@v2
         with:
