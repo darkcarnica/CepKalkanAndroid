@@ -10,6 +10,13 @@ Bu sürüm, Çeri'nin Bilgi Tabanı ekranını Hugging Face üzerinde çalışan
 - Search kimlik doğrulaması: X-Ceri-Api-Key HTTP başlığı.
 - Gövde: JSON { "query": "...", "top_k": 3 }
 
+## API anahtarı biçimi ve eşitleme
+
+- İstemci anahtarı 20-512 karakterlik URL-safe ASCII metni olmalıdır: yalnızca harf, rakam, kısa çizgi (-) ve alt çizgi (_).
+- Hugging Face Space Secret `CERI_API_KEY` ile GitHub Repository Secret `CERI_CLOUD_TEST_API_KEY` aynı değeri taşımalıdır.
+- Anahtarı PowerShell'de oluştururken Base64URL biçimine dönüştürün; baştaki/sondaki boşlukları veya komut satırı metnini değere kopyalamayın.
+- Türkçe karakter veya görünmeyen boşluk içeren değerler HTTP başlığında gönderilemez; uygulama bunları kaydetmeyi reddeder.
+
 ## Android güvenliği
 
 - API URL'si HTTPS kullanır; release manifestindeki usesCleartextTraffic=false korunur.
