@@ -146,5 +146,8 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        print(f"FAIL: {exc}", file=sys.stderr)
+        # Always emit an ASCII-safe diagnostic. Some wrapped CI streams still
+        # expose a latin-1 encoder even when Python UTF-8 mode is enabled.
+        diagnostic = str(exc).encode("ascii", errors="backslashreplace").decode("ascii")
+        print(f"FAIL: {diagnostic}", file=sys.stderr)
         raise SystemExit(1)
