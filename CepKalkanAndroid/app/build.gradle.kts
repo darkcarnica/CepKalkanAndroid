@@ -4,7 +4,9 @@ plugins {
 
 val ceriKeystorePath = System.getenv("CERI_KEYSTORE_PATH")
 val ceriKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-val hasCeriSigning = !ceriKeystorePath.isNullOrBlank() && !ceriKeystorePassword.isNullOrBlank()
+val ceriKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasCeriSigning = !ceriKeystorePath.isNullOrBlank() &&
+    !ceriKeystorePassword.isNullOrBlank() && !ceriKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.example.cepkalkan"
@@ -37,7 +39,7 @@ android {
                 storeFile = file(ceriKeystorePath!!)
                 storePassword = ceriKeystorePassword
                 keyAlias = "ceri-release"
-                keyPassword = ceriKeystorePassword
+                keyPassword = ceriKeyPassword
             }
         }
     }
