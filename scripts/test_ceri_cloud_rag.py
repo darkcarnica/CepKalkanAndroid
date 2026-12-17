@@ -14,9 +14,9 @@ BASE_URL = "https://darkcarnica-cepkalkanceri.hf.space"
 CONNECT_TIMEOUT_SECONDS = 30
 SEARCH_TIMEOUT_SECONDS = 600
 QUERIES = (
-    ("SMS izinleri hangi durumda güvenlik riski oluşturur?", ("sms", "izin")),
-    ("APK dosyasının dijital imzası neden kontrol edilmelidir?", ("apk", "imza")),
-    ("YARA-X eşleşmesi bulunduğunda dosya otomatik silinmeli midir?", ("yara", "sil", "karantina")),
+    ("SMS izinleri hangi durumda güvenlik riski oluşturur?", ("sms", "mesaj", "izin")),
+    ("APK dosyasının dijital imzası neden kontrol edilmelidir?", ("apk", "imza", "signature")),
+    ("YARA-X eşleşmesi bulunduğunda dosya otomatik silinmeli midir?", ("yara", "karantina", "silin", "silme")),
 )
 
 
@@ -103,12 +103,28 @@ def main() -> int:
             if isinstance(item, dict) and isinstance(item.get("content"), str)
         ).casefold()
         relevant = any(term.casefold() in corpus for term in expected_terms)
-        relevance_note = "keyword signal present" if relevant else "CHECK: expected topic keywords not found"
+        if not relevant:
+            raise RuntimeError(
+                f"Query {index} returned results, but none contained an expected topic signal."
+            )
         print(
             f"PASS: query {index}; results={len(results)}; "
-            f"top_source={source}; similarity={float(similarity):.4f}; {relevance_note}"
+            f"top_source={source}; similarity={float(similarity):.4f}; topic signal present"
         )
 
+    print("Checking Bilge model state after retrieval…")
+    final_health = request_json(
+        f"{BASE_URL}/health",
+        timeout=CONNECT_TIMEOUT_SECONDS,
+    )
+    if final_health.get("model_loaded") is not True:
+        raise RuntimeError(
+            "Search requests completed, but /health does not report model_loaded=true."
+        )
+    print(
+        "PASS: model_loaded=true after retrieval; "
+        f"indexed_chunks={final_health.get('indexed_chunks', 0)}"
+    )
     print("PASS: authenticated Bilge retrieval API smoke tests completed.")
     return 0
 
