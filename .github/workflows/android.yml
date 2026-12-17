@@ -49,7 +49,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE"
           keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$INFO" 2>&1
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$INFO")"
-          EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
+          EXPECTED_CERT_SHA256="773155AC8B00C43154659DC85480A251F662F5808D9D2B740A39F3017B039038"
           if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error::The keystore is valid but its certificate fingerprint is $CERT_SHA256; expected $EXPECTED_CERT_SHA256. Check that you copied the current Ceri-release-signing-v2.jks file."
             exit 1
@@ -138,7 +138,7 @@ jobs:
             if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
                keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/ceri-keystore-info.txt" 2>&1; then
               CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-keystore-info.txt")"
-              EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
+              EXPECTED_CERT_SHA256="773155AC8B00C43154659DC85480A251F662F5808D9D2B740A39F3017B039038"
               if [[ "$CERT_SHA256" == "$EXPECTED_CERT_SHA256" ]]; then
                 chmod 600 "$KEYSTORE"
                 echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
@@ -241,7 +241,7 @@ jobs:
           jarsigner -verify "$AAB"
           keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/ceri-aab-certificate.txt"
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-aab-certificate.txt")"
-          EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
+          EXPECTED_CERT_SHA256="773155AC8B00C43154659DC85480A251F662F5808D9D2B740A39F3017B039038"
           test "$CERT_SHA256" = "$EXPECTED_CERT_SHA256"
           echo "Google Play AAB upload signature verified: $CERT_SHA256"
 
