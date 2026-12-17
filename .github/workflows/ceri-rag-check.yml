@@ -24,6 +24,8 @@ jobs:
           python-version: "3.10"
       - name: Compile RAG API
         run: python -m py_compile CeriRAG/ceri_rag_api.py
+      - name: Run exception-disclosure regression tests
+        run: python -m unittest discover -s CeriRAG/tests -v
       - name: Parse Windows updater PowerShell
         shell: pwsh
         run: |

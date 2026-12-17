@@ -59,7 +59,7 @@ For the higher-precision alternative, set `CERIRAG_RERANKER_BACKEND=fp32` instea
 
 `GET http://127.0.0.1:8765/health` should show:
 
-- `service_version: 1.3.1`
+- `service_version: 1.3.2`
 - `model_loaded: true`
 - `reranker_enabled: true`
 - `reranker_status: not_loaded` before first use

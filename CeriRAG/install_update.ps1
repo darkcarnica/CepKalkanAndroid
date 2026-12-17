@@ -60,7 +60,7 @@ try {
     Copy-Item $tempRequirements $requirementsTarget -Force
 
     Write-Host ""
-    Write-Host "Ceri RAG API 1.3.1 yerlestirildi."
+    Write-Host "Ceri RAG API 1.3.2 yerlestirildi."
     Write-Host "Bilgi veritabani ve Bilge model klasoru degistirilmedi."
     Write-Host "Reranker: ModernBERT-TR INT8 ONNX; ilk aramada HF'den indirilir."
     Write-Host "Sunucuyu baslatmak icin:"

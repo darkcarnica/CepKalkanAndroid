@@ -20,7 +20,7 @@ from sentence_transformers import SentenceTransformer
 ROOT = Path.home() / "CeriRAG"
 DB = ROOT / "knowledge.sqlite3"
 MODEL_PATH = Path.home() / "Downloads" / "Bilge-embedding-1B" / "Bilge-embedding-1B"
-SERVICE_VERSION = "1.3.1"
+SERVICE_VERSION = "1.3.2"
 MIN_SIMILARITY = 0.40
 
 RERANKER_MODEL = "ytu-ce-cosmos/modernbert-tr-reranker"
@@ -33,6 +33,10 @@ RERANKER_BACKEND = os.getenv("CERIRAG_RERANKER_BACKEND", "onnx-int8").strip().lo
 RERANKER_CANDIDATES = 12
 RERANKER_MAX_LENGTH = 512
 _RERANKER_LOCK = threading.Lock()
+DATABASE_ERROR_MESSAGE = "Bilgi veritabani okunamadi."
+EMBEDDING_ERROR_MESSAGE = "Bilge sorgusu islenemedi."
+RERANKER_LOAD_ERROR_MESSAGE = "ModernBERT-TR yuklenemedi; Bilge siralamasi kullaniliyor."
+RERANKER_INFERENCE_ERROR_MESSAGE = "ModernBERT-TR yeniden siralayamadi; Bilge siralamasi korunuyor."
 
 
 def _load_reranker() -> Any:
@@ -93,6 +97,7 @@ async def lifespan(app: FastAPI):
     app.state.reranker = None
     app.state.reranker_status = "not_loaded" if RERANKER_ENABLED else "disabled"
     app.state.reranker_error = None
+    app.state.reranker_error_code = None
     print(
         f"Ceri RAG API {SERVICE_VERSION} hazir; "
         f"reranker={'enabled' if RERANKER_ENABLED else 'disabled'} "
@@ -125,11 +130,13 @@ def _get_reranker() -> Any | None:
             app.state.reranker = _load_reranker()
             app.state.reranker_status = "loaded"
             app.state.reranker_error = None
+            app.state.reranker_error_code = None
             return app.state.reranker
         except Exception as exc:
             app.state.reranker_status = "failed"
-            app.state.reranker_error = f"{type(exc).__name__}: {exc}"
-            print(f"Reranker kullanilamadi; Bilge aramasi suruyor: {exc}")
+            app.state.reranker_error_code = "load_failed"
+            app.state.reranker_error = RERANKER_LOAD_ERROR_MESSAGE
+            print(f"Reranker yukleme hatasi ({type(exc).__name__}); Bilge siralamasi kullaniliyor.")
             return None
 
 
@@ -173,8 +180,9 @@ def _rerank(query: str, candidates: list[dict]) -> tuple[list[dict], bool, float
         return results, True, round(time.perf_counter() - started, 4)
     except Exception as exc:
         app.state.reranker_status = "failed"
-        app.state.reranker_error = f"{type(exc).__name__}: {exc}"
-        print(f"Reranker tahmini basarisiz; Bilge siralamasi korunuyor: {exc}")
+        app.state.reranker_error_code = "inference_failed"
+        app.state.reranker_error = RERANKER_INFERENCE_ERROR_MESSAGE
+        print(f"Reranker calistirma hatasi ({type(exc).__name__}); Bilge siralamasi korunuyor.")
         return candidates, False, round(time.perf_counter() - started, 4)
 
 
@@ -186,7 +194,8 @@ def health():
         with sqlite3.connect(DB, timeout=10) as conn:
             count = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     except sqlite3.Error as exc:
-        raise HTTPException(500, f"Bilgi veritabani okunamadi: {exc}") from exc
+        print(f"SQLite sorgu hatasi ({type(exc).__name__}).")
+        raise HTTPException(500, DATABASE_ERROR_MESSAGE) from None
     return {
         "status": "ok" if count else "needs_index",
         "service_version": SERVICE_VERSION,
@@ -199,6 +208,7 @@ def health():
         "reranker_revision": RERANKER_REVISION if RERANKER_ENABLED else None,
         "reranker_backend": RERANKER_BACKEND if RERANKER_ENABLED else None,
         "reranker_error": getattr(app.state, "reranker_error", None),
+        "reranker_error_code": getattr(app.state, "reranker_error_code", None),
     }
 
 
@@ -212,7 +222,8 @@ def search(request: SearchRequest):
         with sqlite3.connect(DB, timeout=15) as conn:
             rows = conn.execute("SELECT source, part, content, vector FROM chunks").fetchall()
     except sqlite3.Error as exc:
-        raise HTTPException(500, f"Bilgi veritabani okunamadi: {exc}") from exc
+        print(f"SQLite sorgu hatasi ({type(exc).__name__}).")
+        raise HTTPException(500, DATABASE_ERROR_MESSAGE) from None
     if not rows:
         raise HTTPException(404, "Bilgi tabani bos.")
 
@@ -223,7 +234,8 @@ def search(request: SearchRequest):
         )
         query_vector = encoded[0].float().cpu().numpy().astype(np.float32)
     except Exception as exc:
-        raise HTTPException(500, f"Bilge sorgu vektoru olusturamadi: {exc}") from exc
+        print(f"Bilge embedding hatasi ({type(exc).__name__}).")
+        raise HTTPException(500, EMBEDDING_ERROR_MESSAGE) from None
 
     ranked = []
     for source, part, content, blob in rows:
