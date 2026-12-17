@@ -755,7 +755,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Çeri için depolama erişimi")
             .setMessage(message)
-            .setNegativeButton("Şimdi değil", null)
+            .setNegativeButton("Şimdi değil") { _, _ -> pendingDownloadProtectionAfterStorage = false }
             .setPositiveButton("İzin ekranını aç") { _, _ -> requestStorageAccess() }
             .show()
     }
@@ -795,7 +795,7 @@ class MainActivity : Activity() {
                 if (automaticScansEnabled()) scheduleAutomaticScans()
                 if (pendingDownloadProtectionAfterStorage) {
                     pendingDownloadProtectionAfterStorage = false
-                    startDownloadProtectionNow()
+                    requestDownloadProtectionAccessAndStart()
                 } else {
                     startScan()
                 }
@@ -884,7 +884,7 @@ class MainActivity : Activity() {
             val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
             if (pendingDownloadProtectionStart) {
                 pendingDownloadProtectionStart = false
-                if (granted) startDownloadProtectionNow()
+                if (granted) startDownloadProtectionService()
                 else details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
             }
             return
@@ -898,7 +898,7 @@ class MainActivity : Activity() {
             if (automaticScansEnabled()) scheduleAutomaticScans()
             if (pendingDownloadProtectionAfterStorage) {
                 pendingDownloadProtectionAfterStorage = false
-                startDownloadProtectionNow()
+                requestDownloadProtectionAccessAndStart()
             } else {
                 startScan()
             }
@@ -1789,6 +1789,28 @@ class MainActivity : Activity() {
             details.text = "İndirme koruması zaten etkin."
             return
         }
+        showDownloadProtectionDisclosure()
+    }
+
+    private fun showDownloadProtectionDisclosure() {
+        AlertDialog.Builder(this)
+            .setTitle("Dosya izleme · Gizlilik bilgisi")
+            .setMessage(
+                "Bu özelliği açtığında Çeri, erişebildiği ortak depolamadaki İndirilenler, Belgeler, Resimler ve DCIM klasörlerini ve sınırlı derinlikteki alt klasörlerini izler. " +
+                    "Yeni veya değişen desteklenen APK/arşiv adayları cihaz üzerinde SHA-256 ve yerel YARA-X kurallarıyla incelenir; dosya içeriği ve dosya listesi bu izleme özelliği tarafından sunucuya yüklenmez. " +
+                    "Uygun bulgular için bildirim gösterilir. Çeri diğer uygulamaların dosya işlemlerini durduramaz veya geri alamaz; Android'in erişim vermediği klasörler kapsam dışıdır. " +
+                    "Özelliği Çeri'deki Dosya izleme kutusundan istediğin zaman kapatabilirsin."
+            )
+            .setNegativeButton("Vazgeç") { _, _ ->
+                details.text = "Dosya izleme açılmadı."
+            }
+            .setPositiveButton("Onayla ve devam et") { _, _ ->
+                requestDownloadProtectionAccessAndStart()
+            }
+            .show()
+    }
+
+    private fun requestDownloadProtectionAccessAndStart() {
         if (!hasStorageAccess()) {
             pendingDownloadProtectionAfterStorage = true
             showAccessExplanation()
@@ -1802,25 +1824,7 @@ class MainActivity : Activity() {
             details.text = "İndirme uyarılarının görünebilmesi için bildirim izni gerekiyor."
             return
         }
-        startDownloadProtectionNow()
-    }
-
-    private fun startDownloadProtectionNow() {
-        AlertDialog.Builder(this)
-            .setTitle("Dosya izleme · Gizlilik bilgisi")
-            .setMessage(
-                "Bu özelliği açtığında Çeri, erişebildiği ortak depolamadaki İndirilenler, Belgeler, Resimler ve DCIM klasörlerini ve sınırlı derinlikteki alt klasörlerini izler. " +
-                    "Yeni veya değişen desteklenen APK/arşiv adayları cihaz üzerinde SHA-256 ve yerel YARA-X kurallarıyla incelenir; dosya içeriği ve dosya listesi bu izleme özelliği tarafından sunucuya yüklenmez. " +
-                    "Uygun bulgular için bildirim gösterilir. Çeri diğer uygulamaların dosya işlemlerini durduramaz veya geri alamaz; Android'in erişim vermediği klasörler kapsam dışıdır. " +
-                    "Özelliği Çeri'deki Dosya izleme kutusundan istediğin zaman kapatabilirsin."
-            )
-            .setNegativeButton("Vazgeç") { _, _ ->
-                details.text = "Dosya izleme açılmadı."
-            }
-            .setPositiveButton("Onayla ve başlat") { _, _ ->
-                startDownloadProtectionService()
-            }
-            .show()
+        startDownloadProtectionService()
     }
 
     private fun startDownloadProtectionService() {
