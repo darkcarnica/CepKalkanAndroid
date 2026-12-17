@@ -757,6 +757,7 @@ class MainActivity : Activity() {
             .setMessage(message)
             .setNegativeButton("Şimdi değil") { _, _ -> pendingDownloadProtectionAfterStorage = false }
             .setPositiveButton("İzin ekranını aç") { _, _ -> requestStorageAccess() }
+            .setOnCancelListener { pendingDownloadProtectionAfterStorage = false }
             .show()
     }
 
