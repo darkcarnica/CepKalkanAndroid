@@ -58,7 +58,7 @@ internal object CeriApiKeyStore {
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
 
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
-                .takeIf(CeriCloudConfig::isValidApiKey)
+                .takeIf { CeriCloudConfig.isValidApiKey(it) }
         } catch (_: Exception) {
             // Missing/invalidated Keystore key or corrupted ciphertext: ask the user to enter it again.
             null
