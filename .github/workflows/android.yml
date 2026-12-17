@@ -156,7 +156,7 @@ jobs:
             fi
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Persistent signing secrets are not available to this run. Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD under Settings > Secrets and variables > Actions > Repository secrets (not Variables or Environment secrets)."
+            echo "::notice::Persistent signing secrets are not available to this run. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_PASSWORD under Settings > Secrets and variables > Actions > Repository secrets (not Variables or Environment secrets)."
           fi
 
       - name: Prepare empty optional YARA-X annotation metadata
