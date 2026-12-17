@@ -1,5 +1,5 @@
 name: Çeri Android Test and Google Play Bundle
-run-name: Çeri Android 1.4.0 – Bilge görev sistemi · Android 8 (API 26) to Android 17 (API 37)
+run-name: Çeri Android build, signing and compatibility validation · Android 8 (API 26) to Android 17 (API 37)
 
 on:
   push:
@@ -77,6 +77,20 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Read Çeri app version
+        id: app-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' CepKalkanAndroid/app/build.gradle.kts | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' CepKalkanAndroid/app/build.gradle.kts | head -n1)"
+          test -n "$VERSION_NAME"
+          test -n "$VERSION_CODE"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Çeri version: $VERSION_NAME ($VERSION_CODE)"
+
 
       - name: Temporarily disable broken optional DEX module in upstream JNI wrapper
         run: |
@@ -177,7 +191,7 @@ jobs:
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.4.0-bilge-android17-test-apk
+          name: Ceri-${{ steps.app-version.outputs.version_name }}-bilge-android17-test-apk
           path: CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -226,7 +240,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.4.0-stable-signed-release-apk
+          name: Ceri-${{ steps.app-version.outputs.version_name }}-stable-signed-release-apk
           path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -249,7 +263,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.4.0-google-play-aab
+          name: Ceri-${{ steps.app-version.outputs.version_name }}-google-play-aab
           path: CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -326,7 +340,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.4.0-android8-api26-test-reports
+          name: Ceri-${{ steps.app-version.outputs.version_name }}-android8-api26-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
@@ -355,7 +369,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.4.0-android17-api37-test-reports
+          name: Ceri-${{ steps.app-version.outputs.version_name }}-android17-api37-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
@@ -368,21 +382,39 @@ jobs:
         run: |
           echo "::warning::The debug APK and Android compatibility tests continue independently. The Google Play AAB is skipped until the repository signing secrets contain the expected Çeri upload certificate."
 
-      - name: Publish Çeri 1.4.0 GitHub Release
+      - name: Publish Çeri GitHub Release
         if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.app-version.outputs.version_name }}
         shell: bash
         run: |
           set -euo pipefail
           APK="CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk"
           AAB="CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab"
+          RELEASE_TAG="v${VERSION_NAME}"
+          RELEASE_TITLE="Çeri ${VERSION_NAME}"
+          RELEASE_NOTES="Çeri ${VERSION_NAME} — Bilge destekli Türkçe görev yönlendirmesi ve kullanıcı onaylı dosya/DNS koruma açıklamaları. Android 8 (API 26) ve Android 17 (API 37) doğrulama testleri başarılı."
           test -s "$APK"
           test -s "$AAB"
-          gh release create "v1.4.0" \
-            "$APK#Ceri-1.4.0.apk" \
-            "$AAB#Ceri-1.4.0.aab" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Çeri 1.4.0" \
-            --notes "Çeri 1.4.0 — Bilge destekli, sohbet etmeyen Türkçe görev yönlendirmesi. Android 8 (API 26) ve Android 17 (API 37) doğrulama testleri başarılı. Bilge modeli isteğe bağlı indirilir; desteklenmeyen cihazlarda sabit komut yönlendirmesi kullanılabilir."
+
+          # Make workflow reruns safe: replace assets on an existing version,
+          # otherwise create the release at the current main commit.
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              "$APK#Ceri-${VERSION_NAME}.apk" \
+              "$AAB#Ceri-${VERSION_NAME}.aab" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
+          else
+            gh release create "$RELEASE_TAG" \
+              "$APK#Ceri-${VERSION_NAME}.apk" \
+              "$AAB#Ceri-${VERSION_NAME}.aab" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
+          fi
