@@ -29,7 +29,7 @@ internal object CeriApiKeyStore {
     fun save(context: Context, apiKey: String) {
         val normalized = apiKey.trim()
         require(CeriCloudConfig.isValidApiKey(normalized)) {
-            "API anahtarı geçersiz veya uzunluğu uygun değil."
+            "API anahtarı geçersiz. 20-512 karakter olmalı ve yalnızca harf, rakam, kısa çizgi (-) veya alt çizgi (_) içermeli."
         }
 
         val cipher = Cipher.getInstance(TRANSFORMATION)
