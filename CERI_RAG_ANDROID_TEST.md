@@ -48,3 +48,11 @@ Bu nedenle aynı CERI_API_KEY değerini herkese açık Google Play APK'sına gö
 ## Yerel geliştirici testi
 
 Bulut API'si kullanılırken adb reverse gerekmez. Eski yerel RAG API'si geliştirici testi için ayrı tutulabilir; release Bilgi Tabanı ekranı artık yerel loopback adresine bağlanmaz.
+
+## GitHub Actions canlı bulut testi
+
+- PR doğrulamasında `bilge-cloud-smoke` işi `GET /health` çağrısını çalıştırır.
+- Repository Actions secret `CERI_CLOUD_TEST_API_KEY` tanımlıysa ayrıca üç kimlik doğrulamalı `POST /search` sorgusu gönderir: SMS izinleri, APK imzası ve YARA-X bulgularının ele alınması.
+- Secret yoksa sağlık kontrolü yine yapılır; kimlik doğrulamalı arama testi açıkça atlanır.
+- İstemci anahtarı loglara, dosyaya veya Android APK'sına yazılmaz.
+- Çevrimiçi anlamsal kalite için bulunan içerikler raporlanır; anahtar kelime göstergesi tek başına kalite geçer notu sayılmaz.
