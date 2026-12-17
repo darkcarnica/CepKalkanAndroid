@@ -34,4 +34,5 @@ jobs:
         shell: bash
         env:
           CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
-        run: python3 scripts/test_ceri_cloud_rag.py
+          PYTHONIOENCODING: utf-8
+        run: python3 -X utf8 scripts/test_ceri_cloud_rag.py
