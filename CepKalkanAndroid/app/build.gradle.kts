@@ -4,7 +4,9 @@ plugins {
 
 val ceriKeystorePath = System.getenv("CERI_KEYSTORE_PATH")
 val ceriKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-val hasCeriSigning = !ceriKeystorePath.isNullOrBlank() && !ceriKeystorePassword.isNullOrBlank()
+val ceriKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasCeriSigning = !ceriKeystorePath.isNullOrBlank() &&
+    !ceriKeystorePassword.isNullOrBlank() && !ceriKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.example.cepkalkan"
@@ -13,11 +15,22 @@ android {
 
     defaultConfig {
         applicationId = "com.example.cepkalkan"
+        // API 24 keeps Android 7 support and includes the requested Android 8 (API 26) through Android 17 (API 37).
         minSdk = 24
         targetSdk = 37
-        versionCode = 26
-        versionName = "1.3.0"
+        versionCode = 28
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // Match the ABIs already built by YARA-X. Unsupported devices keep the Kotlin command fallback.
+            abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++17")
+                arguments += listOf("-DANDROID_STL=c++_static")
+            }
+        }
     }
 
     signingConfigs {
@@ -26,7 +39,7 @@ android {
                 storeFile = file(ceriKeystorePath!!)
                 storePassword = ceriKeystorePassword
                 keyAlias = "ceri-release"
-                keyPassword = ceriKeystorePassword
+                keyPassword = ceriKeyPassword
             }
         }
     }
@@ -49,6 +62,13 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 }
 

@@ -14,6 +14,8 @@ import android.os.Environment
 import android.os.FileObserver
 import android.os.IBinder
 import android.os.SystemClock
+import android.system.Os
+import android.system.StructStat
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -197,23 +199,27 @@ class DownloadProtectionService : Service() {
         try {
             Thread.sleep(500)
             if (!running || !file.isFile || !file.canRead()) return
+            val stableFingerprint = fileFingerprint(file) ?: return
             val sizeBefore = file.length()
             if (sizeBefore !in 1..MAX_FILE_BYTES) return
             Thread.sleep(350)
-            if (!file.isFile || file.length() != sizeBefore) return
+            if (!running || fileFingerprint(file) != stableFingerprint) return
 
-            val digest = sha256(file) ?: return
+            val digest = sha256(file, stableFingerprint) ?: return
             val known = ThreatHashStore.load(filesDir)
             val knownThreat = digest in known
 
             val yaraMatches = if (YaraNativeEngine.isCandidate(file) && YaraNativeEngine.initialize(applicationContext)) {
-                YaraNativeEngine.scanFile(applicationContext, file).matches
-                    .filterNot { it.severity.equals("test", ignoreCase = true) }
+                val yara = YaraNativeEngine.scanFile(applicationContext, file)
+                if (fileFingerprint(file) != stableFingerprint) return
+                yara.matches.filterNot { it.severity.equals("test", ignoreCase = true) }
             } else emptyList()
 
+            if (!running || fileFingerprint(file) != stableFingerprint) return
             val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
                 runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
             } else null
+            if (!running || fileFingerprint(file) != stableFingerprint) return
 
             val alerts = mutableListOf<String>()
             if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
@@ -229,16 +235,31 @@ class DownloadProtectionService : Service() {
         }
     }
 
-    private fun sha256(file: File): String? = runCatching {
+    private fun fileFingerprint(file: File): String? = runCatching {
+        val stat: StructStat = Os.stat(file.absolutePath)
+        val modifiedMillis = if (Build.VERSION.SDK_INT >= 27) {
+            stat.st_mtim.tv_sec * 1000L + stat.st_mtim.tv_nsec / 1_000_000L
+        } else {
+            stat.st_mtime * 1000L
+        }
+        "${stat.st_size}|${modifiedMillis}|${stat.st_ino}|${stat.st_ctime}"
+    }.getOrNull()
+
+    private fun sha256(file: File, expectedFingerprint: String): String? = runCatching {
+        if (!running || Thread.currentThread().isInterrupted ||
+            fileFingerprint(file) != expectedFingerprint
+        ) return null
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(1024 * 1024)
         FileInputStream(file).use { input ->
             while (true) {
+                if (!running || Thread.currentThread().isInterrupted) return null
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count > 0) digest.update(buffer, 0, count)
             }
         }
+        if (!running || fileFingerprint(file) != expectedFingerprint) return null
         digest.digest().joinToString("") { "%02x".format(it) }
     }.getOrNull()
 

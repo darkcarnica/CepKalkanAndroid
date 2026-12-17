@@ -8,6 +8,8 @@ import org.revengi.abhi.yarax.Scanner
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
@@ -42,7 +44,11 @@ internal object YaraNativeEngine {
     @Volatile private var compiledRules: Rules? = null
     @Volatile private var initializationError: String? = null
     private val compileLock = Any()
+    // File scans share the read lock; importing rules takes the write lock so a
+    // native Rules object is never closed while another thread's Scanner uses it.
+    private val rulesLock = ReentrantReadWriteLock()
     private val scannerLocal = ThreadLocal<Scanner?>()
+    private val scannerInstances = ConcurrentHashMap.newKeySet<Scanner>()
 
     fun isCandidate(file: File): Boolean =
         file.length() in 1..MAX_YARA_FILE_BYTES &&
@@ -52,21 +58,27 @@ internal object YaraNativeEngine {
         if (compiledRules != null) return true
         synchronized(compileLock) {
             if (compiledRules != null) return true
+            val writeLock = rulesLock.writeLock()
+            writeLock.lock()
             var compiler: Compiler? = null
             try {
-                compiler = Compiler()
+                if (compiledRules != null) return true
+                val activeCompiler = Compiler()
+                compiler = activeCompiler
                 loadRuleSources(context).forEach { source ->
-                    val error = compiler.addSource(source)
+                    val error = activeCompiler.addSource(source)
                     require(error == null) { "YARA kuralı derlenemedi: $error" }
                 }
-                compiledRules = compiler.build()
+                compiledRules = activeCompiler.build()
                 initializationError = null
-                scannerLocal.remove()
+                closeAllScanners()
                 return true
             } catch (error: Throwable) {
                 initializationError = error.message ?: error.javaClass.simpleName
-                runCatching { compiler?.close() }
                 return false
+            } finally {
+                runCatching { compiler?.close() }
+                writeLock.unlock()
             }
         }
     }
@@ -74,42 +86,61 @@ internal object YaraNativeEngine {
     fun importRules(context: Context, source: String): Int {
         val bytes = source.toByteArray(Charsets.UTF_8)
         require(bytes.size in 1..1_048_576) { "YARA kural dosyası boş veya 1 MB sınırını aşıyor." }
-        require(Regex("""(?m)^\s*rule\s+[A-Za-z_][A-Za-z0-9_]*""").containsMatchIn(source)) { "Dosyada geçerli YARA kural başlığı bulunamadı." }
+        require(Regex("""(?m)^\s*rule\s+[A-Za-z_][A-Za-z0-9_]*""").containsMatchIn(source)) {
+            "Dosyada geçerli YARA kural başlığı bulunamadı."
+        }
+
         synchronized(compileLock) {
-            val validator = Compiler()
+            val writeLock = rulesLock.writeLock()
+            writeLock.lock()
+            var validator: Compiler? = null
+            var replacementRules: Rules? = null
             try {
+                val directory = File(context.filesDir, "yara-rules")
+                if (!directory.exists() && !directory.mkdirs()) error("YARA kural klasörü oluşturulamadı.")
+                val custom = directory.listFiles()?.filter { it.isFile && it.extension.equals("yar", true) }.orEmpty()
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                val target = File(directory, digest + ".yar")
+                val alreadyStored = target.isFile
+
+                // Compile the complete replacement before touching the saved
+                // rule file or the currently active native rules. Re-importing
+                // identical content must not add the same rule twice.
+                val activeValidator = Compiler()
+                validator = activeValidator
                 loadRuleSources(context).forEach { current ->
-                    val currentError = validator.addSource(current)
+                    val currentError = activeValidator.addSource(current)
                     require(currentError == null) { "Mevcut YARA kuralları geçersiz: $currentError" }
                 }
-                val newError = validator.addSource(source)
-                require(newError == null) { "Yeni YARA kuralı geçersiz: $newError" }
-                validator.build().close()
-            } finally {
-                runCatching { validator.close() }
-            }
-
-            val directory = File(context.filesDir, "yara-rules")
-            if (!directory.exists() && !directory.mkdirs()) error("YARA kural klasörü oluşturulamadı.")
-            val custom = directory.listFiles()?.filter { it.isFile && it.extension.equals("yar", true) }.orEmpty()
-            require(custom.size < 32) { "En fazla 32 özel YARA dosyası saklanabilir." }
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
-                .joinToString("") { "%02x".format(it) }
-            val target = File(directory, digest + ".yar")
-            if (!target.exists()) {
-                val temp = File(directory, digest + ".tmp")
-                temp.writeBytes(bytes)
-                if (!temp.renameTo(target)) {
-                    temp.delete()
-                    error("YARA kuralı kaydedilemedi.")
+                if (!alreadyStored) {
+                    val newError = activeValidator.addSource(source)
+                    require(newError == null) { "Yeni YARA kuralı geçersiz: $newError" }
                 }
+                replacementRules = activeValidator.build()
+
+                if (!alreadyStored) {
+                    require(custom.size < 32) { "En fazla 32 özel YARA dosyası saklanabilir." }
+                    val temp = File(directory, digest + ".tmp")
+                    temp.writeBytes(bytes)
+                    if (!temp.renameTo(target)) {
+                        temp.delete()
+                        error("YARA kuralı kaydedilemedi.")
+                    }
+                }
+
+                val previousRules = compiledRules
+                closeAllScanners()
+                compiledRules = replacementRules
+                replacementRules = null // Ownership transferred to compiledRules.
+                initializationError = null
+                runCatching { previousRules?.close() }
+                return directory.listFiles()?.count { it.isFile && it.extension.equals("yar", true) } ?: 0
+            } finally {
+                runCatching { replacementRules?.close() }
+                runCatching { validator?.close() }
+                writeLock.unlock()
             }
-            compiledRules?.close()
-            compiledRules = null
-            scannerLocal.remove()
-            initializationError = null
-            require(initialize(context)) { initializationError ?: "YARA-X yeniden başlatılamadı." }
-            return directory.listFiles()?.count { it.isFile && it.extension.equals("yar", true) } ?: 0
         }
     }
 
@@ -207,33 +238,47 @@ internal object YaraNativeEngine {
 
     fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
-        val rules = compiledRules
-            ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı")
-        return try {
-            val scanner = scannerFor(rules)
-            val extractDir = File(context.cacheDir, "yara-extract")
-            if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
-            val matches = linkedMapOf<String, YaraRuleMatch>()
-            val raw = scanPath(scanner, file, matches, ArchiveBudget(), depth = 0, tempDir = extractDir)
-            YaraScanResult(
-                matches.values.toList(),
-                raw
-            )
-        } catch (error: Throwable) {
-            YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
+        val readLock = rulesLock.readLock()
+        readLock.lock()
+        try {
+            val rules = compiledRules
+                ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı")
+            return try {
+                val scanner = scannerFor(rules)
+                val extractDir = File(context.cacheDir, "yara-extract")
+                if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
+                val matches = linkedMapOf<String, YaraRuleMatch>()
+                val raw = scanPath(scanner, file, matches, ArchiveBudget(), depth = 0, tempDir = extractDir)
+                YaraScanResult(matches.values.toList(), raw)
+            } catch (error: Throwable) {
+                YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
+            }
+        } finally {
+            readLock.unlock()
         }
     }
 
     private fun scannerFor(rules: Rules): Scanner {
         var scanner = scannerLocal.get()
         if (scanner == null || !scanner.isOpen) {
+            if (scanner != null) scannerInstances.remove(scanner)
             scanner = Scanner(rules)
             scanner.setTimeout(SCAN_TIMEOUT_SECONDS)
             scanner.setMaxMatchesPerPattern(16)
             scanner.useMmap(true)
+            scannerInstances.add(scanner)
             scannerLocal.set(scanner)
         }
         return scanner
+    }
+
+    /** Called only while holding the rules write lock, after all active scans finish. */
+    private fun closeAllScanners() {
+        scannerInstances.forEach { scanner ->
+            runCatching { scanner.close() }
+        }
+        scannerInstances.clear()
+        scannerLocal.remove()
     }
 
     private fun scanPath(

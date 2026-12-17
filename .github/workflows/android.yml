@@ -1,5 +1,5 @@
 name: Çeri Android Test and Google Play Bundle
-run-name: Çeri Android 1.3.0 Protection Suite – fresh signing check
+run-name: Çeri Android 1.4.0 – Bilge görev sistemi · Android 8 (API 26) to Android 17 (API 37)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -22,6 +22,7 @@ jobs:
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -36,6 +37,7 @@ jobs:
           missing=()
           [[ -n "$ANDROID_KEYSTORE_BASE64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
           [[ -n "$ANDROID_KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$ANDROID_KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
           if (( ${#missing[@]} > 0 )); then
             echo "::error::Missing repository Actions secret(s): ${missing[*]}. Add them under Settings > Secrets and variables > Actions > Repository secrets. Do not add them as Variables or Environment secrets."
             exit 1
@@ -47,12 +49,23 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE"
           keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$INFO" 2>&1
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$INFO")"
-          EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+          EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
           if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
-            echo "::error::The keystore is valid but its certificate fingerprint is $CERT_SHA256; expected $EXPECTED_CERT_SHA256. Check that you copied Ceri-Play-Upload.base64.txt, not the older release key."
+            echo "::error::The keystore is valid but its certificate fingerprint is $CERT_SHA256; expected $EXPECTED_CERT_SHA256. Check that you copied the current Ceri-release-signing-v2.jks file."
             exit 1
           fi
           echo "Repository secrets are present and the Çeri Play upload certificate is correct: $CERT_SHA256"
+
+  bilge-cloud-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Test Bilge cloud health and authenticated retrieval
+        shell: bash
+        env:
+          CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
+        run: python3 scripts/test_ceri_cloud_rag.py
 
   build:
     needs: verify-play-signing
@@ -83,7 +96,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools ndk;27.3.13750724'
+          packages: 'platform-tools ndk;27.3.13750724 cmake;3.22.1'
 
       - name: Set up Rust for YARA-X Android
         uses: dtolnay/rust-toolchain@stable
@@ -114,16 +127,17 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" ]]; then
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_PASSWORD" ]]; then
             KEYSTORE="$RUNNER_TEMP/ceri-release.jks"
             KEYSTORE_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')"
             if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
                keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/ceri-keystore-info.txt" 2>&1; then
               CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-keystore-info.txt")"
-              EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+              EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
               if [[ "$CERT_SHA256" == "$EXPECTED_CERT_SHA256" ]]; then
                 chmod 600 "$KEYSTORE"
                 echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
@@ -141,7 +155,7 @@ jobs:
             fi
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Persistent signing secrets are not available to this run. Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD under Settings > Secrets and variables > Actions > Repository secrets (not Variables or Environment secrets)."
+            echo "::notice::Persistent signing secrets are not available to this run. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_PASSWORD under Settings > Secrets and variables > Actions > Repository secrets (not Variables or Environment secrets)."
           fi
 
       - name: Prepare empty optional YARA-X annotation metadata
@@ -162,21 +176,24 @@ jobs:
       - name: Upload Çeri test APK
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-android17-test-apk
+          name: Ceri-1.4.0-bilge-android17-test-apk
           path: CepKalkanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
 
       - name: Build signed Google Play App Bundle
         if: steps.configure-signing.outputs.ready == 'true'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:bundleRelease --stacktrace
 
       - name: Build stable-key signed installable release APK
         if: steps.configure-signing.outputs.ready == 'true'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:assembleRelease --stacktrace
 
       - name: Verify release APK alignment and persistent upload signature
@@ -194,7 +211,7 @@ jobs:
           SIGNATURE_REPORT="$RUNNER_TEMP/ceri-apk-signature.txt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$SIGNED_APK" > "$SIGNATURE_REPORT"
           ACTUAL_CERT_SHA256="$(awk '/^[[:space:]]*V[0-9]+ Signer: certificate SHA-256 digest:/ { print $NF; exit }' "$SIGNATURE_REPORT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT_SHA256="cec78b956d65c7c8f309f33eba1f7e0b61a62781727b3c69b75cc90cb8aee191"
+          EXPECTED_CERT_SHA256="f8e34aaef852e7a6ee1a926c6c9bdc2d28e1abcc0664d94b0852fd218292eb97"
           if [[ -z "$ACTUAL_CERT_SHA256" || "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error::Release APK certificate does not match the Çeri upload certificate."
             echo "Expected SHA-256: $EXPECTED_CERT_SHA256"
@@ -208,7 +225,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-stable-signed-release-apk
+          name: Ceri-1.4.0-stable-signed-release-apk
           path: CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -223,7 +240,7 @@ jobs:
           jarsigner -verify "$AAB"
           keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/ceri-aab-certificate.txt"
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-aab-certificate.txt")"
-          EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+          EXPECTED_CERT_SHA256="F8E34AAEF852E7A6EE1A926C6C9BDC2D28E1ABCC0664D94B0852FD218292EB97"
           test "$CERT_SHA256" = "$EXPECTED_CERT_SHA256"
           echo "Google Play AAB upload signature verified: $CERT_SHA256"
 
@@ -231,7 +248,7 @@ jobs:
         if: steps.configure-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-google-play-aab
+          name: Ceri-1.4.0-google-play-aab
           path: CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -253,11 +270,11 @@ jobs:
             echo "::notice::KVM is unavailable; the emulator is using the software CPU emulation (TCG) fallback."
           fi
 
-      - name: Run native YARA-X instrumentation tests on emulator
-        id: native-tests
+      - name: Run instrumentation tests on Android 8 (API 26)
+        id: native-tests-api26
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 26
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -267,11 +284,39 @@ jobs:
           disable-animations: true
           script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
 
-      - name: Upload Android instrumentation test reports
-        if: always() && steps.native-tests.outcome != 'skipped'
+      - name: Upload Android 8 instrumentation test reports
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Ceri-1.3.0-android-test-reports
+          name: Ceri-1.4.0-android8-api26-test-reports
+          path: |
+            CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
+            CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Run instrumentation tests on Android 17 (API 37)
+        id: native-tests-api37
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # Keep 37.0 as a string: the preview SDK package is platforms;android-37.0.
+          api-level: "37.0"
+          system-image-api-level: "37.0"
+          target: google_apis
+          channel: canary
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
+
+      - name: Upload Android 17 instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ceri-1.4.0-android17-api37-test-reports
           path: |
             CepKalkanAndroid/app/build/reports/androidTests/connected/debug/
             CepKalkanAndroid/app/build/outputs/androidTest-results/connected/debug/
@@ -284,3 +329,22 @@ jobs:
         run: |
           echo "::error::Google Play AAB was not produced because the repository signing secrets are missing or invalid. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD as Repository secrets, then rerun this workflow."
           exit 1
+
+      - name: Publish Çeri 1.4.0 GitHub Release
+        if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk"
+          AAB="CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          gh release create "v1.4.0" \
+            "$APK#Ceri-1.4.0.apk" \
+            "$AAB#Ceri-1.4.0.aab" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Çeri 1.4.0" \
+            --notes "Çeri 1.4.0 — Bilge destekli, sohbet etmeyen Türkçe görev yönlendirmesi. Android 8 (API 26) ve Android 17 (API 37) doğrulama testleri başarılı. Bilge modeli isteğe bağlı indirilir; desteklenmeyen cihazlarda sabit komut yönlendirmesi kullanılabilir."

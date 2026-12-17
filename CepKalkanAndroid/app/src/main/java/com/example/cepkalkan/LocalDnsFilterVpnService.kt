@@ -114,15 +114,21 @@ class LocalDnsFilterVpnService : VpnService() {
         val ipHeaderLength = (packet[0].toInt() and 0x0f) * 4
         if (ipHeaderLength < 20 || length < ipHeaderLength + 8) return null
         if ((packet[9].toInt() and 0xff) != OsConstants.IPPROTO_UDP) return null
-        val fragment = readU16(packet, 6) and 0x1fff
-        if (fragment != 0) return null
+
+        // Reject reserved/fragmented IPv4 packets. The first fragment has offset
+        // zero too, so checking only the fragment offset would parse it as a full DNS query.
+        val fragmentFlagsAndOffset = readU16(packet, 6)
+        if (fragmentFlagsAndOffset and 0xBFFF != 0) return null
+
+        val ipTotalLength = readU16(packet, 2)
+        if (ipTotalLength < ipHeaderLength + 8 || ipTotalLength > length) return null
 
         val udp = ipHeaderLength
         val clientPort = readU16(packet, udp)
         val destinationPort = readU16(packet, udp + 2)
         if (destinationPort != 53) return null
         val udpLength = readU16(packet, udp + 4)
-        if (udpLength < 20 || udp + udpLength > length) return null
+        if (udpLength < 20 || udp + udpLength > ipTotalLength) return null
         val dnsOffset = udp + 8
         val dnsQuery = packet.copyOfRange(dnsOffset, udp + udpLength)
         val hostname = parseQuestionHost(dnsQuery) ?: return null
@@ -136,7 +142,10 @@ class LocalDnsFilterVpnService : VpnService() {
     }
 
     private fun parseQuestionHost(query: ByteArray): String? {
-        if (query.size < 17 || readU16(query, 4) == 0) return null
+        if (query.size < 17 ||
+            (readU16(query, 2) and 0xF800) != 0 || // Query, standard opcode only.
+            readU16(query, 4) != 1
+        ) return null
         var index = 12
         val labels = mutableListOf<String>()
         while (index < query.size) {

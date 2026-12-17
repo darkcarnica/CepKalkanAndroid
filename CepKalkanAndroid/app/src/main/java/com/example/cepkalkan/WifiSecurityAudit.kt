@@ -66,8 +66,6 @@ internal object WifiSecurityAudit {
         val privateDns = if (Build.VERSION.SDK_INT >= 28) network?.let(manager::getLinkProperties)?.isPrivateDnsActive == true else false
         val details = mutableListOf<String>()
         val risk = riskFor(encryption, validated, captive, details)
-        if (!validated) details += "Android internet erişimini doğrulayamadı."
-        if (captive) details += "Ağ giriş portalı kullanıyor olabilir; beklenmeyen oturum açma ekranlarına dikkat et."
         if (!privateDns) details += "Android Özel DNS etkin görünmüyor veya doğrulanamadı."
         return WifiSecurityReport(true, ssid, encryption, risk, validated, captive, privateDns, details)
     }

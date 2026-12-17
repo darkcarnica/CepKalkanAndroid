@@ -5,30 +5,49 @@ import android.content.pm.PackageManager
 import android.os.Build
 
 /**
- * Excludes only factory-installed and system-updated packages from user-app
- * triage. User-installed apps remain scannable regardless of installer source:
- * a marketplace is not a security verdict.
+ * Skips factory-installed packages and applications installed by the two
+ * explicitly trusted stores requested for Çeri. Other user-installed apps,
+ * including sideloaded apps and apps with unknown provenance, remain scannable.
  */
 internal object AppPackageOriginPolicy {
+    private val trustedStoreInstallers = setOf(
+        "com.android.vending",                 // Google Play Store
+        "com.sec.android.app.samsungapps"      // Samsung Galaxy Store
+    )
+
     fun isPreinstalledSystemApp(applicationFlags: Int): Boolean {
         val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
         return applicationFlags and systemFlags != 0
     }
 
-    fun shouldSkipInstalledPackage(applicationFlags: Int): Boolean =
-        isPreinstalledSystemApp(applicationFlags)
+    fun isTrustedStoreInstaller(packageName: String?): Boolean =
+        packageName != null && packageName in trustedStoreInstallers
 
-    fun installSource(packageManager: PackageManager, packageName: String): Pair<String?, String?> {
+    fun shouldSkipInstalledPackage(
+        applicationFlags: Int,
+        installingPackageName: String? = null
+    ): Boolean =
+        isPreinstalledSystemApp(applicationFlags) ||
+            isTrustedStoreInstaller(installingPackageName)
+
+    fun shouldSkipInstalledPackage(
+        applicationInfo: ApplicationInfo,
+        packageManager: PackageManager
+    ): Boolean {
+        if (isPreinstalledSystemApp(applicationInfo.flags)) return true
+        val installer = installSource(packageManager, applicationInfo.packageName)
+        return shouldSkipInstalledPackage(applicationInfo.flags, installer)
+    }
+
+    fun installSource(packageManager: PackageManager, packageName: String): String? {
         if (Build.VERSION.SDK_INT >= 30) {
             return runCatching {
-                val source = packageManager.getInstallSourceInfo(packageName)
-                source.installingPackageName to source.initiatingPackageName
-            }.getOrDefault(null to null)
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            }.getOrNull()
         }
         @Suppress("DEPRECATION")
-        val installer = runCatching {
+        return runCatching {
             packageManager.getInstallerPackageName(packageName)
         }.getOrNull()
-        return installer to null
     }
 }
