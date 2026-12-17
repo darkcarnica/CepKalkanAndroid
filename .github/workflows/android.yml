@@ -275,6 +275,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          # The emulator's QEMU binary links against libpulse.so.0 even when
+          # audio is disabled. GitHub's Ubuntu 26.04 runner image may omit it.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p | grep -q 'libpulse.so.0'
+
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [[ ! -x "$SDKMANAGER" ]]; then
             SDKMANAGER="$(command -v sdkmanager)"
