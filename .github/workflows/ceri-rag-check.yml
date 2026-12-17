@@ -1,0 +1,50 @@
+name: Çeri RAG Python Check
+
+on:
+  push:
+    branches: [feat/huggingface-rag-reranker]
+    paths:
+      - "CeriRAG/**"
+      - ".github/workflows/ceri-rag-check.yml"
+  pull_request:
+    paths:
+      - "CeriRAG/**"
+      - ".github/workflows/ceri-rag-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Compile RAG API
+        run: python -m py_compile CeriRAG/ceri_rag_api.py
+      - name: Run exception-disclosure regression tests
+        run: python -m unittest discover -s CeriRAG/tests -v
+      - name: Parse Windows updater PowerShell
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'CeriRAG/install_update.ps1'),
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+      - name: Check required files and safe fallback markers
+        run: |
+          test -s CeriRAG/requirements.txt
+          test -s CeriRAG/install_update.ps1
+          grep -q 'reranker_status' CeriRAG/ceri_rag_api.py
+          grep -q 'Bilge siralamasi korunuyor' CeriRAG/ceri_rag_api.py
+          grep -q 'RERANKER_REVISION' CeriRAG/ceri_rag_api.py
+          grep -q 'static_cast<size_t>(-1)' CepKalkanAndroid/app/src/main/cpp/CMakeLists.txt
