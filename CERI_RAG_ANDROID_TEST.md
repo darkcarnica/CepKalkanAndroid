@@ -1,38 +1,50 @@
-# Çeri yerel RAG bağlantısı (geliştirici testi)
+# Çeri Bilge Cloud API – Android bağlantısı
 
-Bu bağlantı, Windows bilgisayarda çalışan Bilge RAG API'sini USB üzerinden Android test APK'sına bağlar.
+Bu sürüm, Çeri'nin Bilgi Tabanı ekranını Hugging Face üzerinde çalışan Bilge retrieval API'sine bağlar.
 
-## Güvenlik sınırı
+## Uç noktalar
 
-- RAG API bilgisayarda `127.0.0.1:8765` adresine bağlı kalmalıdır.
-- API'yi `0.0.0.0` adresinde veya yerel ağa açık şekilde başlatmayın.
-- Android'de düz HTTP izni yalnızca `debug` manifestinde açılır. Release manifestindeki `usesCleartextTraffic=false` değişmeden kalır.
-- Android ekranı yalnızca geliştirici/test derlemesinde görünür.
-- Bu ilk bağlantı sadece arama sonuçlarını gösterir; cevap üreten bir dil modeli içermez.
+- Base URL: https://darkcarnica-cepkalkanceri.hf.space
+- Health: GET /health
+- Search: POST /search
+- Search kimlik doğrulaması: X-Ceri-Api-Key HTTP başlığı.
+- Gövde: JSON { "query": "...", "top_k": 3 }
 
-## Bağlantı adımları
+## Android güvenliği
 
-1. Windows bilgisayarda Çeri RAG API sunucusunu çalışır durumda tutun.
-2. Android telefonda Geliştirici seçenekleri ve USB hata ayıklamayı açın.
-3. Telefonu USB ile bilgisayara bağlayın ve Windows PowerShell'de `adb devices` komutuyla cihazın listelendiğini doğrulayın.
-4. Şu tüneli açın:
+- API URL'si HTTPS kullanır; release manifestindeki usesCleartextTraffic=false korunur.
+- API anahtarı kaynak koda, BuildConfig, kaynak dosyalarına veya APK varlıklarına eklenmez.
+- Kullanıcı anahtarı uygulamadaki "Bulut API Anahtarını Ayarla" düğmesinden bir kez girer.
+- Anahtar, AES-GCM ile şifrelenir; AES anahtarı Android Keystore içinde tutulur.
+- Uygulama yedeği kapalıdır; API anahtarı yedek dosyalarına aktarılmaz.
+- Anahtar uygulama günlüklerine veya istek gövdesine yazılmaz; yalnızca X-Ceri-Api-Key başlığında gönderilir.
+- Kullanıcı anahtarı uygulama ekranından silebilir veya değiştirebilir.
 
-   ```powershell
-   adb reverse tcp:8765 tcp:8765
-   ```
+## Kurulum ve ilk kullanım
 
-5. Debug/test APK'sını telefona yükleyin.
-6. Çeri > Gelişmiş araçlar > Bilgi tabanı araması ekranını açın.
-7. Örneğin `SMS izni uygulamanın amacıyla ilgisizse ne yapılmalı?` sorusunu gönderin.
+1. Android uygulamasını yükleyin.
+2. Çeri > Gelişmiş araçlar > Bilgi tabanı araması ekranını açın.
+3. "Bulut API Anahtarını Ayarla" düğmesine basın.
+4. Windows bilgisayarındaki %USERPROFILE%\CeriRAG\hf_space_client_key.txt dosyasındaki anahtar değerini girin. Bu dosya HF_TOKEN / Hugging Face Read tokenı değildir.
+5. "Bulut Durumunu Kontrol Et" ile /health yanıtını doğrulayın.
+6. Bir güvenlik sorusu gönderin. İlk arama bulut modelini soğuk başlatabilir; bu nedenle arama zaman aşımı 10 dakikadır.
 
-Tüneli kapatmak için:
+USB, adb reverse, yerel 127.0.0.1:8765 sunucusu veya kullanıcının bilgisayarında çalışan Python API'si gerekmez.
 
-```powershell
-adb reverse --remove tcp:8765
-```
+## API anahtarı ve dağıtım sınırı
 
-## Sorun giderme
+Bu kurulum, mevcut Space'te oluşturulmuş tek bir istemci API anahtarını bu kullanıcının test cihazına güvenli yerel depolamayla tanımlar. Android Keystore, anahtarın cihazdaki dinlenme hâlindeki kopyasını şifreler; uygulama çalışırken anahtarın kullanımını tamamen gizlemez. Root edilmiş/ele geçirilmiş cihazlarda veya çalışma zamanı enstrümantasyonuyla anahtar elde edilebilir.
 
-- `adb devices` cihazı göstermiyorsa USB hata ayıklama yetkisini telefondan onaylayın.
-- API'ye bağlanılamıyorsa Windows'ta `Invoke-RestMethod http://127.0.0.1:8765/health` ile sunucuyu kontrol edin.
-- Bu test yöntemi USB tüneli içindir; Wi-Fi veya internet üzerinden sunucu erişimi açmaz.
+Bu nedenle aynı CERI_API_KEY değerini herkese açık Google Play APK'sına gömmeyin veya tüm kullanıcılara dağıtmayın. Genel dağıtım öncesinde kullanıcı başına kimlik doğrulama, kısa ömürlü erişim belirteçleri, kota/sınırlandırma ve anahtar iptal/yenileme mekanizması olan bir arka uç eklenmelidir.
+
+## Sunucu davranışı
+
+- Bilge modeli ilk POST /search isteğinde CPU üzerinde yüklenir.
+- GET /health model yükleme durumunu gösterir; health çağrısı modeli başlatmaz.
+- API yalnızca bilgi parçalarını bulur ve sıralar. Sohbet metni üretmez, dosya silmez ve tek başına zararlı yazılım hükmü vermez.
+- Benzerlik puanı bir zararlılık olasılığı değildir.
+- Space deposunun herkese açık olduğu ve bilgi tabanı dosyalarının herkese indirilebilir olduğu ayrıca dikkate alınmalıdır.
+
+## Yerel geliştirici testi
+
+Bulut API'si kullanılırken adb reverse gerekmez. Eski yerel RAG API'si geliştirici testi için ayrı tutulabilir; release Bilgi Tabanı ekranı artık yerel loopback adresine bağlanmaz.

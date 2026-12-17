@@ -595,10 +595,8 @@ class MainActivity : Activity() {
         addAction(advancedTools, "Otomatik tarama", "Açılışta ve 12 saatlik arka plan kontrolü") {
             toggleAutomaticScans()
         }
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            addAction(advancedTools, "Bilgi tabanı araması", "Bilge RAG yerel bağlantı testi · USB bağlantısı") {
-                startActivity(Intent(this, CeriRagActivity::class.java))
-            }
+        addAction(advancedTools, "Bilgi tabanı araması", "Bilge bulut güvenlik kaynaklarında ara · HTTPS") {
+            startActivity(Intent(this, CeriRagActivity::class.java))
         }
         page.addView(advancedTools)
         advancedToggle.setOnClickListener {
