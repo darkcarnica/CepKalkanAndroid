@@ -388,21 +388,26 @@ jobs:
         run: |
           echo "::warning::The debug APK and Android compatibility tests continue independently. The Google Play AAB is skipped until the repository signing secrets contain the expected Çeri upload certificate."
 
-      - name: Validate Google Play upload credentials
+      - name: Validate Google Play upload prerequisites
         if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          CERI_SIGNING_READY: ${{ steps.configure-signing.outputs.ready }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$CERI_SIGNING_READY" != "true" ]]; then
+            echo "::error::The optional Play upload was selected, but the Çeri upload keystore was not verified and no signed AAB was produced."
+            exit 1
+          fi
           if [[ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]]; then
             echo "::error::The optional Play upload was selected, but the GOOGLE_PLAY_SERVICE_ACCOUNT_JSON repository secret is missing. Add the Google Play service-account JSON as an Actions secret, then rerun this workflow."
             exit 1
           fi
-          echo "Google Play draft upload was explicitly requested and credentials are present."
+          echo "Google Play draft upload prerequisites are present."
 
       - name: Upload AAB to Google Play Internal testing as draft
-        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft && steps.configure-signing.outputs.ready == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
@@ -411,6 +416,7 @@ jobs:
           releaseName: "Çeri ${{ steps.app-version.outputs.version_name }}"
           track: internal
           status: draft
+          changesNotSentForReview: true
 
       - name: Publish Çeri GitHub Release
         if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
