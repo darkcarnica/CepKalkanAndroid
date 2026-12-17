@@ -87,6 +87,8 @@ Android derleme/test adımlarından geçen AAB'yi Play Console'a otomatik olarak
 
 Bu otomasyon varsayılan olarak kapalıdır. Normal PR ve main push derlemeleri Play Console'a dosya göndermez. İmzalama için kullanılan ANDROID_KEYSTORE_BASE64 ve ilgili parolalar bu hizmet hesabı yerine geçmez.
 
+Not: Google Play'de bu paket henüz uygulama olarak oluşturulmadıysa veya Developer API ilk kez paketi tanımıyorsa, otomasyon "Package not found" hatası verebilir. Böyle bir durumda ilk AAB'yi Play Console'daki uygulama kaydına bir kez elle taslak olarak yükleyip uygulama kaydını oluşturun; sonraki iç test taslakları otomatik gönderilebilir.
+
 ## İnceleme videosu kontrol listesi
 
 1. Uygulamayı gerçek Android cihazda açın.
