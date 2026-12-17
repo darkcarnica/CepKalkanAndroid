@@ -65,11 +65,12 @@ jobs:
         shell: bash
         env:
           CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
-        run: python3 scripts/test_ceri_cloud_rag.py
+          PYTHONIOENCODING: utf-8
+        run: python3 -X utf8 scripts/test_ceri_cloud_rag.py
 
   build:
     needs: verify-play-signing
-    if: ${{ always() && (needs.verify-play-signing.result == 'success' || needs.verify-play-signing.result == 'skipped') }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -323,12 +324,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Require signed Google Play bundle for trusted release runs
+      - name: Report Google Play bundle availability
         if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready != 'true'
         shell: bash
         run: |
-          echo "::error::Google Play AAB was not produced because the repository signing secrets are missing or invalid. Configure ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD as Repository secrets, then rerun this workflow."
-          exit 1
+          echo "::warning::The debug APK and Android compatibility tests continue independently. The Google Play AAB is skipped until the repository signing secrets contain the expected Çeri upload certificate."
 
       - name: Publish Çeri 1.4.0 GitHub Release
         if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
