@@ -1,0 +1,37 @@
+name: Çeri Bilge Cloud API Tests
+
+on:
+  push:
+    branches:
+      - feat/bilge-semantic-task-routing
+    paths:
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-cloud-smoke.yml"
+      - "CERI_RAG_ANDROID_TEST.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-cloud-smoke.yml"
+      - "CERI_RAG_ANDROID_TEST.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ceri-bilge-cloud-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bilge-cloud-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check Bilge cloud health and authenticated retrieval
+        shell: bash
+        env:
+          CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
+        run: python3 scripts/test_ceri_cloud_rag.py
