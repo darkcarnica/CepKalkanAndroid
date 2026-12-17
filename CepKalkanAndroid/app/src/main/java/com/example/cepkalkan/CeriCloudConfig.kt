@@ -16,9 +16,8 @@ internal object CeriCloudConfig {
     const val SEARCH_READ_TIMEOUT_MS = 600_000
     const val MAX_CONTENT_CHARS = 1_800
 
-    fun isValidApiKey(value: String): Boolean {
-        val normalized = value.trim()
-        return normalized.length in 20..512 &&
-            normalized.none { it.isWhitespace() }
-    }
+    private val API_KEY_PATTERN = Regex("^[A-Za-z0-9_-]{20,512}$")
+
+    fun isValidApiKey(value: String): Boolean =
+        API_KEY_PATTERN.matches(value.trim())
 }
