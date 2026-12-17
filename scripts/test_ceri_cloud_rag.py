@@ -50,9 +50,6 @@ def request_json(url: str, *, method: str = "GET", payload: dict | None = None,
 
 def main() -> int:
     api_key = os.environ.get("CERI_CLOUD_TEST_API_KEY", "").strip()
-    if not api_key:
-        print("SKIP: CERI_CLOUD_TEST_API_KEY secret is not configured.")
-        return 0
 
     print("Checking Bilge cloud health endpoint…")
     health = request_json(
@@ -69,6 +66,10 @@ def main() -> int:
         f"indexed_chunks={chunks}, "
         f"knowledge_files={health.get('knowledge_files', 'unknown')}"
     )
+
+    if not api_key:
+        print("SKIP: authenticated search queries require CERI_CLOUD_TEST_API_KEY.")
+        return 0
 
     for index, (query, expected_terms) in enumerate(QUERIES, start=1):
         print(f"Running retrieval query {index}/{len(QUERIES)}…")
