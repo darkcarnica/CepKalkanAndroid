@@ -7,12 +7,18 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      upload_internal_draft:
+        description: "Upload the verified AAB to the Play Internal testing track as a draft (not published)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -381,6 +387,30 @@ jobs:
         shell: bash
         run: |
           echo "::warning::The debug APK and Android compatibility tests continue independently. The Google Play AAB is skipped until the repository signing secrets contain the expected Çeri upload certificate."
+
+      - name: Validate Google Play upload credentials
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]]; then
+            echo "::error::The optional Play upload was selected, but the GOOGLE_PLAY_SERVICE_ACCOUNT_JSON repository secret is missing. Add the Google Play service-account JSON as an Actions secret, then rerun this workflow."
+            exit 1
+          fi
+          echo "Google Play draft upload was explicitly requested and credentials are present."
+
+      - name: Upload AAB to Google Play Internal testing as draft
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.example.cepkalkan
+          releaseFiles: CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
+          releaseName: "Çeri ${{ steps.app-version.outputs.version_name }}"
+          track: internal
+          status: draft
 
       - name: Publish Çeri GitHub Release
         if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
