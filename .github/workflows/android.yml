@@ -167,6 +167,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Test live Bilge cloud retrieval API when secret is configured
+        shell: bash
+        env:
+          CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CERI_CLOUD_TEST_API_KEY:-}" ]]; then
+            echo "::notice::Bilge live search test skipped. Add CERI_CLOUD_TEST_API_KEY under repository Settings > Secrets and variables > Actions to enable it."
+            exit 0
+          fi
+          python3 scripts/test_ceri_cloud_rag.py
+
       - name: Build signed Google Play App Bundle
         if: steps.configure-signing.outputs.ready == 'true'
         env:
