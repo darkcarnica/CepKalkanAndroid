@@ -1,6 +1,10 @@
 # Çeri Android
 
-**Çeri 1.4.0** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
+**Çeri 1.4.1** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
+
+## Privacy disclosures
+
+Before enabling shared-folder monitoring or the local DNS filter, Çeri explains the data scope, local processing, Cloudflare DNS-over-TLS handling, limitations and how to stop the feature, then asks for the user's explicit consent. See [Google Play submission preparation](PLAY_STORE_SUBMISSION.md) for the permission and foreground-service declaration checklist.
 
 ## Current capabilities
 
