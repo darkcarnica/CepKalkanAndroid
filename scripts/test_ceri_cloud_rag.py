@@ -6,9 +6,22 @@ It is never printed, written to disk, or embedded in the Android package.
 """
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
+
+
+def configure_utf8_streams() -> None:
+    """Keep Turkish API diagnostics printable on every GitHub runner."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                # Some wrapped streams do not permit changing their encoding.
+                pass
 
 BASE_URL = "https://darkcarnica-cepkalkanceri.hf.space"
 CONNECT_TIMEOUT_SECONDS = 30
@@ -50,6 +63,24 @@ def request_json(url: str, *, method: str = "GET", payload: dict | None = None,
 
 def main() -> int:
     api_key = os.environ.get("CERI_CLOUD_TEST_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "CERI_CLOUD_TEST_API_KEY is missing. Add the same URL-safe key "
+            "as the Hugging Face Space CERI_API_KEY secret."
+        )
+    if not api_key.isascii():
+        non_ascii_count = sum(not char.isascii() for char in api_key)
+        raise RuntimeError(
+            "CERI_CLOUD_TEST_API_KEY contains "
+            f"{non_ascii_count} non-ASCII character(s). Regenerate a URL-safe key "
+            "and store the identical value in Hugging Face CERI_API_KEY and "
+            "GitHub CERI_CLOUD_TEST_API_KEY."
+        )
+    if api_key and not re.fullmatch(r"[A-Za-z0-9_-]{20,512}", api_key):
+        raise RuntimeError(
+            "CERI_CLOUD_TEST_API_KEY must be a 20-512 character URL-safe token "
+            "(ASCII letters, numbers, underscore or hyphen)."
+        )
 
     print("Checking Bilge cloud health endpoint…")
     health = request_json(
@@ -66,10 +97,6 @@ def main() -> int:
         f"indexed_chunks={chunks}, "
         f"knowledge_files={health.get('knowledge_files', 'unknown')}"
     )
-
-    if not api_key:
-        print("SKIP: authenticated search queries require CERI_CLOUD_TEST_API_KEY.")
-        return 0
 
     for index, (query, expected_terms) in enumerate(QUERIES, start=1):
         print(f"Running retrieval query {index}/{len(QUERIES)}…")
@@ -130,8 +157,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    configure_utf8_streams()
     try:
         raise SystemExit(main())
     except Exception as exc:
-        print(f"FAIL: {exc}", file=sys.stderr)
+        # Always emit an ASCII-safe diagnostic. Some wrapped CI streams still
+        # expose a latin-1 encoder even when Python UTF-8 mode is enabled.
+        diagnostic = str(exc).encode("ascii", errors="backslashreplace").decode("ascii")
+        print(f"FAIL: {diagnostic}", file=sys.stderr)
         raise SystemExit(1)

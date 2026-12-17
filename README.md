@@ -1,12 +1,12 @@
 # Çeri Android
 
-**Çeri 1.3.0** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
+**Çeri 1.4.0** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
 
 ## Current capabilities
 
 - **Quick and Deep scans:** Quick mode prioritizes Downloads, Documents, shared app media and installable/executable formats. Deep mode performs full-content SHA-256 checks on accessible shared-storage files. Android-protected locations and other apps' private data remain inaccessible.
-- **Installed package review:** visible installed packages are reviewed for sensitive permission combinations, accessibility services, debuggable/test flags and exported components. Only factory-installed and system-updated packages are excluded from user-app triage. All user-installed apps are reviewed regardless of installation source; store provenance is not treated as a safety verdict. APK copies found independently in shared storage are still scanned.
-- **Post-install review:** package install/update events queue a local WorkManager review with the same factory/system-app exclusion. User-installed apps are checked regardless of installation source. This is post-install triage; Android does not let this app block another app's installation.
+- **Installed package review:** visible installed packages are reviewed for sensitive permission combinations, accessibility services, debuggable/test flags and exported components. Factory-installed/system-updated packages and apps installed by Google Play or Samsung Galaxy Store are skipped, as configured. Sideloaded and unknown-installer apps remain in scope. APK copies found independently in shared storage are still scanned.
+- **Post-install review:** package install/update events queue a local WorkManager review with the same factory/system-app and trusted-store exclusions. Sideloaded and unknown-installer user apps are checked. This is post-install triage; Android does not let this app block another app's installation.
 - **SHA-256 reputation:** local user-provided hashes and a separately stored online feed are checked. Online feed refresh validates HTTPS, response size and hash row structure before replacing the active feed; failed refreshes preserve the previous data. A hash match identifies an exact file, not modified variants.
 - **YARA-X scanning:** native YARA-X scans supported executable/installable candidates and selected archive entries. The bundled rule set contains 16 Android capability-correlation rules covering SMS, notification access, overlays, accessibility, clipboard access, device administration, boot persistence, dynamic code loading, app installation, network access, file-encryption APIs, WebView bridges and related combinations. All matches are review signals; none proves malicious behavior. Users can import additional YARA files.
 - **Manual APK inspection:** reports package metadata, sensitive permissions, signing-certificate fingerprint, known-hash result and YARA-X rule matches.
@@ -15,6 +15,8 @@
 - **Local DNS filtering:** optional user-enabled VPN service filters IPv4 UDP DNS using local domain lists and DNS-over-TLS forwarding. It does not inspect IPv6 DNS or application-encrypted DoH traffic.
 - **Wi-Fi review:** checks the security properties Android exposes for the current Wi-Fi connection. It does not audit router firmware or other LAN devices.
 - **Message fraud review:** analyzes only text the user explicitly pastes or shares. It does not read the SMS database or notification contents.
+- **Bilge task routing:** Turkish commands are mapped to a fixed allow-list of existing Çeri actions. Optional on-device embedding classification can resolve supported ambiguous commands; Bilge does not generate chat, arbitrary code or unrestricted actions.
+- **Bilge cloud knowledge retrieval:** the optional Bilgi Tabanı screen retrieves and ranks source passages from the HTTPS cloud API. It does not chat or make malware verdicts. The client API key is entered by the user and encrypted with Android Keystore; it is not bundled into the APK.
 - **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start; CPU frequency is not controlled by the app. Android safety signals take priority over maximum utilization.
 - **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
 - **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
