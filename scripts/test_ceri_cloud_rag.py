@@ -6,6 +6,7 @@ It is never printed, written to disk, or embedded in the Android package.
 """
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -62,6 +63,12 @@ def request_json(url: str, *, method: str = "GET", payload: dict | None = None,
 
 def main() -> int:
     api_key = os.environ.get("CERI_CLOUD_TEST_API_KEY", "").strip()
+    if api_key and not re.fullmatch(r"[A-Za-z0-9_-]{20,512}", api_key):
+        raise RuntimeError(
+            "CERI_CLOUD_TEST_API_KEY must be a 20-512 character URL-safe ASCII token "
+            "(letters, numbers, underscore or hyphen). Recreate it and store the same "
+            "value in Hugging Face CERI_API_KEY and GitHub CERI_CLOUD_TEST_API_KEY."
+        )
 
     print("Checking Bilge cloud health endpoint…")
     health = request_json(
