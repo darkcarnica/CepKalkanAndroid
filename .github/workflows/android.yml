@@ -212,7 +212,7 @@ jobs:
           SIGNATURE_REPORT="$RUNNER_TEMP/ceri-apk-signature.txt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$SIGNED_APK" > "$SIGNATURE_REPORT"
           ACTUAL_CERT_SHA256="$(awk '/^[[:space:]]*V[0-9]+ Signer: certificate SHA-256 digest:/ { print $NF; exit }' "$SIGNATURE_REPORT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT_SHA256="f8e34aaef852e7a6ee1a926c6c9bdc2d28e1abcc0664d94b0852fd218292eb97"
+          EXPECTED_CERT_SHA256="773155ac8b00c43154659dc85480a251f662f5808d9d2b740a39f3017b039038"
           if [[ -z "$ACTUAL_CERT_SHA256" || "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error::Release APK certificate does not match the Çeri upload certificate."
             echo "Expected SHA-256: $EXPECTED_CERT_SHA256"
