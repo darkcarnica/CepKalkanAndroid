@@ -210,7 +210,7 @@ class CeriRagActivity : Activity() {
                     statusText.text = "Bulut API anahtarı bu cihazdan silindi."
                     Toast.makeText(this, "Kayıtlı API anahtarı silindi.", Toast.LENGTH_SHORT).show()
                 } catch (error: Exception) {
-                    Toast.makeText(this, "Anahtar silinemedi: \${error.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Anahtar silinemedi: ${error.message}", Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("İptal", null)
@@ -234,7 +234,7 @@ class CeriRagActivity : Activity() {
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
-                    throw IllegalStateException("Bulut API HTTP $code: \${body.take(400)}")
+                    throw IllegalStateException("Bulut API HTTP $code: ${body.take(400)}")
                 }
 
                 val health = JSONObject(body)
@@ -247,7 +247,7 @@ class CeriRagActivity : Activity() {
                 val message = buildString {
                     appendLine("Bulut servis: ÇALIŞIYOR")
                     appendLine("Servis durumu: $status")
-                    appendLine("Bilge modeli: \${if (modelLoaded) "YÜKLENDİ" else "İLK ARAMAYI BEKLİYOR"}")
+                    appendLine("Bilge modeli: ${if (modelLoaded) "YÜKLENDİ" else "İLK ARAMAYI BEKLİYOR"}")
                     appendLine("Bilgi parçaları: $chunks")
                     appendLine("Ek belgeler: $files")
                     if (loadError.isNotBlank() && loadError != "null") {
@@ -328,8 +328,8 @@ class CeriRagActivity : Activity() {
                 if (responseCode !in 200..299) {
                     val detail = when (responseCode) {
                         401 -> "Bulut API anahtarı reddedildi. API anahtarını yeniden girin."
-                        503 -> "Bulut API şu anda hazır değil veya Bilge yüklemesi başarısız. Ayrıntı: \${responseBody.take(300)}"
-                        else -> "Bulut RAG API HTTP $responseCode: \${responseBody.take(400)}"
+                        503 -> "Bulut API şu anda hazır değil veya Bilge yüklemesi başarısız. Ayrıntı: ${responseBody.take(300)}"
+                        else -> "Bulut RAG API HTTP $responseCode: ${responseBody.take(400)}"
                     }
                     throw IllegalStateException(detail)
                 }
@@ -349,7 +349,7 @@ class CeriRagActivity : Activity() {
                         val part = item.optInt("part", 0)
                         val score = item.optDouble("similarity", 0.0)
                         val content = item.optString("content", "")
-                        output.append("KAYNAK \${index + 1}\n")
+                        output.append("KAYNAK ${index + 1}\n")
                         output.append("Belge: ").append(source)
                             .append("  |  Parça: ").append(part).append('\n')
                         output.append(
@@ -368,7 +368,7 @@ class CeriRagActivity : Activity() {
 
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        statusText.text = "Bulut araması tamamlandı · \${matches.length()} kaynak parçası bulundu."
+                        statusText.text = "Bulut araması tamamlandı · ${matches.length()} kaynak parçası bulundu."
                         resultsText.text = output.toString()
                     }
                 }
