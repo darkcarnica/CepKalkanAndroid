@@ -186,8 +186,8 @@ class CeriRagActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Çeri Bulut API Anahtarı")
             .setMessage(
-                "Bilgisayarındaki CeriRAG\\hf_space_client_key.txt dosyasındaki API anahtarını gir. " +
-                    "Hugging Face Read tokenını veya HF_TOKEN değerini buraya girme."
+                "Hugging Face Space ayarlarında CERI_API_KEY olarak kaydettiğin aynı URL-safe anahtarı yapıştır. " +
+                    "GitHub CERI_CLOUD_TEST_API_KEY değeriyle aynı olmalı. Hugging Face Read tokenını veya HF_TOKEN değerini girme."
             )
             .setView(input)
             .setPositiveButton("Güvenli kaydet") { _, _ ->
