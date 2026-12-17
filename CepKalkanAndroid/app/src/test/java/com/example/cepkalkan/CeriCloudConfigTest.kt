@@ -21,10 +21,13 @@ class CeriCloudConfigTest {
     }
 
     @Test
-    fun apiKeyValidationRejectsBlankShortAndWhitespaceValues() {
+    fun apiKeyValidationRejectsBlankShortWhitespaceAndNonAsciiValues() {
         assertFalse(CeriCloudConfig.isValidApiKey(""))
         assertFalse(CeriCloudConfig.isValidApiKey("too-short"))
         assertFalse(CeriCloudConfig.isValidApiKey("12345678901234567890 with-space"))
+        assertFalse(CeriCloudConfig.isValidApiKey("1234567890123456789ı"))
+        assertFalse(CeriCloudConfig.isValidApiKey("12345678901234567890+/="))
         assertTrue(CeriCloudConfig.isValidApiKey("a".repeat(32)))
+        assertTrue(CeriCloudConfig.isValidApiKey("A9_z".repeat(8)))
     }
 }
