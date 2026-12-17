@@ -10,6 +10,18 @@ import sys
 import urllib.error
 import urllib.request
 
+
+def configure_utf8_streams() -> None:
+    """Keep Turkish API diagnostics printable on every GitHub runner."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                # Some wrapped streams do not permit changing their encoding.
+                pass
+
 BASE_URL = "https://darkcarnica-cepkalkanceri.hf.space"
 CONNECT_TIMEOUT_SECONDS = 30
 SEARCH_TIMEOUT_SECONDS = 600
@@ -130,6 +142,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    configure_utf8_streams()
     try:
         raise SystemExit(main())
     except Exception as exc:
