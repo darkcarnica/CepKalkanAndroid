@@ -47,9 +47,9 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE"
           keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$INFO" 2>&1
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$INFO")"
-          EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+          EXPECTED_CERT_SHA256="EADEE97B2DE013A91CA8A9E4777D75A376CCFAD984ECFE993FCF0BC3ACC37432"
           if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
-            echo "::error::The keystore is valid but its certificate fingerprint is $CERT_SHA256; expected $EXPECTED_CERT_SHA256. Check that you copied Ceri-Play-Upload.base64.txt, not the older release key."
+            echo "::error::The keystore is valid but its certificate fingerprint is $CERT_SHA256; expected $EXPECTED_CERT_SHA256. Check that you copied the current Ceri-release-signing.jks file."
             exit 1
           fi
           echo "Repository secrets are present and the Çeri Play upload certificate is correct: $CERT_SHA256"
@@ -134,7 +134,7 @@ jobs:
             if printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null &&
                keytool -list -v -keystore "$KEYSTORE" -alias ceri-release -storepass "$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/ceri-keystore-info.txt" 2>&1; then
               CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-keystore-info.txt")"
-              EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+              EXPECTED_CERT_SHA256="EADEE97B2DE013A91CA8A9E4777D75A376CCFAD984ECFE993FCF0BC3ACC37432"
               if [[ "$CERT_SHA256" == "$EXPECTED_CERT_SHA256" ]]; then
                 chmod 600 "$KEYSTORE"
                 echo "CERI_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
@@ -206,7 +206,7 @@ jobs:
           SIGNATURE_REPORT="$RUNNER_TEMP/ceri-apk-signature.txt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$SIGNED_APK" > "$SIGNATURE_REPORT"
           ACTUAL_CERT_SHA256="$(awk '/^[[:space:]]*V[0-9]+ Signer: certificate SHA-256 digest:/ { print $NF; exit }' "$SIGNATURE_REPORT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT_SHA256="cec78b956d65c7c8f309f33eba1f7e0b61a62781727b3c69b75cc90cb8aee191"
+          EXPECTED_CERT_SHA256="eadee97b2de013a91ca8a9e4777d75a376ccfad984ecfe993fcf0bc3acc37432"
           if [[ -z "$ACTUAL_CERT_SHA256" || "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error::Release APK certificate does not match the Çeri upload certificate."
             echo "Expected SHA-256: $EXPECTED_CERT_SHA256"
@@ -235,7 +235,7 @@ jobs:
           jarsigner -verify "$AAB"
           keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/ceri-aab-certificate.txt"
           CERT_SHA256="$(awk -F': ' '/SHA256:/{gsub(":", "", $2); print toupper($2); exit}' "$RUNNER_TEMP/ceri-aab-certificate.txt")"
-          EXPECTED_CERT_SHA256="CEC78B956D65C7C8F309F33EBA1F7E0B61A62781727B3C69B75CC90CB8AEE191"
+          EXPECTED_CERT_SHA256="EADEE97B2DE013A91CA8A9E4777D75A376CCFAD984ECFE993FCF0BC3ACC37432"
           test "$CERT_SHA256" = "$EXPECTED_CERT_SHA256"
           echo "Google Play AAB upload signature verified: $CERT_SHA256"
 
