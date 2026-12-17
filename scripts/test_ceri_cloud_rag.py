@@ -63,7 +63,12 @@ def request_json(url: str, *, method: str = "GET", payload: dict | None = None,
 
 def main() -> int:
     api_key = os.environ.get("CERI_CLOUD_TEST_API_KEY", "").strip()
-    if api_key and not api_key.isascii():
+    if not api_key:
+        raise RuntimeError(
+            "CERI_CLOUD_TEST_API_KEY is missing. Add the same URL-safe key "
+            "as the Hugging Face Space CERI_API_KEY secret."
+        )
+    if not api_key.isascii():
         non_ascii_count = sum(not char.isascii() for char in api_key)
         raise RuntimeError(
             "CERI_CLOUD_TEST_API_KEY contains "
@@ -92,10 +97,6 @@ def main() -> int:
         f"indexed_chunks={chunks}, "
         f"knowledge_files={health.get('knowledge_files', 'unknown')}"
     )
-
-    if not api_key:
-        print("SKIP: authenticated search queries require CERI_CLOUD_TEST_API_KEY.")
-        return 0
 
     for index, (query, expected_terms) in enumerate(QUERIES, start=1):
         print(f"Running retrieval query {index}/{len(QUERIES)}…")
