@@ -64,6 +64,29 @@ FGS beyanında hizmetin kullanıcı tarafından başlatıldığını, kullanıc�
 
 Play Console Veri güvenliği yanıtları, son AAB'deki tüm ağ istekleri, SDK'lar, URL itibar sağlayıcısı ve yapılandırılan Bilge sunucusu yeniden kontrol edilerek doldurulmalıdır. Bu liste, uygulamanın tüm olası ağ trafiğinin yerine geçen otomatik bir tarama değildir.
 
+## İsteğe bağlı Google Play Internal testing taslak yüklemesi
+
+Android derleme/test adımlarından geçen AAB'yi Play Console'a otomatik olarak göndermek için ayrı bir hizmet hesabı anahtarı gerekir. Bu anahtar, APK/AAB imzalayan JKS dosyasından farklıdır ve uygulama paketine eklenmez.
+
+### Bir kere yapılacak hesap kurulumu
+
+1. Google Cloud Console'da bir proje seçin veya oluşturun.
+2. Google Play Android Developer API hizmetini etkinleştirin.
+3. Bir hizmet hesabı oluşturup JSON özel anahtarını indirin.
+4. Google Play Console'da Users and permissions bölümüne hizmet hesabının e-posta adresini ekleyin.
+5. Yalnızca Çeri uygulamasına erişim verin ve Release apps to testing tracks iznini etkinleştirin. Bu izin test kanallarına taslak yükleme ve test sürümü yönetimi içindir; üretime yayınlama izni vermez.
+6. İndirilen JSON dosyasının tamamını GitHub deposunda Settings → Secrets and variables → Actions → New repository secret bölümüne GOOGLE_PLAY_SERVICE_ACCOUNT_JSON adıyla ekleyin. JSON anahtarını sohbetlere, kaynak koda, GitHub değişkenlerine veya uygulama dosyalarına koymayın.
+
+### Taslak yüklemeyi başlatma
+
+1. GitHub deposunda Actions → Çeri Android Test and Google Play Bundle → Run workflow yolunu açın.
+2. Branch olarak main seçin.
+3. Upload the verified AAB to the Play Internal testing track as a draft seçeneğini yalnızca yüklemeyi özellikle istediğinizde etkinleştirin.
+4. İş akışı birim testlerini, imza kontrollerini ve Android 8/17 emülatör testlerini geçtikten sonra AAB'yi internal kanalına draft statüsünde gönderir.
+5. Google Play Console'da Çeri uygulamasının Internal testing sürümünü açıp taslak AAB'yi ve sürüm notlarını inceleyin. Play Console'da ayrıca onaylamadan/ilerletmeden test kullanıcılara dağıtılmaz.
+
+Bu otomasyon varsayılan olarak kapalıdır. Normal PR ve main push derlemeleri Play Console'a dosya göndermez. İmzalama için kullanılan ANDROID_KEYSTORE_BASE64 ve ilgili parolalar bu hizmet hesabı yerine geçmez.
+
 ## İnceleme videosu kontrol listesi
 
 1. Uygulamayı gerçek Android cihazda açın.
