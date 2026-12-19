@@ -9,6 +9,10 @@ val hasCeriSigning = !ceriKeystorePath.isNullOrBlank() &&
     !ceriKeystorePassword.isNullOrBlank() && !ceriKeyPassword.isNullOrBlank()
 
 android {
+    buildFeatures {
+        buildConfig = true
+    }
+
     namespace = "com.example.cepkalkan"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
@@ -48,10 +52,18 @@ android {
         // Debug/test APKs always use Android's dedicated debug key.
         // Never expose the Play upload certificate on test APK artifacts.
         getByName("debug") {
+            // Debug installs as a separate app and targets only the private staging Space.
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri-staging.hf.space\"")
+            buildConfigField("boolean", "CERI_PRIVATE_SPACE", "true")
             // Keep the Android Gradle Plugin's default debug signing configuration.
         }
         // Only Play release bundles use the private upload key.
         getByName("release") {
+            // Release builds continue to target the existing production API.
+            buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri.hf.space\"")
+            buildConfigField("boolean", "CERI_PRIVATE_SPACE", "false")
             isMinifyEnabled = false
             if (hasCeriSigning) {
                 signingConfig = signingConfigs.getByName("ceriStable")

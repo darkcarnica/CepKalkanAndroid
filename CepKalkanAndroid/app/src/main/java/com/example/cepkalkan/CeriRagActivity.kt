@@ -23,11 +23,11 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Production screen for the Çeri Bilge cloud retrieval API.
+ * Çeri Bilge cloud retrieval screen.
  *
- * The user provisions their own API key once. It is encrypted with an AES-GCM
- * key held by Android Keystore. No shared credential is embedded in the APK.
- * This screen retrieves source passages only; it is not a chat interface.
+ * The debug/staging variant additionally uses a fine-grained, read-only HF token
+ * for the private staging Space. Both credentials are encrypted with Android Keystore.
+ * Release builds target production and do not request a Hugging Face token.
  */
 class CeriRagActivity : Activity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -37,6 +37,7 @@ class CeriRagActivity : Activity() {
     private lateinit var searchButton: Button
     private lateinit var healthButton: Button
     private lateinit var apiKeyButton: Button
+    private var spaceTokenButton: Button? = null
     private lateinit var progress: ProgressBar
     private lateinit var statusText: TextView
     private lateinit var resultsText: TextView
@@ -78,14 +79,22 @@ class CeriRagActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         connectionCard.addView(TextView(this).apply {
-            text = "GÜVENLİ BULUT BAĞLANTISI"
+            text = if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+                "ÖZEL STAGING TEST ORTAMI"
+            } else {
+                "GÜVENLİ BULUT BAĞLANTISI"
+            }
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(accent)
         })
         connectionCard.addView(TextView(this).apply {
             text = CeriCloudConfig.BASE_URL +
-                "\nHTTPS · API anahtarı Android Keystore ile şifrelenir."
+                if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+                    "\nYalnızca izole staging ortamı · HF erişim tokenı ve API anahtarı gerekir."
+                } else {
+                    "\nHTTPS · API anahtarı Android Keystore ile şifrelenir."
+                }
             textSize = 12f
             setTextColor(white)
             setPadding(0, dp(6), 0, 0)
@@ -100,6 +109,16 @@ class CeriRagActivity : Activity() {
         ) { showApiKeyDialog() }
         page.addView(apiKeyButton, LinearLayout.LayoutParams(-1, dp(44)))
         page.addView(space(7))
+
+        if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+            spaceTokenButton = styledButton(
+                text = "ÖZEL STAGING ERİŞİM TOKENINI AYARLA",
+                backgroundColor = Color.rgb(67, 57, 93),
+                textColor = white
+            ) { showPrivateSpaceTokenDialog() }
+            page.addView(spaceTokenButton, LinearLayout.LayoutParams(-1, dp(44)))
+            page.addView(space(7))
+        }
 
         healthButton = styledButton(
             text = "BULUT DURUMUNU KONTROL ET",
@@ -141,11 +160,7 @@ class CeriRagActivity : Activity() {
         })
 
         statusText = TextView(this).apply {
-            text = if (CeriApiKeyStore.get(this@CeriRagActivity).isNullOrBlank()) {
-                "Bulut API anahtarını bir kez ayarlayın. Anahtar APK içinde bulunmaz."
-            } else {
-                "Bulut API anahtarı bu cihazda güvenli biçimde kayıtlı."
-            }
+            text = credentialStatusText()
             textSize = 12f
             setTextColor(muted)
             setPadding(0, dp(5), 0, dp(12))
@@ -186,15 +201,20 @@ class CeriRagActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Çeri Bulut API Anahtarı")
             .setMessage(
-                "Hugging Face Space ayarlarında CERI_API_KEY olarak kaydettiğin aynı URL-safe anahtarı yapıştır. " +
-                    "GitHub CERI_CLOUD_TEST_API_KEY değeriyle aynı olmalı. Hugging Face Read tokenını veya HF_TOKEN değerini girme."
+                if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+                    "Özel staging Space ayarlarında CERI_API_KEY olarak kaydettiğin staging istemci anahtarını yapıştır. " +
+                        "Bu, aşağıdaki ayrı Hugging Face erişim tokenından farklıdır."
+                } else {
+                    "Üretim Hugging Face Space ayarlarında CERI_API_KEY olarak kaydettiğin URL-safe anahtarı yapıştır. " +
+                        "GitHub CERI_CLOUD_TEST_API_KEY değeriyle aynı olmalı. Hugging Face Read tokenını veya HF_TOKEN değerini girme."
+                }
             )
             .setView(input)
             .setPositiveButton("Güvenli kaydet") { _, _ ->
                 val value = input.text?.toString().orEmpty()
                 try {
                     CeriApiKeyStore.save(this, value)
-                    statusText.text = "API anahtarı Android Keystore ile şifrelenerek bu cihaza kaydedildi."
+                    statusText.text = credentialStatusText()
                     Toast.makeText(this, "Bulut API anahtarı kaydedildi.", Toast.LENGTH_SHORT).show()
                 } catch (error: Exception) {
                     Toast.makeText(
@@ -207,7 +227,7 @@ class CeriRagActivity : Activity() {
             .setNeutralButton("Kayıtlı anahtarı sil") { _, _ ->
                 try {
                     CeriApiKeyStore.clear(this)
-                    statusText.text = "Bulut API anahtarı bu cihazdan silindi."
+                    statusText.text = credentialStatusText()
                     Toast.makeText(this, "Kayıtlı API anahtarı silindi.", Toast.LENGTH_SHORT).show()
                 } catch (error: Exception) {
                     Toast.makeText(this, "Anahtar silinemedi: ${error.message}", Toast.LENGTH_LONG).show()
@@ -218,6 +238,15 @@ class CeriRagActivity : Activity() {
     }
 
     private fun checkCloudHealth() {
+        val privateSpaceToken = if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+            CeriPrivateSpaceTokenStore.get(this).also {
+                if (it.isNullOrBlank()) showPrivateSpaceTokenDialog()
+            }
+        } else {
+            null
+        }
+        if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH && privateSpaceToken.isNullOrBlank()) return
+
         setBusy(true, "Bulut Bilge servisi kontrol ediliyor…")
         ioExecutor.execute {
             var connection: HttpURLConnection? = null
@@ -227,6 +256,12 @@ class CeriRagActivity : Activity() {
                     connectTimeout = CeriCloudConfig.CONNECT_TIMEOUT_MS
                     readTimeout = CeriCloudConfig.HEALTH_READ_TIMEOUT_MS
                     setRequestProperty("Accept", "application/json")
+                    if (privateSpaceToken != null) {
+                        setRequestProperty(
+                            CeriCloudConfig.HF_SPACE_AUTH_HEADER,
+                            "Bearer $privateSpaceToken"
+                        )
+                    }
                 }
                 activeConnection = connection
 
@@ -242,7 +277,7 @@ class CeriRagActivity : Activity() {
                 val chunks = health.optInt("indexed_chunks", 0)
                 val files = health.optInt("knowledge_files", 0)
                 val status = health.optString("status", "unknown")
-                val loadError = health.optString("load_error", "")
+                val loadError = health.optString("load_error_code", "")
 
                 val message = buildString {
                     appendLine("Bulut servis: ÇALIŞIYOR")
@@ -296,6 +331,14 @@ class CeriRagActivity : Activity() {
             showApiKeyDialog()
             return
         }
+        val privateSpaceToken = if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+            CeriPrivateSpaceTokenStore.get(this).also {
+                if (it.isNullOrBlank()) showPrivateSpaceTokenDialog()
+            }
+        } else {
+            null
+        }
+        if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH && privateSpaceToken.isNullOrBlank()) return
 
         setBusy(true, "Bilge bulut bilgi tabanında aranıyor…")
         resultsText.text = "İlk arama sırasında modelin buluta indirilmesi ve yüklenmesi gerekebilir."
@@ -311,6 +354,12 @@ class CeriRagActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty(CeriCloudConfig.API_KEY_HEADER, apiKey)
+                    if (privateSpaceToken != null) {
+                        setRequestProperty(
+                            CeriCloudConfig.HF_SPACE_AUTH_HEADER,
+                            "Bearer $privateSpaceToken"
+                        )
+                    }
                 }
                 activeConnection = connection
 
@@ -396,6 +445,64 @@ class CeriRagActivity : Activity() {
         searchButton.isEnabled = !busy
         healthButton.isEnabled = !busy
         apiKeyButton.isEnabled = !busy
+        spaceTokenButton?.isEnabled = !busy
+    }
+
+    private fun credentialStatusText(): String {
+        if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH &&
+            CeriPrivateSpaceTokenStore.get(this).isNullOrBlank()
+        ) {
+            return "Özel staging Space için salt okunur Hugging Face erişim tokenı gerekli."
+        }
+        return if (CeriApiKeyStore.get(this).isNullOrBlank()) {
+            "Bulut API anahtarını bir kez ayarlayın. Anahtar APK içinde bulunmaz."
+        } else if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+            "Staging erişim tokenı ve API anahtarı bu uygulamada güvenli biçimde kayıtlı."
+        } else {
+            "Bulut API anahtarı bu cihazda güvenli biçimde kayıtlı."
+        }
+    }
+
+    private fun showPrivateSpaceTokenDialog() {
+        val input = EditText(this).apply {
+            hint = "Fine-grained Hugging Face tokenı (hf_...)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSingleLine = true
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Özel Staging Space Erişimi")
+            .setMessage(
+                "Yalnızca DarkCarnica/cepkalkanceri-staging deposuna salt okunur erişim veren Fine-grained tokenı kullan. " +
+                    "repo.write yetkili Git tokenını, gated model tokenını veya OAuth oturumunu kullanma. " +
+                    "Token Android Keystore ile şifrelenir; APK'ya veya günlüklere yazılmaz."
+            )
+            .setView(input)
+            .setPositiveButton("Güvenli kaydet") { _, _ ->
+                try {
+                    CeriPrivateSpaceTokenStore.save(this, input.text?.toString().orEmpty())
+                    statusText.text = credentialStatusText()
+                    Toast.makeText(this, "Staging erişim tokenı güvenli biçimde kaydedildi.", Toast.LENGTH_SHORT).show()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this,
+                        error.message ?: "Staging erişim tokenı kaydedilemedi.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNeutralButton("Kayıtlı tokenı sil") { _, _ ->
+                try {
+                    CeriPrivateSpaceTokenStore.clear(this)
+                    statusText.text = credentialStatusText()
+                    Toast.makeText(this, "Staging erişim tokenı silindi.", Toast.LENGTH_SHORT).show()
+                } catch (error: Exception) {
+                    Toast.makeText(this, "Staging tokenı silinemedi: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     override fun onDestroy() {

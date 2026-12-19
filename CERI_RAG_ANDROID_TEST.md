@@ -63,3 +63,15 @@ Bulut API'si kullanılırken adb reverse gerekmez. Eski yerel RAG API'si gelişt
 - Secret yoksa sağlık kontrolü yine yapılır; kimlik doğrulamalı arama testi açıkça atlanır.
 - İstemci anahtarı loglara, dosyaya veya Android APK'sına yazılmaz.
 - Çevrimiçi anlamsal kalite için bulunan içerikler raporlanır; anahtar kelime göstergesi tek başına kalite geçer notu sayılmaz.
+
+
+## İzole staging Android testi (yalnızca debug APK)
+
+- Debug APK ayrı `com.example.cepkalkan.staging` uygulama kimliği ve `Çeri Staging` etiketiyle kurulur; normal Çeri uygulamasının verisini veya imzasını değiştirmez.
+- Debug APK yalnızca `https://darkcarnica-cepkalkanceri-staging.hf.space` özel staging Space'ine bağlanır.
+- Release APK'sı mevcut `https://darkcarnica-cepkalkanceri.hf.space` üretim adresini kullanır; staging erişim tokenı istemez.
+- Staging'de iki ayrı bilgi gerekir: Space Secret `CERI_API_KEY` ile aynı olan staging istemci anahtarı ve staging Space'e yalnızca read erişimi bulunan Fine-grained Hugging Face tokenı.
+- Hugging Face tokenı `X-HF-Authorization: Bearer <token>` başlığında, istemci anahtarı `X-Ceri-Api-Key` başlığında gönderilir. İki değer Android Keystore ile ayrı AES-GCM kayıtlarında şifrelenir.
+- Android'e yalnızca `DarkCarnica/cepkalkanceri-staging` için repo access read ve gerekliyse contents read izni olan Fine-grained token girilmelidir. `repo.write` yetkili Git tokenı, gated model tokenı, OAuth tokenı veya üretim API anahtarı kullanılmamalıdır.
+- HF model tokenı (`HF_TOKEN`) sunucunun Space Secret'ıdır; Android uygulamasına girilmez.
+- Debug paketi yalnızca test içindir. Bu yapılandırma genel Play dağıtımı için kullanılmamalıdır.
