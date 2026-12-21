@@ -1,6 +1,9 @@
 package com.example.cepkalkan
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import org.json.JSONObject
 import org.revengi.abhi.yarax.Compiler
 import org.revengi.abhi.yarax.Rules
@@ -8,6 +11,7 @@ import org.revengi.abhi.yarax.Scanner
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipEntry
@@ -21,7 +25,8 @@ internal data class YaraRuleMatch(
 
 internal data class YaraScanResult(
     val matches: List<YaraRuleMatch>,
-    val error: String? = null
+    val error: String? = null,
+    val skippedReason: String? = null
 )
 
 /**
@@ -238,6 +243,12 @@ internal object YaraNativeEngine {
 
     fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
+        if (file.extension.equals("apk", ignoreCase = true) && isCurrentCeriSignedApk(context, file)) {
+            return YaraScanResult(
+                emptyList(),
+                skippedReason = "Aynı paket adı ve yayıncı imzasına sahip Çeri APK'sı; genel YARA korelasyon kuralları Çeri'nin kendi güvenlik motoru kodunu kendisine karşı işaretleyebildiği için bu kopyada YARA eşleştirmeleri atlandı. SHA-256 ve APK paket değerlendirmesi devam etti."
+            )
+        }
         val readLock = rulesLock.readLock()
         readLock.lock()
         try {
@@ -256,6 +267,53 @@ internal object YaraNativeEngine {
         } finally {
             readLock.unlock()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isCurrentCeriSignedApk(context: Context, apk: File): Boolean {
+        val packageManager = context.packageManager
+        val signingFlags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return runCatching {
+            val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, signingFlags)
+                ?: return@runCatching false
+            if (archive.packageName != context.packageName) return@runCatching false
+
+            val installed = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(signingFlags.toLong())
+                )
+            } else {
+                packageManager.getPackageInfo(context.packageName, signingFlags)
+            }
+            val archiveSigners = signerSha256(archive)
+            val installedSigners = signerSha256(installed)
+            CeriOwnApkYaraPolicy.shouldSkipYaraScan(
+                scannedPackageName = archive.packageName,
+                ownPackageName = context.packageName,
+                scannedSignerSha256 = archiveSigners,
+                ownSignerSha256 = installedSigners
+            )
+        }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerSha256(info: PackageInfo): Set<String> {
+        val signers = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.toList()
+        } else {
+            info.signatures?.toList()
+        }
+        return signers.orEmpty().mapNotNull { signature ->
+            runCatching {
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString("") { byte -> "%02X".format(byte) }
+            }.getOrNull()
+        }.toSet()
     }
 
     private fun scannerFor(rules: Rules): Scanner {
@@ -366,8 +424,13 @@ internal object YaraNativeEngine {
         return null
     }
 
-    private fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
-        val name = entry.name.lowercase()
+    internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
+        val name = entry.name.lowercase().removePrefix("./")
+        // Rule source files are policy definitions, not executable app payloads.
+        // Scanning them causes the scanner to match its own embedded YARA rules.
+        if (name.endsWith(".yar") || name.endsWith(".yara")) return false
+        if (name.startsWith("assets/yara/")) return false
+
         return name == "androidmanifest.xml" ||
             name.endsWith(".dex") ||
             name.endsWith(".so") ||
@@ -398,7 +461,11 @@ internal object YaraNativeEngine {
                 key,
                 YaraRuleMatch(
                     ruleName = name,
-                    severity = metadata?.optString("ceri_severity", "review")?.take(24) ?: "review",
+                    severity = if (name == "Ceri_EICAR_Test_Signature") {
+                        "test"
+                    } else {
+                        metadata?.optString("ceri_severity", "review")?.take(24) ?: "review"
+                    },
                     sourceName = sourceName
                 )
             )
