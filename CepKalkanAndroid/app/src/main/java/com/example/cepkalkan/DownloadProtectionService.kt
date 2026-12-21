@@ -209,11 +209,18 @@ class DownloadProtectionService : Service() {
             val known = ThreatHashStore.load(filesDir)
             val knownThreat = digest in known
 
-            val yaraMatches = if (YaraNativeEngine.isCandidate(file) && YaraNativeEngine.initialize(applicationContext)) {
-                val yara = YaraNativeEngine.scanFile(applicationContext, file)
-                if (fileFingerprint(file) != stableFingerprint) return
-                yara.matches.filterNot { it.severity.equals("test", ignoreCase = true) }
-            } else emptyList()
+            val yaraResult = if (YaraNativeEngine.isCandidate(file)) {
+                if (YaraNativeEngine.initialize(applicationContext)) {
+                    YaraNativeEngine.scanFile(applicationContext, file, digest)
+                } else {
+                    YaraScanResult(emptyList(), YaraNativeEngine.status())
+                }
+            } else null
+            if (fileFingerprint(file) != stableFingerprint) return
+            val yaraError = yaraResult?.error?.takeIf { it.isNotBlank() }
+            val yaraMatches = yaraResult?.matches
+                ?.filterNot { it.severity.equals("test", ignoreCase = true) }
+                .orEmpty()
 
             if (!running || fileFingerprint(file) != stableFingerprint) return
             val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
@@ -224,6 +231,7 @@ class DownloadProtectionService : Service() {
             val alerts = mutableListOf<String>()
             if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
             yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
+            if (yaraError != null) alerts += "YARA-X taraması doğrulanamadı: " + yaraError.take(180)
             when (apkAssessment?.verdict) {
                 ApkVerdict.SUSPICIOUS -> alerts += "APK yüksek risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
                 ApkVerdict.REVIEW -> alerts += "APK inceleme önerisi: " + apkAssessment.riskReasons.joinToString("; ")
