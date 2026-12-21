@@ -8,6 +8,8 @@ internal object CeriCloudConfig {
     val BASE_URL: String = BuildConfig.CERI_BASE_URL
     val HEALTH_URL: String = "${BASE_URL}/health"
     val SEARCH_URL: String = "${BASE_URL}/search"
+    val ANSWER_URL: String = "${BASE_URL}/answer"
+    val USE_EXTRACTIVE_ANSWER: Boolean = BuildConfig.CERI_USE_EXTRACTIVE_ANSWER
     const val API_KEY_HEADER = "X-Ceri-Api-Key"
     const val HF_SPACE_AUTH_HEADER = "X-HF-Authorization"
 

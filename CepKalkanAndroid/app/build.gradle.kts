@@ -2,6 +2,13 @@ plugins {
     id("com.android.application")
 }
 
+// The private Staging debug APK uses its own stable certificate.
+// These variables are intentionally separate from the Production/Play signing variables below.
+val ceriStagingKeystorePath = System.getenv("CERI_STAGING_KEYSTORE_PATH")
+val ceriStagingKeystorePassword = System.getenv("CERI_STAGING_KEYSTORE_PASSWORD")
+val hasCeriStagingSigning = !ceriStagingKeystorePath.isNullOrBlank() &&
+    !ceriStagingKeystorePassword.isNullOrBlank()
+
 val ceriKeystorePath = System.getenv("CERI_KEYSTORE_PATH")
 val ceriKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val ceriKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
@@ -38,6 +45,14 @@ android {
     }
 
     signingConfigs {
+        if (hasCeriStagingSigning) {
+            create("ceriStaging") {
+                storeFile = file(ceriStagingKeystorePath!!)
+                storePassword = ceriStagingKeystorePassword
+                keyAlias = "ceri-staging"
+                keyPassword = ceriStagingKeystorePassword
+            }
+        }
         if (hasCeriSigning) {
             create("ceriStable") {
                 storeFile = file(ceriKeystorePath!!)
@@ -57,13 +72,19 @@ android {
             versionNameSuffix = "-staging"
             buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri-staging.hf.space\"")
             buildConfigField("boolean", "CERI_PRIVATE_SPACE", "true")
-            // Keep the Android Gradle Plugin's default debug signing configuration.
+            buildConfigField("boolean", "CERI_USE_EXTRACTIVE_ANSWER", "true")
+            // CI supplies a persistent Staging-only certificate. Local debug builds may use
+            // Android's default debug key when the private CI signing variables are absent.
+            if (hasCeriStagingSigning) {
+                signingConfig = signingConfigs.getByName("ceriStaging")
+            }
         }
         // Only Play release bundles use the private upload key.
         getByName("release") {
             // Release builds continue to target the existing production API.
             buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri.hf.space\"")
             buildConfigField("boolean", "CERI_PRIVATE_SPACE", "false")
+            buildConfigField("boolean", "CERI_USE_EXTRACTIVE_ANSWER", "false")
             isMinifyEnabled = false
             if (hasCeriSigning) {
                 signingConfig = signingConfigs.getByName("ceriStable")

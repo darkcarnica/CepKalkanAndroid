@@ -69,7 +69,11 @@ class CeriRagActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         page.addView(TextView(this).apply {
-            text = "Bilge bulut servisi güvenlik bilgi kaynaklarını bulur ve sıralar. Sohbet veya otomatik zararlı yazılım kararı üretmez."
+            text = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) {
+                "Bilge kaynakları bulur ve kaynak cümlelerinden dayanakları gösterilen kısa bir yanıt özeti oluşturur. Serbest sohbet veya otomatik zararlı yazılım kararı üretmez."
+            } else {
+                "Bilge bulut servisi güvenlik bilgi kaynaklarını bulur ve sıralar. Sohbet veya otomatik zararlı yazılım kararı üretmez."
+            }
             textSize = 13f
             setTextColor(muted)
             setPadding(0, dp(7), 0, dp(12))
@@ -146,7 +150,7 @@ class CeriRagActivity : Activity() {
         page.addView(space(10))
 
         searchButton = styledButton(
-            text = "BİLGİ TABANINDA ARA",
+            text = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) "KAYNAKLI YANIT ÖZETİ OLUŞTUR" else "BİLGİ TABANINDA ARA",
             backgroundColor = accent,
             textColor = Color.rgb(5, 23, 34)
         ) { searchKnowledgeBase() }
@@ -171,7 +175,7 @@ class CeriRagActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         resultsText = TextView(this).apply {
-            text = "Arama kaynakları burada görüntülenecek."
+            text = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) "Kaynaklara dayalı yanıt özeti burada görüntülenecek." else "Arama kaynakları burada görüntülenecek."
             textSize = 13f
             setTextColor(white)
             setTextIsSelectable(true)
@@ -182,7 +186,11 @@ class CeriRagActivity : Activity() {
         page.addView(space(12))
 
         page.addView(TextView(this).apply {
-            text = "İlk arama sırasında bulut sunucusu Bilge modelini yükleyebilir. Benzerlik puanı tek başına güvenlik kararı değildir."
+            text = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) {
+                "Yanıt özeti yalnızca getirilen kaynak cümlelerinden oluşturulur. Bu bir serbest metin üretim modeli değildir; benzerlik puanı tek başına güvenlik kararı değildir."
+            } else {
+                "İlk arama sırasında bulut sunucusu Bilge modelini yükleyebilir. Benzerlik puanı tek başına güvenlik kararı değildir."
+            }
             textSize = 11f
             setTextColor(muted)
         })
@@ -346,7 +354,12 @@ class CeriRagActivity : Activity() {
         ioExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL(CeriCloudConfig.SEARCH_URL).openConnection() as HttpURLConnection).apply {
+                val endpoint = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) {
+                    CeriCloudConfig.ANSWER_URL
+                } else {
+                    CeriCloudConfig.SEARCH_URL
+                }
+                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = CeriCloudConfig.CONNECT_TIMEOUT_MS
                     readTimeout = CeriCloudConfig.SEARCH_READ_TIMEOUT_MS
@@ -365,7 +378,7 @@ class CeriRagActivity : Activity() {
 
                 val payload = JSONObject()
                     .put("query", query)
-                    .put("top_k", 3)
+                    .put("top_k", if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) 7 else 3)
                     .toString()
                     .toByteArray(Charsets.UTF_8)
 
@@ -387,9 +400,18 @@ class CeriRagActivity : Activity() {
                 val matches = response.optJSONArray("results")
                     ?: throw IllegalStateException("API yanıtında results alanı bulunamadı.")
                 val notice = response.optString("notice", "")
+                val answerStatus = response.optString("answer_status", "")
+                val answerText = response.optString("answer_text", "")
+                val answerNotice = response.optString("answer_notice", "")
+                val answerEvidenceCount = response.optJSONArray("answer_evidence")?.length() ?: 0
                 val output = StringBuilder()
 
-                if (matches.length() == 0) {
+                if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER && answerText.isNotBlank()) {
+                    output.append(answerText.trim())
+                    if (answerNotice.isNotBlank() && answerNotice != "null") {
+                        output.append("\n\nBİLGİ: ").append(answerNotice)
+                    }
+                } else if (matches.length() == 0) {
                     output.append("Bu soruyla eşleşen yeterli belge parçası bulunamadı.")
                 } else {
                     for (index in 0 until matches.length()) {
@@ -411,13 +433,24 @@ class CeriRagActivity : Activity() {
                     }
                 }
 
-                if (notice.isNotBlank() && notice != "null") {
+                if (!CeriCloudConfig.USE_EXTRACTIVE_ANSWER &&
+                    notice.isNotBlank() && notice != "null"
+                ) {
                     output.append("BİLGİ: ").append(notice)
                 }
 
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        statusText.text = "Bulut araması tamamlandı · ${matches.length()} kaynak parçası bulundu."
+                        statusText.text = if (CeriCloudConfig.USE_EXTRACTIVE_ANSWER) {
+                            when (answerStatus) {
+                                "grounded" -> "Kaynaklı özet hazır · $answerEvidenceCount kanıt cümlesi · ${matches.length()} kaynak parçası."
+                                "abstained" -> "Yeterli kaynak bulunamadı; tahmin yürütülmedi."
+                                "insufficient_sentence_support" -> "Kaynak bulundu ancak doğrudan destekli yanıt çıkarılamadı."
+                                else -> "Kaynaklı yanıt isteği tamamlandı · ${matches.length()} kaynak parçası."
+                            }
+                        } else {
+                            "Bulut araması tamamlandı · ${matches.length()} kaynak parçası bulundu."
+                        }
                         resultsText.text = output.toString()
                     }
                 }
