@@ -1,10 +1,39 @@
 package com.example.cepkalkan
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InstalledPackageYaraPolicyTest {
+    @Test
+    fun matchingInstalledCopySuppressesOnlyReviewAndTestMatches() {
+        val matches = listOf(
+            YaraRuleMatch("review-rule", "review"),
+            YaraRuleMatch("self-test-rule", "test"),
+            YaraRuleMatch("high-rule", "high"),
+            YaraRuleMatch("critical-rule", "critical")
+        )
+        val result = InstalledPackageYaraPolicy.filterMatches(
+            matches,
+            matchingInstalledPackageCopy = true
+        )
+        assertEquals(listOf("high-rule", "critical-rule"), result.map { it.ruleName })
+    }
+
+    @Test
+    fun differentOrUnmatchedPackageKeepsAllYaraMatches() {
+        val matches = listOf(
+            YaraRuleMatch("review-rule", "review"),
+            YaraRuleMatch("high-rule", "high")
+        )
+        val result = InstalledPackageYaraPolicy.filterMatches(
+            matches,
+            matchingInstalledPackageCopy = false
+        )
+        assertEquals(matches, result)
+    }
+
     @Test
     fun skipsOnlySamePackageWithExactlyMatchingSignerSet() {
         assertTrue(
