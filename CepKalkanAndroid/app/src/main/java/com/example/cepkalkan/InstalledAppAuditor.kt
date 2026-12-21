@@ -55,6 +55,7 @@ internal data class InstalledAppAuditReport(
         appendLine("Süre: ${elapsedMillis} ms")
         appendLine()
         appendLine("ÖNEMLİ: Bu rapor izin ve paket yapılandırması sinyallerini değerlendirir. Tek başına virüs tespiti veya güvenlik garantisi değildir.")
+        appendLine("Yüksek risk sınıfı yalnızca güçlü yetki ve davranış sinyallerinin belirli birleşimlerinde verilir; kamera, mikrofon, konum, kişiler ve dışa açık bileşen sayısı tek başına kötü amaçlılık kanıtı değildir.")
         appendLine("İmza SHA-256 parmak izi yayıncı kimliğini karşılaştırmaya yarar; tek başına güvenilirlik kanıtı değildir.")
         appendLine("Google Play ve Samsung Galaxy Store üzerinden kurulan uygulamalar kapsam dışıdır. Diğer yükleme kaynakları güvenli oldukları anlamına gelmez.")
         appendLine("Android tarafından fabrika çıkışında yüklenmiş veya sistem güncellemesiyle yenilenmiş uygulamalar, olağan sistem izinleri nedeniyle şüpheli sayılmaz. Bu ayrım zararlı yazılım garantisi değildir; bilinen hash/YARA bulguları ayrı tarama akışında değerlendirilir.")
