@@ -343,7 +343,7 @@ jobs:
           script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
 
       - name: Upload Android 8 instrumentation test reports
-        if: always()
+        if: ${{ always() && !cancelled() && steps.native-tests-api26.outcome != 'skipped' }}
         uses: actions/upload-artifact@v6
         with:
           name: Ceri-${{ steps.app-version.outputs.version_name }}-android8-api26-test-reports
@@ -354,7 +354,8 @@ jobs:
           retention-days: 14
 
       - name: Run instrumentation tests on Android 17 (API 37)
-        if: always()
+        # Run after an attempted API 26 test even if its assertions fail; skip when earlier build/setup steps prevented API 26 from starting.
+        if: ${{ always() && !cancelled() && steps.native-tests-api26.outcome != 'skipped' }}
         id: native-tests-api37
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -372,7 +373,7 @@ jobs:
           script: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations :app:connectedDebugAndroidTest --stacktrace
 
       - name: Upload Android 17 instrumentation test reports
-        if: always()
+        if: ${{ always() && !cancelled() && steps.native-tests-api37.outcome != 'skipped' }}
         uses: actions/upload-artifact@v6
         with:
           name: Ceri-${{ steps.app-version.outputs.version_name }}-android17-api37-test-reports
