@@ -36,6 +36,7 @@ internal data class InstalledAppAuditReport(
     val findings: List<InstalledAppFinding>,
     val preinstalledSystemApps: Int = 0,
     val storeInstalledAppsSkipped: Int = 0,
+    val samsungUpdatedAppsSkipped: Int = 0,
     val cancelled: Boolean = false
 ) {
     fun toReport(): String = buildString {
@@ -47,6 +48,7 @@ internal data class InstalledAppAuditReport(
         appendLine("İncelenen uygulama: ${totalApps}")
         appendLine("Taranmadan atlanan sistem uygulaması: ${preinstalledSystemApps}")
         appendLine("Google Play / Samsung Galaxy Store uygulaması olarak atlanan: ${storeInstalledAppsSkipped}")
+        appendLine("Samsung Update Center + doğrulanmış Samsung imzası ile atlanan: ${samsungUpdatedAppsSkipped}")
         if (cancelled) appendLine("Uygulama denetimi kullanıcı isteğiyle durduruldu; rapor kısmidir.")
         appendLine("Kullanıcı uygulamalarında yüksek risk sinyali: ${highRiskCount}")
         appendLine("Kullanıcı uygulamalarında inceleme önerisi: ${reviewCount}")
@@ -145,8 +147,10 @@ internal object InstalledAppAuditor {
         var reviewCount = 0
         var preinstalledSystemApps = 0
         var storeInstalledAppsSkipped = 0
+        var samsungUpdatedAppsSkipped = 0
         var cancelled = false
         val findings = mutableListOf<InstalledAppFinding>()
+        val samsungUpdateCenterSignerCache = mutableMapOf<String, String>()
 
         packages.forEach { info ->
             if (isCancelled()) {
@@ -170,6 +174,28 @@ internal object InstalledAppAuditor {
                     storeInstalledAppsSkipped++
                     return@forEach
                 }
+
+                val targetSignerSha256 = if (
+                    installer == AppPackageOriginPolicy.SAMSUNG_UPDATE_CENTER_PACKAGE
+                ) signerFingerprints(info) else null
+                val installerSignerSha256 = if (
+                    installer == AppPackageOriginPolicy.SAMSUNG_UPDATE_CENTER_PACKAGE
+                ) {
+                    samsungUpdateCenterSignerCache.getOrPut(installer) {
+                        signerFingerprints(packageManager, installer).orEmpty()
+                    }
+                } else null
+                if (AppPackageOriginPolicy.isTrustedSamsungUpdate(
+                        targetPackageName = packageName,
+                        installerPackageName = installer,
+                        targetSignerSha256 = targetSignerSha256,
+                        installerSignerSha256 = installerSignerSha256
+                    )
+                ) {
+                    samsungUpdatedAppsSkipped++
+                    return@forEach
+                }
+
                 inspectedCount++
 
                 val requested = info.requestedPermissions?.toSet().orEmpty()
@@ -203,7 +229,7 @@ internal object InstalledAppAuditor {
                         versionName = info.versionName ?: "Bilinmiyor",
                         targetSdkVersion = appInfo.targetSdkVersion,
                         installerPackage = installer,
-                        signerSha256 = signerFingerprints(info),
+                        signerSha256 = targetSignerSha256 ?: signerFingerprints(info),
                         isSystemApp = false,
                         risk = risk,
                         privacyPermissions = privacy
@@ -236,6 +262,7 @@ internal object InstalledAppAuditor {
             findings = ordered.take(MAX_REPORTED_APPS),
             preinstalledSystemApps = preinstalledSystemApps,
             storeInstalledAppsSkipped = storeInstalledAppsSkipped,
+            samsungUpdatedAppsSkipped = samsungUpdatedAppsSkipped,
             cancelled = cancelled
         )
     }
@@ -278,6 +305,25 @@ internal object InstalledAppAuditor {
 
     private fun isExportedWithoutPermission(component: ServiceInfo): Boolean =
         component.exported && component.permission.isNullOrBlank()
+
+    @Suppress("DEPRECATION")
+    private fun signerFingerprints(packageManager: PackageManager, packageName: String): String? =
+        runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= 28) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, flags)
+            }
+            signerFingerprints(info)
+        }.getOrNull()
 
     @Suppress("DEPRECATION")
     private fun signerFingerprints(info: PackageInfo): String? {
