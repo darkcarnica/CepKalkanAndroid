@@ -64,29 +64,6 @@ internal data class InstalledAppAuditReport(
         val riskFindings = findings.filter { it.risk.level != AppRiskLevel.CLEAR }
         val privacyOnlyFindings = findings.filter { it.risk.level == AppRiskLevel.CLEAR }
 
-        fun appendAppFinding(index: Int, app: InstalledAppFinding) {
-            val level = when (app.risk.level) {
-                AppRiskLevel.HIGH -> "YÜKSEK RİSK SİNYALİ"
-                AppRiskLevel.REVIEW -> "İNCELENMELİ"
-                AppRiskLevel.CLEAR -> "HASSAS İZİN"
-            }
-            appendLine()
-            appendLine("${index + 1}. $level · ${app.label}")
-            appendLine("Paket: ${app.packageName}")
-            appendLine("Sürüm: ${app.versionName} · Hedef API: ${app.targetSdkVersion}")
-            appendLine("Sistem uygulaması: ${if (app.isSystemApp) "Evet" else "Hayır"}")
-            appendLine("Yükleme kaynağı: ${app.installerPackage ?: "Android tarafından bildirilmedi"}")
-            appendLine("İmza sertifikası SHA-256: ${app.signerSha256 ?: "okunamadı"}")
-            if (app.risk.reasons.isNotEmpty()) {
-                appendLine("Risk sinyalleri:")
-                app.risk.reasons.forEach { appendLine(" - $it") }
-            }
-            if (app.privacyPermissions.isNotEmpty()) {
-                appendLine("Hassas izin beyanları:")
-                app.privacyPermissions.forEach { appendLine(" - $it") }
-            }
-        }
-
         if (riskFindings.isEmpty() && privacyOnlyFindings.isEmpty()) {
             if (!cancelled) {
                 appendLine("İnceleme gerektiren hassas izin beyanı veya yüksek riskli birleşim bulunmadı.")
@@ -94,12 +71,45 @@ internal data class InstalledAppAuditReport(
         } else {
             if (riskFindings.isNotEmpty()) {
                 appendLine("RİSK / İNCELEME ÖNERİSİ")
-                riskFindings.forEachIndexed { index, app -> appendAppFinding(index, app) }
+                riskFindings.forEachIndexed { index, app ->
+                    val level = when (app.risk.level) {
+                        AppRiskLevel.HIGH -> "YÜKSEK RİSK SİNYALİ"
+                        AppRiskLevel.REVIEW -> "İNCELENMELİ"
+                        AppRiskLevel.CLEAR -> "HASSAS İZİN"
+                    }
+                    appendLine()
+                    appendLine("${index + 1}. $level · ${app.label}")
+                    appendLine("Paket: ${app.packageName}")
+                    appendLine("Sürüm: ${app.versionName} · Hedef API: ${app.targetSdkVersion}")
+                    appendLine("Sistem uygulaması: ${if (app.isSystemApp) "Evet" else "Hayır"}")
+                    appendLine("Yükleme kaynağı: ${app.installerPackage ?: "Android tarafından bildirilmedi"}")
+                    appendLine("İmza sertifikası SHA-256: ${app.signerSha256 ?: "okunamadı"}")
+                    if (app.risk.reasons.isNotEmpty()) {
+                        appendLine("Risk sinyalleri:")
+                        app.risk.reasons.forEach { appendLine(" - $it") }
+                    }
+                    if (app.privacyPermissions.isNotEmpty()) {
+                        appendLine("Hassas izin beyanları:")
+                        app.privacyPermissions.forEach { appendLine(" - $it") }
+                    }
+                }
             }
             if (privacyOnlyFindings.isNotEmpty()) {
                 appendLine()
                 appendLine("HASSAS İZİN BİLDİRİMLERİ (tek başına risk veya virüs kanıtı değildir)")
-                privacyOnlyFindings.forEachIndexed { index, app -> appendAppFinding(index, app) }
+                privacyOnlyFindings.forEachIndexed { index, app ->
+                    appendLine()
+                    appendLine("${index + 1}. HASSAS İZİN · ${app.label}")
+                    appendLine("Paket: ${app.packageName}")
+                    appendLine("Sürüm: ${app.versionName} · Hedef API: ${app.targetSdkVersion}")
+                    appendLine("Sistem uygulaması: ${if (app.isSystemApp) "Evet" else "Hayır"}")
+                    appendLine("Yükleme kaynağı: ${app.installerPackage ?: "Android tarafından bildirilmedi"}")
+                    appendLine("İmza sertifikası SHA-256: ${app.signerSha256 ?: "okunamadı"}")
+                    if (app.privacyPermissions.isNotEmpty()) {
+                        appendLine("Hassas izin beyanları:")
+                        app.privacyPermissions.forEach { appendLine(" - $it") }
+                    }
+                }
             }
         }
         appendLine()
