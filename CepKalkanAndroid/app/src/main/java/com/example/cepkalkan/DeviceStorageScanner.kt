@@ -63,6 +63,7 @@ data class DeviceScanSummary(
     val apkNoKnownThreat: Int,
     val apkUnverified: Int,
     val reviewExtensions: Int,
+    val yaraRuleMatches: Int,
     val readErrors: Int,
     val contentBytesRead: Long,
     val discoveredBytes: Long,
@@ -109,7 +110,8 @@ data class DeviceScanSummary(
         appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("APK otomatik sınıflandırma (kurulu kaynaklar ve depolamadaki APK'lar): $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
         appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
-        appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
+        appendLine("Dosya uzantısı/içerik inceleme bulgusu: $reviewExtensions")
+        appendLine("YARA kural eşleşmesi (tek tek kural sonucu): $yaraRuleMatches")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         appendLine("SHA-256 tarama işçisi: $workerCount")
@@ -176,6 +178,7 @@ object DeviceStorageScanner {
         var systemApksSkippedQuick = 0
         var storeInstalledAppsSkipped = 0
         var review = 0
+        var yaraRuleMatches = 0
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
         var discoveredBytes = 0L
@@ -245,7 +248,7 @@ object DeviceStorageScanner {
                 addFinding("YARA-X KAPSAM NOTU: " + file.name.take(120) + " — " + reason)
             }
             result.matches.filterNot { it.severity.equals("test", ignoreCase = true) }.forEach { match ->
-                review++
+                yaraRuleMatches++
                 addFinding("YARA KURAL EŞLEŞMESİ: " + file.name.take(120) + " | Kural: " + match.ruleName +
                     " | Seviye: " + match.severity + (match.sourceName?.let { " | İçerik: " + it } ?: "") +
                     ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
@@ -724,6 +727,7 @@ object DeviceStorageScanner {
             apkNoKnownThreat = apkNoKnownThreat,
             apkUnverified = apkUnverified,
             reviewExtensions = review,
+            yaraRuleMatches = yaraRuleMatches,
             readErrors = readErrors,
             contentBytesRead = contentBytesRead.get(),
             discoveredBytes = discoveredBytes,
