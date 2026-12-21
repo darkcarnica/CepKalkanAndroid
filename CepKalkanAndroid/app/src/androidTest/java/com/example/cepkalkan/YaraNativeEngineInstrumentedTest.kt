@@ -23,6 +23,23 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
+    fun currentSignedCeriApkIsExcludedFromGenericYaraSelfMatches() {
+        val apkPath = context.applicationInfo.sourceDir
+        val result = YaraNativeEngine.scanFile(context, File(apkPath))
+        assertTrue("Çeri's same-signed APK should be explicitly excluded from generic YARA matches",
+            result.skippedReason?.contains("Çeri APK") == true)
+        assertTrue("Self-excluded APK must not emit generic YARA hits", result.matches.isEmpty())
+    }
+
+    @Test
+    fun embeddedYaraRuleFilesAreNotScannedAsExecutablePayloads() {
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/ceri-default.yar")))
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/custom/rules.yara")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/payload.bin")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("classes.dex")))
+    }
+
+    @Test
     fun scansAndroidManifestInsideSyntheticApkArchive() {
         assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
         val apk = File.createTempFile("ceri-yara-", ".apk", context.cacheDir)
