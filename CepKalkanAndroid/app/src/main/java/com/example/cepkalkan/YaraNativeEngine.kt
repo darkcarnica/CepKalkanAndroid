@@ -243,10 +243,10 @@ internal object YaraNativeEngine {
 
     fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
-        if (file.extension.equals("apk", ignoreCase = true) && isCurrentCeriSignedApk(context, file)) {
+        if (file.extension.equals("apk", ignoreCase = true) && matchesInstalledPackageSigner(context, file)) {
             return YaraScanResult(
                 emptyList(),
-                skippedReason = "Aynı paket adı ve yayıncı imzasına sahip Çeri APK'sı; genel YARA korelasyon kuralları Çeri'nin kendi güvenlik motoru kodunu kendisine karşı işaretleyebildiği için bu kopyada YARA eşleştirmeleri atlandı. SHA-256 ve APK paket değerlendirmesi devam etti."
+                skippedReason = "APK'nin paket adı ve imza sertifikası cihazda kurulu aynı paketin imzasıyla birebir eşleşti. Kurulu uygulama kopyalarında genel YARA korelasyon eşleşmeleri yinelenen yanlış alarmları önlemek için atlandı. Bu bir güvenlik garantisi değildir; SHA-256 ve APK izin/yapılandırma değerlendirmesi devam etti."
             )
         }
         val readLock = rulesLock.readLock()
@@ -270,7 +270,7 @@ internal object YaraNativeEngine {
     }
 
     @Suppress("DEPRECATION")
-    private fun isCurrentCeriSignedApk(context: Context, apk: File): Boolean {
+    private fun matchesInstalledPackageSigner(context: Context, apk: File): Boolean {
         val packageManager = context.packageManager
         val signingFlags = if (Build.VERSION.SDK_INT >= 28) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -280,23 +280,21 @@ internal object YaraNativeEngine {
         return runCatching {
             val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, signingFlags)
                 ?: return@runCatching false
-            if (archive.packageName != context.packageName) return@runCatching false
-
+            val packageName = archive.packageName?.takeIf { it.isNotBlank() }
+                ?: return@runCatching false
             val installed = if (Build.VERSION.SDK_INT >= 33) {
                 packageManager.getPackageInfo(
-                    context.packageName,
+                    packageName,
                     PackageManager.PackageInfoFlags.of(signingFlags.toLong())
                 )
             } else {
-                packageManager.getPackageInfo(context.packageName, signingFlags)
+                packageManager.getPackageInfo(packageName, signingFlags)
             }
-            val archiveSigners = signerSha256(archive)
-            val installedSigners = signerSha256(installed)
-            CeriOwnApkYaraPolicy.shouldSkipYaraScan(
-                scannedPackageName = archive.packageName,
-                ownPackageName = context.packageName,
-                scannedSignerSha256 = archiveSigners,
-                ownSignerSha256 = installedSigners
+            InstalledPackageYaraPolicy.shouldSkipYaraScan(
+                scannedPackageName = packageName,
+                installedPackageName = installed.packageName,
+                scannedSignerSha256 = signerSha256(archive),
+                installedSignerSha256 = signerSha256(installed)
             )
         }.getOrDefault(false)
     }
