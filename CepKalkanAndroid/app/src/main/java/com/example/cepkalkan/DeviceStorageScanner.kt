@@ -92,7 +92,9 @@ data class DeviceScanSummary(
         }
         appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
-        appendLine("SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
+        appendLine("Depolamadaki SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
+        appendLine("Kurulu uygulama APK kaynak/split SHA-256 doğrulaması (önbellek dahil): $appsHashed")
+        appendLine("Toplam SHA-256 doğrulaması (depolama + uygulama APK kaynakları): ${filesHashed + appsHashed}")
         if (mode == DeviceScanMode.QUICK) {
             appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
             appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
@@ -542,8 +544,7 @@ object DeviceStorageScanner {
             val oldHash = cache.get(pathKey, beforeFingerprint)
             if (oldHash != null) {
                 cacheHits++
-                filesHashed++
-                if (installedApk) appsHashed++
+                if (installedApk) appsHashed++ else filesHashed++
                 if (YaraNativeEngine.isCandidate(file)) {
                     recordYaraResult(file, YaraNativeEngine.scanFile(context, file))
                 }
