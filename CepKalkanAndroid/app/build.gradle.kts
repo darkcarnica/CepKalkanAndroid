@@ -18,8 +18,8 @@ android {
         // API 24 keeps Android 7 support and includes the requested Android 8 (API 26) through Android 17 (API 37).
         minSdk = 24
         targetSdk = 37
-        versionCode = 29
-        versionName = "1.4.1"
+        versionCode = 30
+        versionName = "1.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Match the ABIs already built by YARA-X. Unsupported devices keep the Kotlin command fallback.
