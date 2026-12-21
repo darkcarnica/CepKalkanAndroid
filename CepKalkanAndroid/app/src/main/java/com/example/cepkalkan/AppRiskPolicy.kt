@@ -72,12 +72,16 @@ internal object AppRiskPolicy {
         val hasCallLog = permissions.any { it in callLogPermissions }
         val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in permissions
         val hasPackageInstall = "android.permission.REQUEST_INSTALL_PACKAGES" in permissions
+        val combinedHighImpactPermissions =
+            (hasSms && (hasCallLog || hasPackageInstall)) ||
+                (hasCallLog && hasPackageInstall && hasOverlay)
         val highConfidenceCombination =
             (signals.hasAccessibilityService &&
                 (hasSms || hasCallLog || hasOverlay || hasPackageInstall)) ||
                 ((signals.debuggable || signals.testOnly) &&
                     (hasSms || hasCallLog || hasPackageInstall || hasOverlay ||
-                        signals.hasAccessibilityService))
+                        signals.hasAccessibilityService)) ||
+                combinedHighImpactPermissions
 
         val level = when {
             score >= 6 && signalCount >= 2 && highConfidenceCombination -> AppRiskLevel.HIGH

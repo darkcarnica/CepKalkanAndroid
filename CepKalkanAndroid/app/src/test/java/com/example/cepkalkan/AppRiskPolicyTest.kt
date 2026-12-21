@@ -47,6 +47,21 @@ class AppRiskPolicyTest {
     }
 
     @Test
+    fun smsAndCallLogCombinationWithoutAccessibilityIsHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.READ_SMS",
+                    "android.permission.READ_CALL_LOG",
+                    "android.permission.SYSTEM_ALERT_WINDOW"
+                ),
+                hasAccessibilityService = false
+            )
+        )
+        assertEquals(AppRiskLevel.HIGH, result.level)
+    }
+
+    @Test
     fun debuggingFlagCombinedWithSensitiveCapabilityIsHighRisk() {
         val result = AppRiskPolicy.assess(
             AppRiskSignals(
