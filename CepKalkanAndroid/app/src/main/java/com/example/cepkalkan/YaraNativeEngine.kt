@@ -243,12 +243,8 @@ internal object YaraNativeEngine {
 
     fun scanFile(context: Context, file: File): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
-        if (file.extension.equals("apk", ignoreCase = true) && matchesInstalledPackageSigner(context, file)) {
-            return YaraScanResult(
-                emptyList(),
-                skippedReason = "APK'nin paket adı ve imza sertifikası cihazda kurulu aynı paketin imzasıyla birebir eşleşti. Kurulu uygulama kopyalarında genel YARA korelasyon eşleşmeleri yinelenen yanlış alarmları önlemek için atlandı. Bu bir güvenlik garantisi değildir; SHA-256 ve APK izin/yapılandırma değerlendirmesi devam etti."
-            )
-        }
+        val matchesInstalledCopy = file.extension.equals("apk", ignoreCase = true) &&
+            matchesInstalledPackageSigner(context, file)
         val readLock = rulesLock.readLock()
         readLock.lock()
         try {
@@ -260,7 +256,16 @@ internal object YaraNativeEngine {
                 if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
                 val matches = linkedMapOf<String, YaraRuleMatch>()
                 val raw = scanPath(scanner, file, matches, ArchiveBudget(), depth = 0, tempDir = extractDir)
-                YaraScanResult(matches.values.toList(), raw)
+                val allMatches = matches.values.toList()
+                val retainedMatches = InstalledPackageYaraPolicy.filterMatches(
+                    allMatches,
+                    matchingInstalledPackageCopy = matchesInstalledCopy
+                )
+                val suppressedCount = allMatches.size - retainedMatches.size
+                val note = if (suppressedCount > 0) {
+                    "APK'nin paket adı ve imza sertifikası cihazda kurulu aynı paketin imzasıyla birebir eşleşti. Yinelenen düşük güvenli review/test YARA eşleşmesinden $suppressedCount tanesi rapor dışı bırakıldı; high/critical seviyeli eşleşmeler korunur. Bu bir güvenlik garantisi değildir; SHA-256 ve APK izin/yapılandırma değerlendirmesi devam eder."
+                } else null
+                YaraScanResult(retainedMatches, raw, skippedReason = note)
             } catch (error: Throwable) {
                 YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
             }
