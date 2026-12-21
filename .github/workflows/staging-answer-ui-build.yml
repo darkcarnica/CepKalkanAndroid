@@ -71,7 +71,28 @@ jobs:
           mkdir -p "$(dirname "$TYPEDEF_FILE")"
           : > "$TYPEDEF_FILE"
 
+      - name: Configure persistent private Staging signing
+        shell: bash
+        env:
+          STAGING_KEYSTORE_BASE64: ${{ secrets.CERI_STAGING_KEYSTORE_BASE64 }}
+          STAGING_KEYSTORE_PASSWORD: ${{ secrets.CERI_STAGING_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$STAGING_KEYSTORE_BASE64" || -z "$STAGING_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Missing private Staging signing secrets. Configure CERI_STAGING_KEYSTORE_BASE64 and CERI_STAGING_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/ceri-staging-signing.p12"
+          printf '%s' "$STAGING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
+            -storepass "$STAGING_KEYSTORE_PASSWORD" -alias ceri-staging >/dev/null
+          chmod 600 "$KEYSTORE_PATH"
+          echo "CERI_STAGING_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
       - name: Run Android unit tests and build staging debug APK
+        env:
+          CERI_STAGING_KEYSTORE_PASSWORD: ${{ secrets.CERI_STAGING_KEYSTORE_PASSWORD }}
         run: gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify staging APK signature
