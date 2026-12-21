@@ -564,11 +564,21 @@ object DeviceStorageScanner {
             val beforeFingerprint = fileFingerprint(initialStat)
             val oldHash = cache.get(pathKey, beforeFingerprint)
             if (oldHash != null) {
+                val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
+                    YaraNativeEngine.scanFile(context, file, oldHash)
+                } else null
+                val afterFingerprint = try {
+                    fileFingerprint(Os.stat(file.absolutePath))
+                } catch (_: Exception) { null }
+                if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
+                    return
+                }
                 cacheHits++
                 if (installedApk) appsHashed++ else filesHashed++
-                if (YaraNativeEngine.isCandidate(file)) {
-                    recordYaraResult(file, YaraNativeEngine.scanFile(context, file, oldHash))
-                }
+                cachedYaraResult?.let { recordYaraResult(file, it) }
                 recordVerdict(file, oldHash, isApk, preinstalledSystemApk)
                 return
             }
