@@ -224,8 +224,10 @@ class DownloadProtectionService : Service() {
             val alerts = mutableListOf<String>()
             if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
             yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
-            if (apkAssessment?.verdict == ApkVerdict.SUSPICIOUS) {
-                alerts += "APK risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
+            when (apkAssessment?.verdict) {
+                ApkVerdict.SUSPICIOUS -> alerts += "APK yüksek risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
+                ApkVerdict.REVIEW -> alerts += "APK inceleme önerisi: " + apkAssessment.riskReasons.joinToString("; ")
+                else -> Unit
             }
             if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
         } catch (_: Exception) {
