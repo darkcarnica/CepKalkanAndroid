@@ -84,6 +84,24 @@ class AppRiskPolicyTest {
     }
 
     @Test
+    fun commonPrivacyPermissionsAndExportedComponentsRequireReviewNotHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.SYSTEM_ALERT_WINDOW",
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.CAMERA",
+                    "android.permission.ACCESS_FINE_LOCATION"
+                ),
+                hasAccessibilityService = false,
+                exportedUnprotectedComponents = 8
+            )
+        )
+        assertEquals(AppRiskLevel.REVIEW, result.level)
+        assertTrue(result.score >= 5)
+    }
+
+    @Test
     fun appWithNoRiskSignalsIsClear() {
         val result = AppRiskPolicy.assess(
             AppRiskSignals(emptySet(), hasAccessibilityService = false)
