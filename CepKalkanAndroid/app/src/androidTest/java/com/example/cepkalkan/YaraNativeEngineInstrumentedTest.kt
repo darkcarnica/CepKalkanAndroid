@@ -23,12 +23,12 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
-    fun currentSignedCeriApkIsExcludedFromGenericYaraSelfMatches() {
+    fun installedSamePackageAndSignerApkIsExcludedFromGenericYaraMatches() {
         val apkPath = context.applicationInfo.sourceDir
         val result = YaraNativeEngine.scanFile(context, File(apkPath))
-        assertTrue("Çeri's same-signed APK should be explicitly excluded from generic YARA matches",
-            result.skippedReason?.contains("Çeri APK") == true)
-        assertTrue("Self-excluded APK must not emit generic YARA hits", result.matches.isEmpty())
+        assertTrue("An installed package's exact signer-matched APK copy should be excluded from generic YARA matches",
+            result.skippedReason?.contains("kurulu aynı paketin imzasıyla birebir eşleşti") == true)
+        assertTrue("Signer-matched installed APK must not emit duplicate generic YARA hits", result.matches.isEmpty())
     }
 
     @Test
