@@ -323,10 +323,19 @@ internal object YaraNativeEngine {
             installedApp.splitSourceDirs?.forEach { path ->
                 if (path.isNotBlank()) installedPaths.add(path)
             }
+            val scannedCanonicalPath = runCatching { apk.canonicalPath }.getOrNull()
             val installedHashes = installedPaths.distinct().mapNotNull { path ->
                 val installedFile = File(path)
-                if (!installedFile.isFile || installedFile.length() != apk.length()) null
-                else sha256File(installedFile)
+                if (!installedFile.isFile || installedFile.length() != apk.length()) {
+                    null
+                } else {
+                    val isSameFile = if (scannedCanonicalPath != null) {
+                        runCatching { installedFile.canonicalPath == scannedCanonicalPath }.getOrDefault(false)
+                    } else {
+                        installedFile.absolutePath == apk.absolutePath
+                    }
+                    if (isSameFile) scannedHash else sha256File(installedFile)
+                }
             }.toSet()
             InstalledPackageYaraPolicy.isExactFileHashMatch(scannedHash, installedHashes)
         }.getOrDefault(false)
