@@ -57,6 +57,7 @@ android {
             versionNameSuffix = "-staging"
             buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri-staging.hf.space\"")
             buildConfigField("boolean", "CERI_PRIVATE_SPACE", "true")
+            buildConfigField("boolean", "CERI_USE_EXTRACTIVE_ANSWER", "true")
             // Keep the Android Gradle Plugin's default debug signing configuration.
         }
         // Only Play release bundles use the private upload key.
@@ -64,6 +65,7 @@ android {
             // Release builds continue to target the existing production API.
             buildConfigField("String", "CERI_BASE_URL", "\"https://darkcarnica-cepkalkanceri.hf.space\"")
             buildConfigField("boolean", "CERI_PRIVATE_SPACE", "false")
+            buildConfigField("boolean", "CERI_USE_EXTRACTIVE_ANSWER", "false")
             isMinifyEnabled = false
             if (hasCeriSigning) {
                 signingConfig = signingConfigs.getByName("ceriStable")
