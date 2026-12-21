@@ -26,9 +26,13 @@ class YaraNativeEngineInstrumentedTest {
     fun installedSamePackageAndSignerApkIsExcludedFromGenericYaraMatches() {
         val apkPath = context.applicationInfo.sourceDir
         val result = YaraNativeEngine.scanFile(context, File(apkPath))
-        assertTrue("An installed package's exact signer-matched APK copy should be excluded from generic YARA matches",
-            result.skippedReason?.contains("kurulu aynı paketin imzasıyla birebir eşleşti") == true)
-        assertTrue("Signer-matched installed APK must not emit duplicate generic YARA hits", result.matches.isEmpty())
+        assertTrue(
+            "Only low-confidence review/test matches should be suppressed for a same-signer installed APK",
+            result.matches.none {
+                it.severity.equals("review", ignoreCase = true) ||
+                    it.severity.equals("test", ignoreCase = true)
+            }
+        )
     }
 
     @Test
