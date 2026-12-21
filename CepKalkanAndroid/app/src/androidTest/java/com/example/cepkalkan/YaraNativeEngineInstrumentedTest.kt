@@ -23,6 +23,29 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
+    fun exactInstalledApkBytesSuppressOnlyLowConfidenceYaraMatches() {
+        val apkPath = context.applicationInfo.sourceDir
+        val result = YaraNativeEngine.scanFile(context, File(apkPath))
+        assertTrue("YARA scan unexpectedly failed: ${result.error}", result.error == null)
+        assertTrue(
+            "An exact installed APK copy should not report generic review/test self-matches",
+            result.matches.none {
+                it.severity.equals("review", ignoreCase = true) ||
+                    it.severity.equals("test", ignoreCase = true)
+            }
+        )
+    }
+
+    @Test
+    fun embeddedYaraRuleFilesAreNotScannedAsExecutablePayloads() {
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/ceri-default.yar")))
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/custom/rules.yara")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/payload.bin")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/payload.bin")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("classes.dex")))
+    }
+
+    @Test
     fun scansAndroidManifestInsideSyntheticApkArchive() {
         assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
         val apk = File.createTempFile("ceri-yara-", ".apk", context.cacheDir)

@@ -47,6 +47,21 @@ class AppRiskPolicyTest {
     }
 
     @Test
+    fun smsAndCallLogCombinationWithoutAccessibilityIsHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.READ_SMS",
+                    "android.permission.READ_CALL_LOG",
+                    "android.permission.SYSTEM_ALERT_WINDOW"
+                ),
+                hasAccessibilityService = false
+            )
+        )
+        assertEquals(AppRiskLevel.HIGH, result.level)
+    }
+
+    @Test
     fun debuggingFlagCombinedWithSensitiveCapabilityIsHighRisk() {
         val result = AppRiskPolicy.assess(
             AppRiskSignals(
@@ -81,6 +96,24 @@ class AppRiskPolicyTest {
             )
         )
         assertEquals(AppRiskLevel.CLEAR, result.level)
+    }
+
+    @Test
+    fun commonPrivacyPermissionsAndExportedComponentsRequireReviewNotHighRisk() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.SYSTEM_ALERT_WINDOW",
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.CAMERA",
+                    "android.permission.ACCESS_FINE_LOCATION"
+                ),
+                hasAccessibilityService = false,
+                exportedUnprotectedComponents = 8
+            )
+        )
+        assertEquals(AppRiskLevel.REVIEW, result.level)
+        assertTrue(result.score >= 5)
     }
 
     @Test

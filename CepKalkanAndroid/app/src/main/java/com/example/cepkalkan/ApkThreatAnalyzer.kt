@@ -9,6 +9,7 @@ import java.io.File
 enum class ApkVerdict {
     KNOWN_THREAT,
     SUSPICIOUS,
+    REVIEW,
     NO_KNOWN_THREAT,
     UNVERIFIED
 }
@@ -95,8 +96,13 @@ object ApkThreatAnalyzer {
                 exportedUnprotectedComponents = exportedUnprotectedComponents
             )
         )
+        val verdict = when (assessment.level) {
+            AppRiskLevel.CLEAR -> ApkVerdict.NO_KNOWN_THREAT
+            AppRiskLevel.REVIEW -> ApkVerdict.REVIEW
+            AppRiskLevel.HIGH -> ApkVerdict.SUSPICIOUS
+        }
         return ApkThreatAssessment(
-            verdict = if (assessment.level == AppRiskLevel.CLEAR) ApkVerdict.NO_KNOWN_THREAT else ApkVerdict.SUSPICIOUS,
+            verdict = verdict,
             packageName = packageName,
             riskScore = assessment.score,
             riskReasons = assessment.reasons

@@ -32,7 +32,7 @@ class ApkThreatAnalyzerTest {
     }
 
     @Test
-    fun multipleHighRiskCapabilitiesAreClassifiedAsSuspicious() {
+    fun smsAndOverlayWithoutAccessibilityRequiresReviewRatherThanHighRisk() {
         val result = ApkThreatAnalyzer.assessDeclaredCapabilities(
             packageName = "example.unknown",
             permissions = setOf(
@@ -42,9 +42,26 @@ class ApkThreatAnalyzerTest {
             accessibilityService = false
         )
 
-        assertEquals(ApkVerdict.SUSPICIOUS, result.verdict)
+        assertEquals(ApkVerdict.REVIEW, result.verdict)
         assertEquals(5, result.riskScore)
         assertTrue(result.riskReasons.size >= 2)
+    }
+
+    @Test
+    fun samsungStyleOverlayCameraMicrophoneLocationAndExportsAreReviewOnly() {
+        val result = ApkThreatAnalyzer.assessDeclaredCapabilities(
+            packageName = "com.samsung.android.voc",
+            permissions = setOf(
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.RECORD_AUDIO",
+                "android.permission.CAMERA",
+                "android.permission.ACCESS_FINE_LOCATION"
+            ),
+            accessibilityService = false,
+            exportedUnprotectedComponents = 8
+        )
+        assertEquals(ApkVerdict.REVIEW, result.verdict)
+        assertTrue(result.riskReasons.isNotEmpty())
     }
 
     @Test

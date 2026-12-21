@@ -1,6 +1,9 @@
 package com.example.cepkalkan
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import org.json.JSONObject
 import org.revengi.abhi.yarax.Compiler
 import org.revengi.abhi.yarax.Rules
@@ -8,6 +11,7 @@ import org.revengi.abhi.yarax.Scanner
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipEntry
@@ -21,7 +25,8 @@ internal data class YaraRuleMatch(
 
 internal data class YaraScanResult(
     val matches: List<YaraRuleMatch>,
-    val error: String? = null
+    val error: String? = null,
+    val skippedReason: String? = null
 )
 
 /**
@@ -40,6 +45,8 @@ internal object YaraNativeEngine {
         "apk", "apks", "xapk", "dex", "jar", "so", "elf", "exe", "dll",
         "bin", "sh", "js", "vbs", "ps1", "hta", "msi", "zip", "7z"
     )
+
+    private val installedApkDigestCache = ConcurrentHashMap<String, String>()
 
     @Volatile private var compiledRules: Rules? = null
     @Volatile private var initializationError: String? = null
@@ -236,8 +243,14 @@ internal object YaraNativeEngine {
 
     private data class ArchiveBudget(var entries: Int = 0, var bytes: Long = 0L, val startedAtMs: Long = System.currentTimeMillis())
 
-    fun scanFile(context: Context, file: File): YaraScanResult {
+    fun scanFile(
+        context: Context,
+        file: File,
+        precomputedSha256: String? = null
+    ): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
+        val exactInstalledCopy = file.extension.equals("apk", ignoreCase = true) &&
+            matchesExactInstalledPackageCopy(context, file, precomputedSha256)
         val readLock = rulesLock.readLock()
         readLock.lock()
         try {
@@ -249,13 +262,119 @@ internal object YaraNativeEngine {
                 if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
                 val matches = linkedMapOf<String, YaraRuleMatch>()
                 val raw = scanPath(scanner, file, matches, ArchiveBudget(), depth = 0, tempDir = extractDir)
-                YaraScanResult(matches.values.toList(), raw)
+                val allMatches = matches.values.toList()
+                val retainedMatches = InstalledPackageYaraPolicy.filterMatches(
+                    allMatches,
+                    exactInstalledApkCopy = exactInstalledCopy
+                )
+                val suppressedCount = allMatches.size - retainedMatches.size
+                val note = if (suppressedCount > 0) {
+                    "APK'nin paket adı, güncel imza sertifikası kümesi ve dosyanın SHA-256 değeri kurulu APK kaynak/split dosyasıyla birebir eşleşti. Yinelenen düşük güvenli review/test YARA eşleşmesinden $suppressedCount tanesi rapor dışı bırakıldı; high/critical seviyeli eşleşmeler korunur. Bu bir güvenlik garantisi değildir; APK risk değerlendirmesi devam eder."
+                } else null
+                YaraScanResult(retainedMatches, raw, skippedReason = note)
             } catch (error: Throwable) {
                 YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
             }
         } finally {
             readLock.unlock()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun matchesExactInstalledPackageCopy(
+        context: Context,
+        apk: File,
+        precomputedSha256: String?
+    ): Boolean {
+        val packageManager = context.packageManager
+        val signingFlags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return runCatching {
+            val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, signingFlags)
+                ?: return@runCatching false
+            val packageName = archive.packageName?.takeIf { it.isNotBlank() }
+                ?: return@runCatching false
+            val installed = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(signingFlags.toLong())
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, signingFlags)
+            }
+            if (!InstalledPackageYaraPolicy.hasSamePackageAndSigners(
+                    scannedPackageName = packageName,
+                    installedPackageName = installed.packageName,
+                    scannedSignerSha256 = signerSha256(archive),
+                    installedSignerSha256 = signerSha256(installed)
+                )
+            ) return@runCatching false
+
+            val scannedHash = precomputedSha256
+                ?.takeIf { it.matches(Regex("(?i)[0-9a-f]{64}")) }
+                ?: sha256File(apk)
+                ?: return@runCatching false
+            val installedApp = installed.applicationInfo ?: return@runCatching false
+            val installedPaths = ArrayList<String>()
+            installedApp.sourceDir?.takeIf { it.isNotBlank() }?.let { installedPaths.add(it) }
+            installedApp.splitSourceDirs?.forEach { path ->
+                if (path.isNotBlank()) installedPaths.add(path)
+            }
+            val scannedCanonicalPath = runCatching { apk.canonicalPath }.getOrNull()
+            val installedHashes = installedPaths.distinct().mapNotNull { path ->
+                val installedFile = File(path)
+                if (!installedFile.isFile || installedFile.length() != apk.length()) {
+                    null
+                } else {
+                    val isSameFile = if (scannedCanonicalPath != null) {
+                        runCatching { installedFile.canonicalPath == scannedCanonicalPath }.getOrDefault(false)
+                    } else {
+                        installedFile.absolutePath == apk.absolutePath
+                    }
+                    if (isSameFile) scannedHash else sha256File(installedFile)
+                }
+            }.toSet()
+            InstalledPackageYaraPolicy.isExactFileHashMatch(scannedHash, installedHashes)
+        }.getOrDefault(false)
+    }
+
+    private fun sha256File(file: File): String? {
+        if (!file.isFile) return null
+        val cacheKey = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        installedApkDigestCache[cacheKey]?.let { return it }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                digest.update(buffer, 0, count)
+            }
+        }
+        val hash = digest.digest().joinToString("") { byte ->
+            "%02x".format(byte.toInt() and 0xff)
+        }
+        if (installedApkDigestCache.size > 256) installedApkDigestCache.clear()
+        return installedApkDigestCache.putIfAbsent(cacheKey, hash) ?: hash
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerSha256(info: PackageInfo): Set<String> {
+        val signers = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.toList()
+        } else {
+            info.signatures?.toList()
+        }
+        return signers.orEmpty().mapNotNull { signature ->
+            runCatching {
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString("") { byte -> "%02X".format(byte) }
+            }.getOrNull()
+        }.toSet()
     }
 
     private fun scannerFor(rules: Rules): Scanner {
@@ -366,8 +485,12 @@ internal object YaraNativeEngine {
         return null
     }
 
-    private fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
-        val name = entry.name.lowercase()
+    internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
+        val name = entry.name.lowercase().removePrefix("./")
+        // Rule source files are policy definitions, not executable app payloads.
+        // Scanning them causes the scanner to match its own embedded YARA rules.
+        if (name.endsWith(".yar") || name.endsWith(".yara")) return false
+
         return name == "androidmanifest.xml" ||
             name.endsWith(".dex") ||
             name.endsWith(".so") ||
@@ -398,7 +521,11 @@ internal object YaraNativeEngine {
                 key,
                 YaraRuleMatch(
                     ruleName = name,
-                    severity = metadata?.optString("ceri_severity", "review")?.take(24) ?: "review",
+                    severity = if (name == "Ceri_EICAR_Test_Signature") {
+                        "test"
+                    } else {
+                        metadata?.optString("ceri_severity", "review")?.take(24) ?: "review"
+                    },
                     sourceName = sourceName
                 )
             )

@@ -55,7 +55,7 @@ internal object AppRiskPolicy {
         if (signals.testOnly) add(2, "Paket test amaçlı olarak işaretlenmiş")
         if (signals.targetSdkVersion in 1..27) add(2, "Uygulama eski Android hedef API seviyesini kullanıyor")
         if (signals.exportedUnprotectedComponents >= 5) {
-            add(2, "Beş veya daha fazla dışa açık, izin koruması olmayan bileşen")
+            add(1, "Beş veya daha fazla dışa açık, izin koruması olmayan bileşen (ek saldırı yüzeyi göstergesi)")
         }
         if (permissions.any { it in contactPermissions }) add(1, "Kişi verilerine erişim izni")
         if ("android.permission.RECORD_AUDIO" in permissions) add(1, "Mikrofon erişim izni")
@@ -65,8 +65,26 @@ internal object AppRiskPolicy {
                     it == "android.permission.ACCESS_COARSE_LOCATION"
             }) add(1, "Konum erişim izni")
 
+        // HIGH requires a meaningful high-impact combination. Common privacy
+        // permissions plus a large exported-component count must not inflate an
+        // ordinary vendor app into a malware-like verdict.
+        val hasSms = permissions.any { it in smsPermissions }
+        val hasCallLog = permissions.any { it in callLogPermissions }
+        val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in permissions
+        val hasPackageInstall = "android.permission.REQUEST_INSTALL_PACKAGES" in permissions
+        val combinedHighImpactPermissions =
+            (hasSms && (hasCallLog || hasPackageInstall)) ||
+                (hasCallLog && hasPackageInstall && hasOverlay)
+        val highConfidenceCombination =
+            (signals.hasAccessibilityService &&
+                (hasSms || hasCallLog || hasOverlay || hasPackageInstall)) ||
+                ((signals.debuggable || signals.testOnly) &&
+                    (hasSms || hasCallLog || hasPackageInstall || hasOverlay ||
+                        signals.hasAccessibilityService)) ||
+                combinedHighImpactPermissions
+
         val level = when {
-            score >= 6 && signalCount >= 2 -> AppRiskLevel.HIGH
+            score >= 6 && signalCount >= 2 && highConfidenceCombination -> AppRiskLevel.HIGH
             score >= 5 && signalCount >= 2 -> AppRiskLevel.REVIEW
             else -> AppRiskLevel.CLEAR
         }
