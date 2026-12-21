@@ -60,6 +60,7 @@ data class DeviceScanSummary(
     val matches: Int,
     val apkThreats: Int,
     val apkSuspicious: Int,
+    val apkReview: Int,
     val apkNoKnownThreat: Int,
     val apkUnverified: Int,
     val reviewExtensions: Int,
@@ -104,7 +105,7 @@ data class DeviceScanSummary(
         appendLine("Bu taramada okunan veri (tam dosya + kısa başlık): ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
-        appendLine("APK otomatik sınıflandırma: $apkThreats tehdit, $apkSuspicious şüpheli, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
+        appendLine("APK otomatik sınıflandırma: $apkThreats bilinen tehdit, $apkSuspicious yüksek risk sinyali, $apkReview inceleme önerisi, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
         appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
         appendLine("Diğer inceleme gerektiren dosya: $reviewExtensions")
         appendLine("Okuma/erişim hatası: $readErrors")
@@ -167,6 +168,7 @@ object DeviceStorageScanner {
         var matches = 0
         var apkThreats = 0
         var apkSuspicious = 0
+        var apkReview = 0
         var apkNoKnownThreat = 0
         var apkUnverified = 0
         var preinstalledSystemApks = 0
@@ -425,7 +427,13 @@ object DeviceStorageScanner {
                     apkSuspicious++
                     val packageLabel = assessment.packageName ?: "bilinmiyor"
                     val riskDetails = assessment.riskReasons.joinToString("; ")
-                    addFinding("ŞÜPHELİ APK: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu kesin virüs kanıtı değildir.")
+                    addFinding("YÜKSEK RİSK SİNYALİ APK: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu kesin virüs kanıtı değildir; güçlü risk birleşimi nedeniyle öncelikli inceleme gerekir.")
+                }
+                ApkVerdict.REVIEW -> {
+                    apkReview++
+                    val packageLabel = assessment.packageName ?: "bilinmiyor"
+                    val riskDetails = assessment.riskReasons.joinToString("; ")
+                    addFinding("APK İNCELEME ÖNERİSİ: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu tek başına zararlı yazılım kanıtı değildir.")
                 }
                 ApkVerdict.NO_KNOWN_THREAT -> {
                     apkNoKnownThreat++
@@ -716,6 +724,7 @@ object DeviceStorageScanner {
             matches = matches,
             apkThreats = apkThreats,
             apkSuspicious = apkSuspicious,
+            apkReview = apkReview,
             apkNoKnownThreat = apkNoKnownThreat,
             apkUnverified = apkUnverified,
             reviewExtensions = review,
