@@ -43,6 +43,8 @@ class YaraNativeEngineInstrumentedTest {
         assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/payload.bin")))
         assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/payload.bin")))
         assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("classes.dex")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("classes2.dex")))
+        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("com/example/Feature.class")))
     }
 
     @Test
