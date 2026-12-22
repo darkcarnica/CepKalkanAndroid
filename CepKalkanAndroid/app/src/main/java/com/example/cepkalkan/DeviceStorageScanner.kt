@@ -95,7 +95,8 @@ data class DeviceScanSummary(
         appendLine("Derin taramada SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
         appendLine("Google Play / Samsung Galaxy Store üzerinden kurulan uygulamalar hızlı modda atlandı: $storeInstalledAppsSkipped")
         appendLine("Derin taramada SHA-256 + APK analizi yapılan mağaza kaynaklı APK/split: $storeInstalledAppsHashed")
-        appendLine("Samsung Update Center ve doğrulanmış Samsung imzası ile saptanan APK/split: $verifiedSamsungUpdatedApksHashed")
+        appendLine("SHA-256 + YARA-X kontrol edilen Samsung Update Center ve doğrulanmış Samsung imzalı APK/split: $verifiedSamsungUpdatedApksHashed")
+        appendLine("Fabrika/sistem ve doğrulanmış Samsung güncelleme APK'larında yalnızca izin beyanına dayalı APK risk kararı verilmez; hash ve YARA-X kontrolü sürer.")
         appendLine("Mağaza kaynağı veya Samsung imzası temiz garantisi değildir; bilinen zararlı SHA-256 eşleşmesi tüm kaynaklarda tehdit sayılır.")
         if (systemApksSkippedQuick > 0) {
             appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
