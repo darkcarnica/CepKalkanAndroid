@@ -68,7 +68,10 @@ class ThreatHashStoreInstrumentedTest {
         try {
             ThreatHashStore.replaceOnline(context.filesDir, feed(60))
             val original = ThreatHashStore.load(context.filesDir)
-            val stale = feed(60, Date(2026, 0, 1))
+            val staleDate = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse("2026-01-01T00:00:00Z")!!
+            val stale = feed(60, staleDate)
             try {
                 ThreatHashStore.replaceOnline(context.filesDir, stale)
                 throw AssertionError("Stale feed must be rejected")
