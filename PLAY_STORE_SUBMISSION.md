@@ -1,13 +1,13 @@
-# Çeri 1.4.1 — Google Play gönderim hazırlığı
+# Çeri 1.4.4 — Google Play gönderim hazırlığı
 
 Bu belge, Play Console beyanları ve inceleme kanıtları için teknik envanterdir. İzinlerin uygunluğu ve yayımlama kararı Google Play incelemesine aittir; başarılı CI veya imzalı AAB, mağaza onayı anlamına gelmez.
 
 ## Sürüm ve imza
 
-- Uygulama sürümü: **1.4.1** (versionCode **29**).
+- Sürüm adayı: **1.4.4** (versionCode **32**); henüz yayımlanmış değildir.
 - Paket kimliği: `com.example.cepkalkan`.
 - AAB, CI tarafından mevcut Çeri Play yükleme anahtarıyla imzalanır.
-- GitHub Release, Google Play Console'a otomatik yükleme yapmaz.
+- GitHub Release, Google Play Console'a otomatik yükleme yapmaz. GitHub Release yayımlama ayrıca elle başlatılır; Android 8/API 26 ve Android 17/API 37 testlerinin başarılı olmasını, imza doğrulamasını ve Issue #18 ile Issue #20'nin kabul koşulları tamamlanarak kapanmış olmasını gerektirir.
 
 ## Kısıtlı izin beyanları
 
@@ -85,7 +85,7 @@ Android derleme/test adımlarından geçen AAB'yi Play Console'a otomatik olarak
 4. İş akışı birim testlerini, imza kontrollerini ve Android 8/17 emülatör testlerini geçtikten sonra AAB'yi internal kanalına draft statüsünde gönderir.
 5. Google Play Console'da Çeri uygulamasının Internal testing sürümünü açıp taslak AAB'yi ve sürüm notlarını inceleyin. Play Console'da ayrıca onaylamadan/ilerletmeden test kullanıcılara dağıtılmaz.
 
-Bu otomasyon varsayılan olarak kapalıdır. Normal PR ve main push derlemeleri Play Console'a dosya göndermez. İmzalama için kullanılan ANDROID_KEYSTORE_BASE64 ve ilgili parolalar bu hizmet hesabı yerine geçmez.
+Bu otomasyon varsayılan olarak kapalıdır. Normal PR ve main push derlemeleri Play Console'a dosya göndermez. Internal testing taslak yüklemesi ve GitHub Release yayımlaması ayrı manuel seçeneklerdir. GitHub Release ayrıca Issue #18 ve Issue #20 kapanmadan çalışmaz. İmzalama için kullanılan ANDROID_KEYSTORE_BASE64 ve ilgili parolalar bu hizmet hesabı yerine geçmez.
 
 Not: Google Play'de bu paket henüz uygulama olarak oluşturulmadıysa veya Developer API ilk kez paketi tanımıyorsa, otomasyon "Package not found" hatası verebilir. Böyle bir durumda ilk AAB'yi Play Console'daki uygulama kaydına bir kez elle taslak olarak yükleyip uygulama kaydını oluşturun; sonraki iç test taslakları otomatik gönderilebilir.
 
