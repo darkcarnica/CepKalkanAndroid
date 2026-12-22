@@ -31,6 +31,16 @@ class HttpsTextFeedDownloaderTest {
         assertRejected("https://raw.githubusercontent.com.attacker.example/feed.txt")
     }
 
+    @Test
+    fun rejectsNonStandardPort() {
+        assertRejected("https://raw.githubusercontent.com:8443/example/feed.txt")
+    }
+
+    @Test
+    fun rejectsEmbeddedCredentials() {
+        assertRejected("https://user@raw.githubusercontent.com/example/feed.txt")
+    }
+
     private fun assertRejected(url: String) {
         val result = runCatching {
             HttpsTextFeedDownloader.validateFeedUrl(url, "unsafe")
