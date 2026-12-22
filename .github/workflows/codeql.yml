@@ -13,7 +13,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ceri-codeql-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  group: ceri-codeql-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
