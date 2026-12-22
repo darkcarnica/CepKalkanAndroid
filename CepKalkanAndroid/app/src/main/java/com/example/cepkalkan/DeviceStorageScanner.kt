@@ -415,7 +415,7 @@ object DeviceStorageScanner {
 
 
         fun fullHash(file: File): HashOutcome {
-            // Digest and 16 MiB buffer are private to this worker and reused for each file.
+            // Digest and the device-profile-sized buffer are private to this worker and reused for each file.
             val resources = hashWorkerResources.get()
             val contentDigest = resources.digest.apply { reset() }
             val hashBuffer = resources.buffer
