@@ -278,7 +278,7 @@ internal object YaraNativeEngine {
         readLock.lock()
         try {
             val rules = compiledRules
-                ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı")
+                ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı", coverageIncomplete = true)
             return try {
                 val scanner = scannerFor(rules)
                 val extractDir = File(context.cacheDir, "yara-extract")

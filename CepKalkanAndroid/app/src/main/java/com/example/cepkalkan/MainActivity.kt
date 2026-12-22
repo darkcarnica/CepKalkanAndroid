@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private val databaseExecutor = Executors.newSingleThreadExecutor()
     private val auditExecutor = Executors.newSingleThreadExecutor()
     private val taskExecutor = Executors.newSingleThreadExecutor()
+    private data class QuarantineCopy(val threat: ConfirmedThreatFile, val storedFile: File)
     @Volatile private var bilgeNativeHandle: Long = 0L
     @Volatile private var bilgeTaskClassifier: BilgeTaskClassifier? = null
     @Volatile private var bilgeDownloadFuture: Future<*>? = null
@@ -1515,14 +1516,167 @@ class MainActivity : Activity() {
                         else -> "SON TARAMA TAMAMLANDI"
                     }
                     protectionStatusSub.text = if (overallPartial) {
-                        "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Bilinen hash eşleşmesi: " + result.matches
+                        "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Doğrulanmış tehdit: " + result.confirmedThreats.size
                     } else {
                         "Son kontrol: " + formatLastScan(completedAt) +
-                            " · Bilinen hash eşleşmesi: " + result.matches
+                            " · Doğrulanmış tehdit: " + result.confirmedThreats.size
+                    }
+                    if (result.confirmedThreats.isNotEmpty() && !isFinishing && !isDestroyed) {
+                        promptConfirmedThreatActions(result.confirmedThreats)
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Only exact hash matches from the user-managed list or validated Android APK feed
+     * reach this flow. YARA review matches and permission heuristics never trigger quarantine.
+     */
+    private fun promptConfirmedThreatActions(threats: List<ConfirmedThreatFile>) {
+        val unique = threats.distinctBy { Triple(it.absolutePath, it.matchedSha256, it.matchedEntryName) }
+        if (unique.isEmpty() || isFinishing || isDestroyed) return
+        val lines = unique.take(12).joinToString("\n") { threat ->
+            "• ${threat.fileName}${threat.matchedEntryName?.let { "!/$it" } ?: ""}\n  SHA-256: ${threat.matchedSha256}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Doğrulanmış tehdit bulundu")
+            .setMessage(
+                "Aşağıdaki içerikler doğrulanmış tehdit SHA-256 listesiyle birebir eşleşti. " +
+                    "Çeri temiz dosyaları, sıradan izinleri veya yalnızca YARA inceleme sinyallerini bu listeye eklemez.\n\n" +
+                    lines + (if (unique.size > 12) "\n… ve ${unique.size - 12} tehdit daha" else "") +
+                    "\n\nÖnce özel karantinaya doğrulanmış kopya alınacak. Orijinalleri silmek/kaldırmak için ayrıca onay isteyeceğim."
+            )
+            .setNegativeButton("Şimdilik bırak", null)
+            .setPositiveButton("Karantinaya al") { _, _ ->
+                details.text = "Doğrulanmış tehditler güvenli karantinaya kopyalanıyor…"
+                executor.execute {
+                    val copies = mutableListOf<QuarantineCopy>()
+                    val packages = unique.mapNotNull { it.installedPackageName }.distinct()
+                    val failures = mutableListOf<String>()
+                    unique.filter { it.installedPackageName == null }.forEach { threat ->
+                        try {
+                            val source = File(threat.absolutePath)
+                            require(source.isFile && source.canRead()) { "Kaynak dosya okunamıyor: ${threat.fileName}" }
+                            require(sha256File(source) == threat.sha256) {
+                                "Kaynak dosya taramadan sonra değişti: ${threat.fileName}"
+                            }
+                            val directory = File(filesDir, "quarantine")
+                            if (!directory.exists() && !directory.mkdirs()) {
+                                error("Özel karantina klasörü oluşturulamadı.")
+                            }
+                            val safeName = threat.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+                            val stem = "threat-${threat.matchedSha256.take(12)}-$safeName"
+                            var target = File(directory, stem)
+                            if (target.exists()) {
+                                target = File(directory, "${System.currentTimeMillis()}-$stem")
+                            }
+                            require(source.length() <= directory.usableSpace - 32L * 1024L * 1024L) {
+                                "Karantina için yeterli boş alan yok: ${threat.fileName}"
+                            }
+                            val temp = File(directory, target.name + ".tmp")
+                            try {
+                                source.inputStream().use { input ->
+                                    FileOutputStream(temp).use { output -> input.copyTo(output, 64 * 1024) }
+                                }
+                                require(sha256File(temp) == threat.sha256) {
+                                    "Karantina kopyasının SHA-256 doğrulaması başarısız: ${threat.fileName}"
+                                }
+                                require(temp.renameTo(target)) { "Karantina dosyası kaydedilemedi: ${threat.fileName}" }
+                            } finally {
+                                temp.delete()
+                            }
+                            copies += QuarantineCopy(threat, target)
+                        } catch (error: Exception) {
+                            failures += "${threat.fileName}: ${error.message ?: error.javaClass.simpleName}"
+                        }
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val report = buildString {
+                            appendLine("Karantinaya alınan dosya: ${copies.size}")
+                            appendLine("Kurulu uygulama için Android kaldırma onayı bekleyen paket: ${packages.size}")
+                            failures.forEach { appendLine("Karantina başarısız: $it") }
+                        }
+                        details.text = report
+                        promptOriginalThreatRemoval(copies, packages)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun promptOriginalThreatRemoval(copies: List<QuarantineCopy>, packageNames: List<String>) {
+        if (copies.isEmpty() && packageNames.isEmpty()) return
+        val fileText = copies.joinToString("\n") { it.threat.fileName }
+        val packageText = packageNames.joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("Orijinalleri kaldırmak istiyor musun?")
+            .setMessage(
+                (if (copies.isNotEmpty()) "Karantina kopyası doğrulanan dosyalar:\n$fileText\n\n" else "") +
+                    (if (packageNames.isNotEmpty()) "Android kaldırma ekranı açılacak paketler:\n$packageText\n\n" else "") +
+                    "Bu ikinci onayı vermeden hiçbir orijinal dosya silinmez ve hiçbir uygulama kaldırılmaz."
+            )
+            .setNegativeButton("Karantinada bırak", null)
+            .setPositiveButton("Onayla ve kaldır") { _, _ ->
+                details.text = "Orijinal dosyalar tekrar hash doğrulamasından geçiriliyor…"
+                executor.execute {
+                    val removed = mutableListOf<String>()
+                    val retained = mutableListOf<String>()
+                    copies.forEach { copy ->
+                        val source = File(copy.threat.absolutePath)
+                        val deleted = runCatching {
+                            source.isFile && sha256File(source) == copy.threat.sha256 && source.delete()
+                        }.getOrDefault(false)
+                        if (deleted) removed += copy.threat.fileName else retained += copy.threat.fileName
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        details.text = buildString {
+                            appendLine("Silinen orijinal dosya: ${removed.size}")
+                            appendLine("Android izni/sağlayıcısı nedeniyle silinemeyen: ${retained.size}")
+                            retained.forEach { appendLine("Orijinal yerinde kaldı: $it") }
+                        }
+                        if (packageNames.isNotEmpty()) promptPackageUninstall(packageNames)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun promptPackageUninstall(packageNames: List<String>) {
+        val removable = packageNames.distinct().filter { packageName ->
+            runCatching {
+                val info = packageManager.getApplicationInfo(packageName, 0)
+                val systemMask = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                    android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                info.flags and systemMask == 0
+            }.getOrDefault(false)
+        }
+        val protected = packageNames.distinct() - removable.toSet()
+        val message = buildString {
+            if (removable.isNotEmpty()) appendLine("Kaldırma onayı için bir uygulama seç:")
+            if (protected.isNotEmpty()) appendLine("Sistem uygulaması veya artık kurulu olmayan paket; Çeri normal uygulama yetkisiyle kaldıramaz: ${protected.joinToString()}")
+        }
+        if (removable.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Uygulama işlemi")
+                .setMessage(message.ifBlank { "Kaldırılacak kullanıcı uygulaması bulunamadı." })
+                .setPositiveButton("Tamam", null).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Android uygulama kaldırma")
+            .setMessage(message)
+            .setItems(removable.toTypedArray()) { _, index ->
+                val packageName = removable[index]
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    details.text = "Android kaldırma ekranı açılamadı: $packageName"
+                }
+            }
+            .setNegativeButton("Daha sonra", null)
+            .show()
     }
 
     private fun updateProgress(p: DeviceScanProgress) {
@@ -2035,14 +2189,13 @@ class MainActivity : Activity() {
 
     private fun promptQuarantine(uri: Uri, result: ApkInspectionResult) {
         AlertDialog.Builder(this)
-            .setTitle("Bilinen tehdit eşleşmesi")
+            .setTitle("Doğrulanmış tehdit eşleşmesi")
             .setMessage(
-                "Seçilen APK'nın SHA-256 değeri çevrimiçi/yerel tehdit listesinde bulundu. " +
-                    "Dosyayı uygulamanın özel karantina alanına kopyalamak ve ardından orijinali silmeyi denemek ister misin? " +
-                    "Yanlış pozitif olasılığı nedeniyle işlem yalnızca onayından sonra yapılır.\n\nSHA-256: ${result.hash}"
+                "Seçilen APK'nın SHA-256 değeri doğrulanmış tehdit listesiyle eşleşti. " +
+                    "Önce dosyayı özel karantinaya kopyalamak ister misin? Orijinali silmek için ayrıca onay isteyeceğim.\n\nSHA-256: ${result.hash}"
             )
             .setNegativeButton("Şimdilik bırak", null)
-            .setPositiveButton("Karantinaya taşı") { _, _ ->
+            .setPositiveButton("Karantinaya al") { _, _ ->
                 details.text = "Dosya özel karantinaya alınıyor…"
                 executor.execute {
                     val message = try {
@@ -2050,7 +2203,28 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {
                         "Karantinaya alma başarısız: ${e.message ?: e.javaClass.simpleName}"
                     }
-                    runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            details.text = message
+                            if (message.startsWith("Doğrulanmış kopya karantinaya alındı:")) {
+                                AlertDialog.Builder(this)
+                                    .setTitle("Orijinali silmek istiyor musun?")
+                                    .setMessage("Doğrulanmış karantina kopyası oluşturuldu. Seçtiğin APK'nın orijinalini Android dosya sağlayıcısı üzerinden silmek için ayrıca onay ver.")
+                                    .setNegativeButton("Karantinada bırak", null)
+                                    .setPositiveButton("Orijinali sil") { _, _ ->
+                                        val deleted = runCatching {
+                                            DocumentsContract.isDocumentUri(this, uri) &&
+                                                DocumentsContract.deleteDocument(contentResolver, uri)
+                                        }.getOrDefault(false)
+                                        details.text = if (deleted) {
+                                            "Orijinal APK silindi; doğrulanmış kopya karantinada."
+                                        } else {
+                                            "Android sağlayıcısı silmeye izin vermedi. Orijinal APK yerinde kaldı; karantina kopyası korundu."
+                                        }
+                                    }.show()
+                            }
+                        }
+                    }
                 }
             }
             .show()
@@ -2075,20 +2249,7 @@ class MainActivity : Activity() {
             temp.delete()
         }
 
-        val originalDeleted = try {
-            if (DocumentsContract.isDocumentUri(this, uri)) {
-                DocumentsContract.deleteDocument(contentResolver, uri)
-            } else {
-                false
-            }
-        } catch (_: Exception) {
-            false
-        }
-        return if (originalDeleted) {
-            "Dosya özel karantinaya taşındı. Orijinal dosya silindi. Karantina kopyası: ${target.name}"
-        } else {
-            "Dosyanın doğrulanmış kopyası özel karantinaya alındı; ancak Android dosya sağlayıcısı orijinali silmeye izin vermedi. Orijinal dosya ayrıca duruyor. Karantina kopyası: ${target.name}"
-        }
+        return "Doğrulanmış kopya karantinaya alındı: ${target.name}"
     }
 
     private fun showQuarantine() {
