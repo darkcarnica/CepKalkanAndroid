@@ -1430,6 +1430,11 @@ class MainActivity : Activity() {
         protectionStatusSub.text = if (includeAppAudit) "Dosyalar ve görünür uygulamalar denetleniyor." else "Depolama dosyaları denetleniyor."
         details.text = if (mode == DeviceScanMode.DEEP) "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak." else "Tüm dosyalar listelenecek; uygulama paketleri, çalıştırılabilir dosyalar, arşivler ve belgeler tam içerik kontrolünden geçecek."
         executor.execute {
+            if (ScanTuning.isLowResourceDevice(this@MainActivity)) {
+                runCatching {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                }
+            }
             val result = try {
                 DeviceStorageScanner.scan(this, { cancelRequested }, mode) { p ->
                     runOnUiThread { updateProgress(p) }
