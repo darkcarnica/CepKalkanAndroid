@@ -127,7 +127,7 @@ data class DeviceScanSummary(
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (lowResourceProfile) {
-            appendLine("DÜŞÜK KAYNAK PROFİLİ: etkin — tek tarama işçisi ve 4 MB okuma tamponu kullanıldı.")
+            appendLine("DÜŞÜK KAYNAK PROFİLİ: etkin — tek işçi, 4 MB okuma tamponu ve arka plan işlem önceliği kullanıldı.")
             appendLine("Bu profilde 64 MB üzerindeki APK/arşiv adaylarında YARA-X kaynak koruması uygulanır; SHA-256 ve bilinen tehdit hash kontrolü sürer.")
         }
         appendLine("SHA-256 tarama işçisi: $workerCount")
@@ -257,8 +257,18 @@ object DeviceStorageScanner {
                 ByteArray(hashBufferSizeBytes)
             )
         }
+        val hashThreadFactory = java.util.concurrent.ThreadFactory { task ->
+            Thread({
+                if (lowResourceDevice) {
+                    // Keep long-running hashing/YARA work below the UI and interactive app threads.
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                }
+                task.run()
+            }, if (lowResourceDevice) "Ceri-LowRam-Scan" else "Ceri-Scan")
+        }
         val hashExecutor = ThreadPoolExecutor(
-            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
+            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS,
+            LinkedBlockingQueue(), hashThreadFactory
         )
         val progressLock = Any()
         var lastTuningAt = startedAt
