@@ -27,7 +27,8 @@ internal data class YaraRuleMatch(
 internal data class YaraScanResult(
     val matches: List<YaraRuleMatch>,
     val error: String? = null,
-    val skippedReason: String? = null
+    val skippedReason: String? = null,
+    val coverageIncomplete: Boolean = false
 )
 
 /**
@@ -38,16 +39,16 @@ internal object YaraNativeEngine {
     private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
     private const val LOW_RESOURCE_MAX_YARA_FILE_BYTES = 64L * 1024L * 1024L
     private const val SCAN_TIMEOUT_SECONDS = 3
-    private const val MAX_ARCHIVE_ENTRY_BYTES = 64L * 1024L * 1024L
-    private const val MAX_ARCHIVE_TOTAL_BYTES = 64L * 1024L * 1024L
-    private const val MAX_ARCHIVE_ENTRIES = 32
-    private const val MAX_ARCHIVE_SCAN_TIME_MS = 15_000L
+    // Stream every readable archive entry; a generous expanded-size ceiling protects
+    // the device from ZIP bombs. Hitting it marks coverage incomplete, never clean.
+    private const val MAX_ARCHIVE_EXPANDED_BYTES = 4L * 1024L * 1024L * 1024L
+    private const val MAX_ARCHIVE_DEPTH = 4
     // The harmless self-test sample is encoded to avoid self-triggering bundled YARA rules.
     internal const val SELF_TEST_PAYLOAD_BASE64 = "RUlDQVItU1RBTkRBUkQtQU5USVZJUlVTLVRFU1QtRklMRQphbmRyb2lkLnBlcm1pc3Npb24uU0VORF9TTVMKYW5kcm9pZC5wZXJtaXNzaW9uLlJFQURfU01TCmFuZHJvaWQucGVybWlzc2lvbi5SRUNFSVZFX0JPT1RfQ09NUExFVEVECmFuZHJvaWQucGVybWlzc2lvbi5TWVNURU1fQUxFUlRfV0lORE9XCmFuZHJvaWQucGVybWlzc2lvbi5CSU5EX0FDQ0VTU0lCSUxJVFlfU0VSVklDRQphbmRyb2lkLnBlcm1pc3Npb24uR0VUX0FDQ09VTlRTCm9uQWNjZXNzaWJpbGl0eUV2ZW50CmphdmEvbGFuZy9SdW50aW1lOy0+ZXhlYwpqYXZhL2xhbmcvUHJvY2Vzc0J1aWxkZXIKZGFsdmlrL3N5c3RlbS9EZXhDbGFzc0xvYWRlcgphbmRyb2lkLnBlcm1pc3Npb24uUkVRVUVTVF9JTlNUQUxMX1BBQ0tBR0VTCmFuZHJvaWQuYXBwLlNlcnZpY2UKYW5kcm9pZC5wZXJtaXNzaW9uLkJJTkRfTk9USUZJQ0FUSU9OX0xJU1RFTkVSX1NFUlZJQ0UKYW5kcm9pZC5zZXJ2aWNlLm5vdGlmaWNhdGlvbi5Ob3RpZmljYXRpb25MaXN0ZW5lclNlcnZpY2UKYW5kcm9pZC5jb250ZW50LkNsaXBib2FyZE1hbmFnZXIKYW5kcm9pZC5hcHAuYWN0aW9uLkRFVklDRV9BRE1JTl9FTkFCTEVECmphdmEvbmV0L0h0dHBVUkxDb25uZWN0aW9uCmphdmEvbmV0L1NvY2tldApqYXZheC9jcnlwdG8vQ2lwaGVyCkFFUy9HQ00vTm9QYWRkaW5nCkNoYUNoYTIwLVBvbHkxMzA1CmFuZHJvaWQucGVybWlzc2lvbi5NQU5BR0VfRVhURVJOQUxfU1RPUkFHRQpqYXZhL2lvL0ZpbGU7LT5kZWxldGUKamF2YS9pby9GaWxlOy0+cmVuYW1lVG8KYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIKYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4Kc2V0Q29tcG9uZW50RW5hYmxlZFNldHRpbmcKYW5kcm9pZC53ZWJraXQuV2ViVmlldwpzZXRKYXZhU2NyaXB0RW5hYmxlZAphZGRKYXZhc2NyaXB0SW50ZXJmYWNlCmFuZHJvaWQvY29udGVudC9wbS9QYWNrYWdlSW5zdGFsbGVyCmFuZHJvaWQucGVybWlzc2lvbi5SRUFEX0NPTlRBQ1RTCmFuZHJvaWQucGVybWlzc2lvbi5JTlRFUk5FVApFTkQtU0VMRi1URVNU"
     private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip")
     private val candidateExtensions = setOf(
         "apk", "apks", "xapk", "dex", "jar", "so", "elf", "exe", "dll",
-        "bin", "sh", "js", "vbs", "ps1", "hta", "msi", "zip", "7z"
+        "bin", "sh", "js", "vbs", "ps1", "hta", "msi", "zip", "7z", "rar"
     )
 
     private val installedApkDigestCache = ConcurrentHashMap<String, String>()
@@ -70,7 +71,7 @@ internal object YaraNativeEngine {
     }
 
     internal fun isWithinArchiveEntrySizeLimit(entrySizeBytes: Long): Boolean =
-        entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_ENTRY_BYTES
+        entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_EXPANDED_BYTES
 
     internal fun shouldSkipYaraBySize(fileExtension: String, fileSizeBytes: Long, lowResourceMode: Boolean): Boolean =
         fileExtension.lowercase() !in archiveExtensions &&
@@ -232,11 +233,8 @@ internal object YaraNativeEngine {
 
     private data class ArchiveBudget(
         var entries: Int = 0,
-        // Container extraction and leaf-payload scanning use separate byte budgets.
-        // Counting a nested APK as scanned payload would starve its DEX entries.
+        var expandedBytes: Long = 0L,
         var bytes: Long = 0L,
-        var containerBytes: Long = 0L,
-        val startedAtMs: Long = System.currentTimeMillis(),
         var scannedEntries: Int = 0,
         var unreadableEntries: Int = 0,
         var oversizedEntries: Int = 0,
@@ -255,11 +253,12 @@ internal object YaraNativeEngine {
             val limitMb = if (lowResourceMode) 64 else 256
             return YaraScanResult(
                 emptyList(),
-                skippedReason = "Kaynak koruması: ${file.length() / (1024L * 1024L)} MB aday dosyada YARA-X çalıştırılmadı (sınır ${limitMb} MB). SHA-256 kontrolü ve bilinen tehdit eşleşmesi denetimi uygulanmıştır; YARA sonucu yoktur."
+                skippedReason = "Kaynak koruması: ${file.length() / (1024L * 1024L)} MB aday dosyada YARA-X çalıştırılmadı (sınır ${limitMb} MB). SHA-256 kontrolü uygulanmıştır; bu dosya YARA açısından temiz kabul edilmedi.",
+                coverageIncomplete = true
             )
         }
         if (!initialize(context)) {
-            return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}")
+            return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}", coverageIncomplete = true)
         }
         val exactInstalledCopy = when {
             !installedPackageName.isNullOrBlank() -> matchesExactInstalledPackagePath(
@@ -298,7 +297,9 @@ internal object YaraNativeEngine {
                     archiveCoverageNote(file, archiveBudget, lowResourceMode)
                 } else null
                 val note = listOfNotNull(suppressionNote, coverageNote).joinToString(" ").takeIf { it.isNotBlank() }
-                YaraScanResult(retainedMatches, raw, skippedReason = note)
+                val coverageIncomplete = raw != null || (file.extension.lowercase() in archiveExtensions &&
+                    (archiveBudget.limited || archiveBudget.unreadableEntries > 0 || archiveBudget.oversizedEntries > 0))
+                YaraScanResult(retainedMatches, raw, skippedReason = note, coverageIncomplete = coverageIncomplete)
             } catch (error: Throwable) {
                 YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
             }
@@ -495,28 +496,17 @@ internal object YaraNativeEngine {
                 )
 
                 for (entry in selectedEntries) {
-                    if (budget.entries >= MAX_ARCHIVE_ENTRIES) {
-                        budget.limited = true
-                        break
-                    }
-                    if (System.currentTimeMillis() - budget.startedAtMs >= MAX_ARCHIVE_SCAN_TIME_MS) {
-                        budget.limited = true
-                        break
-                    }
                     if (!isWithinArchiveEntrySizeLimit(entry.size)) {
                         budget.oversizedEntries++
                         continue
                     }
-                    val nestedArchiveEntry = entry.name.substringAfterLast('.', "").lowercase() in archiveExtensions
-                    val usedBudgetBytes = if (nestedArchiveEntry) budget.containerBytes else budget.bytes
-                    if (usedBudgetBytes >= MAX_ARCHIVE_TOTAL_BYTES) {
+                    if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
                         budget.limited = true
                         break
                     }
 
                     budget.entries++
-                    val remaining = (MAX_ARCHIVE_TOTAL_BYTES - usedBudgetBytes)
-                        .coerceAtMost(MAX_ARCHIVE_ENTRY_BYTES)
+                    val remaining = MAX_ARCHIVE_EXPANDED_BYTES - budget.expandedBytes
                     val suffix = entry.name.substringAfterLast('.', "bin")
                         .lowercase()
                         .filter { it.isLetterOrDigit() }
@@ -556,13 +546,14 @@ internal object YaraNativeEngine {
                             continue
                         }
 
+                        budget.expandedBytes += written
                         if (temp.extension.lowercase() in archiveExtensions) {
-                            budget.containerBytes += written
-                            if (depth < 1) {
+                            if (depth < MAX_ARCHIVE_DEPTH) {
                                 val nestedError = scanArchive(scanner, temp, matches, budget, depth + 1, tempDir)
                                 if (nestedError != null) budget.unreadableEntries++
                             } else {
                                 budget.limited = true
+                                budget.unreadableEntries++
                             }
                         } else {
                             budget.bytes += written
@@ -610,17 +601,10 @@ internal object YaraNativeEngine {
 
     internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
         val name = entry.name.lowercase().removePrefix("./")
-        // Rule source files are policy definitions, not executable app payloads.
-        // Scanning them causes the scanner to match its own embedded YARA rules.
+        // Rule source files are scanner policy metadata; all other archive payloads,
+        // including resources and unknown extensions, are passed to YARA-X.
         if (name.endsWith(".yar") || name.endsWith(".yara")) return false
-
-        return name == "androidmanifest.xml" ||
-            name.endsWith(".dex") ||
-            name.endsWith(".class") ||
-            name.endsWith(".so") ||
-            name.endsWith(".jar") ||
-            name.endsWith(".apk") ||
-            name.startsWith("assets/")
+        return !entry.isDirectory
     }
 
     private fun addMatches(

@@ -49,6 +49,14 @@ data class DeviceScanProgress(
     val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
 )
 
+internal data class ConfirmedThreatFile(
+    val absolutePath: String,
+    val fileName: String,
+    val sha256: String,
+    val sizeBytes: Long,
+    val installedPackageName: String? = null
+)
+
 data class DeviceScanSummary(
     val mode: DeviceScanMode,
     val filesSeen: Int,
@@ -83,68 +91,58 @@ data class DeviceScanSummary(
     val preinstalledSystemApksHashed: Int = 0,
     val storeInstalledAppsHashed: Int = 0,
     val verifiedSamsungUpdatedApksHashed: Int = 0,
-    val lowResourceProfile: Boolean = false
+    val lowResourceProfile: Boolean = false,
+    val yaraCoverageIncompleteCount: Int = 0,
+    val confirmedThreats: List<ConfirmedThreatFile> = emptyList()
 ) {
     val isPartial: Boolean
-        get() = cancelled || !storageInventoryComplete
+        get() = cancelled || !storageInventoryComplete || yaraCoverageIncompleteCount > 0
 
     fun report(): String = buildString {
-        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
+        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Tarama tamamlandı; kapsamın bir bölümü doğrulanamadı" else "Erişilebilir depolama taraması tamamlandı")
+        appendLine("Tarama türü: " + if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN")
         appendLine("Yüklü uygulama: $appsSeen")
-        appendLine("SHA-256 kontrol edilen kurulu uygulama APK kaynağı/split (önbellek dahil): $appsHashed")
-        appendLine("Fabrika/sistem uygulamalarına ait APK kaynağı veya split sayısı: $preinstalledSystemApks")
-        appendLine("Derin taramada SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
-        appendLine("Hızlı modda atlanan Google Play / Samsung Galaxy Store uygulama sayısı: $storeInstalledAppsSkipped")
-        appendLine("Derin taramada SHA-256 + APK analizi yapılan mağaza kaynaklı APK kaynak/split sayısı: $storeInstalledAppsHashed")
-        appendLine("SHA-256 + YARA-X kontrol edilen Samsung Update Center ve doğrulanmış Samsung imzalı APK/split: $verifiedSamsungUpdatedApksHashed")
-        appendLine("Fabrika/sistem ve doğrulanmış Samsung güncelleme APK'larında yalnızca izin beyanına dayalı APK risk kararı verilmez; hash ve YARA-X kontrolü sürer.")
-        appendLine("Mağaza kaynağı veya Samsung imzası temiz garantisi değildir; bilinen zararlı SHA-256 eşleşmesi tüm kaynaklarda tehdit sayılır.")
-        if (systemApksSkippedQuick > 0) {
-            appendLine("Hızlı modda APK kaynak taraması atlanan kurulu sistem uygulaması sayısı: $systemApksSkippedQuick")
-        }
-        appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
         appendLine("Depolamada bulunan dosya: $filesSeen")
-        appendLine("Depolamadaki SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
-        appendLine("Kurulu uygulama APK kaynak/split SHA-256 doğrulaması (önbellek dahil): $appsHashed")
-        appendLine("Toplam SHA-256 doğrulaması (depolama + uygulama APK kaynakları): ${filesHashed + appsHashed}")
-        if (mode == DeviceScanMode.QUICK) {
-            appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
-            appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
-        } else {
-            appendLine("Derin mod; Android tarafından erişime açılan depolama dosyalarını ve kurulu uygulama APK kaynaklarını tam SHA-256 ile kontrol eder.")
-        }
+        appendLine("SHA-256 doğrulanan depolama dosyası: $filesHashed")
+        appendLine("SHA-256 doğrulanan kurulu APK kaynağı/split: $appsHashed")
+        appendLine("Toplam SHA-256 doğrulaması: ${filesHashed + appsHashed}")
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
-        appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
-        appendLine("SHA-256/başlık için bu taramada okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
-        appendLine("Not: YARA-X'in bellek eşlemeli APK/arşiv taramaları bu bayt sayacına dahil değildir.")
+        appendLine("Keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
+        appendLine("Bu taramada okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
-        appendLine("APK paket/izin-yapılandırma sınıflandırması (YARA sonuçları ayrı): $apkThreats tehdit, $apkSuspicious yüksek risk sinyali, $apkReview inceleme önerisi, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
-        appendLine("Açıklama: Bu APK sayaçları Android paket metaverisi ve AppRiskPolicy sonucudur; YARA kural eşleşmeleri bu sınıflandırmaya dahil değildir ve ayrı sayılır.")
-        appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
-        appendLine("Dosya uzantısı/içerik inceleme bulgusu: $reviewExtensions")
-        appendLine("YARA kural eşleşmesi (dosya/içerik başına tek tek kural sonucu): $yaraRuleMatches")
-        appendLine("YARA sayacı tekil dosya veya zararlı yazılım sayısı değildir; aynı dosyada birden fazla review kuralı ayrı ayrı sayılabilir.")
-        appendLine("YARA tarama hatası: $yaraScanErrors")
+        appendLine("YARA-X tarama hatası: $yaraScanErrors")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
-        if (lowResourceProfile) {
-            appendLine("DÜŞÜK KAYNAK PROFİLİ: etkin — tek işçi, 4 MB okuma tamponu ve arka plan işlem önceliği kullanıldı.")
-            appendLine("Bu profilde 64 MB üzerindeki APK/arşiv adaylarında YARA-X kaynak koruması uygulanır; SHA-256 ve bilinen tehdit hash kontrolü sürer.")
+        if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
+            appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
         }
-        appendLine("SHA-256 tarama işçisi: $workerCount")
-        appendLine("Her işçinin okuma tamponu: $hashBufferMb MB")
-        appendLine("Tarama RAM çalışma bütçesi üst sınırı: %$memoryBudgetPercent (bellek zorla tahsis edilmez)")
-        appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
-        storageVolumes.forEach { appendLine(" - $it") }
-        if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
-        if (findings.isNotEmpty()) {
+        if (yaraCoverageIncompleteCount > 0) {
+            appendLine("KAPSAM UYARISI: $yaraCoverageIncompleteCount dosya/arşiv YARA-X tarafından bütünüyle incelenemedi. Bu öğeler temiz kabul edilmedi.")
+        }
+        if (!storageInventoryComplete) {
+            appendLine("KAPSAM UYARISI: Android'in erişime açtığı dosya ağacının tamamı dolaşılamadı. Tarama temiz olarak değerlendirilmemelidir.")
+        }
+        if (readErrors > 0 || yaraScanErrors > 0) {
+            appendLine("KAPSAM UYARISI: Okunamayan veya analiz edilemeyen içerik var. Bu içerikler temiz kabul edilmedi.")
+        }
+        if (lowResourceProfile) {
+            appendLine("Düşük kaynak profili etkin; işlemci ve bellek güvenliği için dinamik kaynak yönetimi kullanıldı.")
+        }
+        val threats = confirmedThreats.distinctBy { it.absolutePath to it.sha256 }
+        if (threats.isNotEmpty()) {
             appendLine()
-            appendLine("BULGULAR")
-            findings.forEach { appendLine(it) }
+            appendLine("DOĞRULANMIŞ TEHDİTLER")
+            threats.forEach { threat ->
+                appendLine("TEHDİT: ${threat.fileName} · ${threat.sizeBytes} bayt · SHA-256 ${threat.sha256}")
+                appendLine("Konum: ${threat.absolutePath}")
+            }
+        } else {
+            appendLine("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı.")
         }
         appendLine()
-        appendLine("TARAMA KAPSAMI: Dahili depolama, bağlı SD kart/USB depolama ve Android’in listelemeye izin verdiği yüklü uygulama APK’ları. Android/data, Android/obb ve diğer uygulamaların özel verileri kapsam dışıdır. Hızlı mod fotoğraf, video, ses ve sıradan veri dosyalarının tamamını okumaz; bunlardaki hash tabanlı tehdit eşleşmeleri gözden kaçabilir. En kapsamlı kontrol için Derin Tarama kullanılmalıdır. Değişmeyen dosyaların SHA-256 sonuçları kalıcı SQLite önbelleğinde saklanır.")
+        appendLine("Not: Temiz dosyalar, sıradan izinler ve düşük güvenli YARA eşleşmeleri ana kullanıcı raporunda gösterilmez. Şifreli, bozuk, desteklenmeyen veya erişilemeyen içerik varsa tarama kapsamı kısmi kabul edilir.")
+        appendLine("Kapsam: Android'in erişime açtığı dahili/harici ortak depolama ve görünür kurulu APK kaynakları. Diğer uygulamaların özel verileri ve Android'in koruduğu alanlar kapsam dışıdır.")
     }
 }
 
@@ -201,6 +199,8 @@ object DeviceStorageScanner {
         var review = 0
         var yaraRuleMatches = 0
         var yaraScanErrors = 0
+        var yaraCoverageIncompleteCount = 0
+        val confirmedThreats = mutableListOf<ConfirmedThreatFile>()
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
         var discoveredBytes = 0L
@@ -283,6 +283,7 @@ object DeviceStorageScanner {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
         fun recordYaraResult(file: File, result: YaraScanResult) {
+            if (result.coverageIncomplete) yaraCoverageIncompleteCount++
             result.skippedReason?.let { reason ->
                 addFinding("YARA-X KAPSAM NOTU: " + file.name.take(120) + " — " + reason)
             }
@@ -464,13 +465,17 @@ object DeviceStorageScanner {
             hash: String,
             isApk: Boolean,
             preinstalledSystemApk: Boolean,
-            skipCapabilityAnalysis: Boolean
+            skipCapabilityAnalysis: Boolean,
+            installedPackageName: String? = null
         ) {
             if (KnownThreatHashPolicy.matches(hash, knownHashes)) {
                 matches++
                 if (isApk) apkThreats++
                 val target = if (preinstalledSystemApk) "önceden yüklenmiş sistem APK'sı" else file.name.take(160)
                 addFinding("TEHDİT TESPİT EDİLDİ: $target — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                if (confirmedThreats.none { it.absolutePath == file.absolutePath && it.sha256 == hash }) {
+                    confirmedThreats += ConfirmedThreatFile(file.absolutePath, file.name, hash, file.length(), installedPackageName)
+                }
                 return
             }
             if (!isApk || skipCapabilityAnalysis) return
@@ -559,7 +564,8 @@ object DeviceStorageScanner {
                 }
                 recordVerdict(
                     pending.file, hash, pending.isApk,
-                    pending.preinstalledSystemApk, pending.skipCapabilityAnalysis
+                    pending.preinstalledSystemApk, pending.skipCapabilityAnalysis,
+                    pending.installedPackageName
                 )
             } catch (error: SecurityException) {
                 readErrors++
@@ -620,7 +626,9 @@ object DeviceStorageScanner {
 
             val pathKey = cacheKey(file.path)
             val beforeFingerprint = fileFingerprint(initialStat)
-            val oldHash = cache.get(pathKey, beforeFingerprint)
+            // DEEP mode deliberately re-reads and re-hashes every accessible file on every run.
+            // The durable cache is only a QUICK-mode optimization, never a substitute for a full scan.
+            val oldHash = if (mode == DeviceScanMode.QUICK) cache.get(pathKey, beforeFingerprint) else null
             if (oldHash != null) {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
                     YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName)
@@ -644,7 +652,7 @@ object DeviceStorageScanner {
                     filesHashed++
                 }
                 cachedYaraResult?.let { recordYaraResult(file, it) }
-                recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis)
+                recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis, installedPackageName)
                 return
             }
 
@@ -876,7 +884,9 @@ object DeviceStorageScanner {
             preinstalledSystemApksHashed = preinstalledSystemApksHashed,
             storeInstalledAppsHashed = storeInstalledAppsHashed,
             verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed,
-            lowResourceProfile = lowResourceDevice
+            lowResourceProfile = lowResourceDevice,
+            yaraCoverageIncompleteCount = yaraCoverageIncompleteCount,
+            confirmedThreats = confirmedThreats.toList()
         )
     }
 

@@ -40,82 +40,13 @@ internal data class InstalledAppAuditReport(
     val cancelled: Boolean = false
 ) {
     fun toReport(): String = buildString {
-        val generated = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale("tr", "TR")).apply {
-            timeZone = TimeZone.getDefault()
-        }.format(Date())
-        appendLine("ÇERİ · YÜKLÜ UYGULAMA GÜVENLİK DENETİMİ")
-        appendLine("Rapor zamanı: ${generated}")
-        appendLine("İncelenen uygulama: ${totalApps}")
-        appendLine("Taranmadan atlanan sistem uygulaması: ${preinstalledSystemApps}")
-        appendLine("Google Play / Samsung Galaxy Store uygulaması olarak atlanan: ${storeInstalledAppsSkipped}")
-        appendLine("Samsung Update Center + doğrulanmış Samsung imzası ile atlanan: ${samsungUpdatedAppsSkipped}")
-        if (cancelled) appendLine("Uygulama denetimi kullanıcı isteğiyle durduruldu; rapor kısmidir.")
-        appendLine("Kullanıcı uygulamalarında yüksek risk sinyali: ${highRiskCount}")
-        appendLine("Kullanıcı uygulamalarında inceleme önerisi: ${reviewCount}")
-        appendLine("Kullanıcı uygulamalarında belirgin risk kombinasyonu bulunmayan: ${clearCount}")
-        appendLine("Okuma hatası: ${errorCount}")
-        appendLine("Süre: ${elapsedMillis} ms")
-        appendLine()
-        appendLine("ÖNEMLİ: Bu rapor izin ve paket yapılandırması sinyallerini değerlendirir. Tek başına virüs tespiti veya güvenlik garantisi değildir.")
-        appendLine("Yüksek risk sınıfı yalnızca güçlü yetki ve davranış sinyallerinin belirli birleşimlerinde verilir; kamera, mikrofon, konum, kişiler ve dışa açık bileşen sayısı tek başına kötü amaçlılık kanıtı değildir.")
-        appendLine("İmza SHA-256 parmak izi yayıncı kimliğini karşılaştırmaya yarar; tek başına güvenilirlik kanıtı değildir.")
-        appendLine("Google Play ve Samsung Galaxy Store üzerinden kurulan uygulamalar kapsam dışıdır. Diğer yükleme kaynakları güvenli oldukları anlamına gelmez.")
-        appendLine("Android tarafından fabrika çıkışında yüklenmiş veya sistem güncellemesiyle yenilenmiş uygulamalar, olağan sistem izinleri nedeniyle şüpheli sayılmaz. Bu ayrım zararlı yazılım garantisi değildir; bilinen hash/YARA bulguları ayrı tarama akışında değerlendirilir.")
-        appendLine()
-
-        val riskFindings = findings.filter { it.risk.level != AppRiskLevel.CLEAR }
-        val privacyOnlyFindings = findings.filter { it.risk.level == AppRiskLevel.CLEAR }
-
-        if (riskFindings.isEmpty() && privacyOnlyFindings.isEmpty()) {
-            if (!cancelled) {
-                appendLine("İnceleme gerektiren hassas izin beyanı veya yüksek riskli birleşim bulunmadı.")
-            }
-        } else {
-            if (riskFindings.isNotEmpty()) {
-                appendLine("RİSK / İNCELEME ÖNERİSİ")
-                riskFindings.forEachIndexed { index, app ->
-                    val level = when (app.risk.level) {
-                        AppRiskLevel.HIGH -> "YÜKSEK RİSK SİNYALİ"
-                        AppRiskLevel.REVIEW -> "İNCELENMELİ"
-                        AppRiskLevel.CLEAR -> "HASSAS İZİN"
-                    }
-                    appendLine()
-                    appendLine("${index + 1}. $level · ${app.label}")
-                    appendLine("Paket: ${app.packageName}")
-                    appendLine("Sürüm: ${app.versionName} · Hedef API: ${app.targetSdkVersion}")
-                    appendLine("Sistem uygulaması: ${if (app.isSystemApp) "Evet" else "Hayır"}")
-                    appendLine("Yükleme kaynağı: ${app.installerPackage ?: "Android tarafından bildirilmedi"}")
-                    appendLine("İmza sertifikası SHA-256: ${app.signerSha256 ?: "okunamadı"}")
-                    if (app.risk.reasons.isNotEmpty()) {
-                        appendLine("Risk sinyalleri:")
-                        app.risk.reasons.forEach { appendLine(" - $it") }
-                    }
-                    if (app.privacyPermissions.isNotEmpty()) {
-                        appendLine("Hassas izin beyanları:")
-                        app.privacyPermissions.forEach { appendLine(" - $it") }
-                    }
-                }
-            }
-            if (privacyOnlyFindings.isNotEmpty()) {
-                appendLine()
-                appendLine("HASSAS İZİN BİLDİRİMLERİ (tek başına risk veya virüs kanıtı değildir)")
-                privacyOnlyFindings.forEachIndexed { index, app ->
-                    appendLine()
-                    appendLine("${index + 1}. HASSAS İZİN · ${app.label}")
-                    appendLine("Paket: ${app.packageName}")
-                    appendLine("Sürüm: ${app.versionName} · Hedef API: ${app.targetSdkVersion}")
-                    appendLine("Sistem uygulaması: ${if (app.isSystemApp) "Evet" else "Hayır"}")
-                    appendLine("Yükleme kaynağı: ${app.installerPackage ?: "Android tarafından bildirilmedi"}")
-                    appendLine("İmza sertifikası SHA-256: ${app.signerSha256 ?: "okunamadı"}")
-                    if (app.privacyPermissions.isNotEmpty()) {
-                        appendLine("Hassas izin beyanları:")
-                        app.privacyPermissions.forEach { appendLine(" - $it") }
-                    }
-                }
-            }
-        }
-        appendLine()
-        appendLine("KAPSAM: Android PackageManager tarafından görünür kılınan uygulamalar. Android'in korumalı sistem alanları ve uygulamaların özel verileri bu denetimin kapsamı dışındadır.")
+        appendLine("ÇERİ · YÜKLÜ UYGULAMA DENETİMİ")
+        appendLine(if (cancelled) "Uygulama denetimi tamamlanmadı." else "Görünür yüklü uygulama envanteri denetlendi.")
+        appendLine("İncelenen kullanıcı uygulaması: $totalApps")
+        if (errorCount > 0) appendLine("Denetim hatası: $errorCount")
+        if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
+        appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
+        appendLine("Doğrulanmış tehdit kararı, ayrı dosya hash/YARA incelemesinde güçlü kanıt bulunduğunda verilir.")
     }
 }
 
