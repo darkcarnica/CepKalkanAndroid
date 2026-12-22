@@ -2152,32 +2152,21 @@ class MainActivity : Activity() {
             }.distinct().sorted().takeIf { it.isNotEmpty() }?.joinToString(", ")
 
             val report = buildString {
-                appendLine("APK incelemesi")
-                appendLine("Dosya: $fileName")
-                appendLine("SHA-256: $digest")
-                appendLine("Yerel tehdit listesi: ${if (threatMatch) "EŞLEŞME VAR" else "eşleşme yok"}")
-                appendLine("ZIP girdisi: $entries")
-                appendLine("AndroidManifest: $manifest")
-                appendLine("DEX: $dex")
-                appendLine("Paket: ${packageInfo?.packageName ?: "okunamadı"}")
-                appendLine("Sürüm: ${packageInfo?.versionName ?: "bilinmiyor"}")
-                appendLine("İmzalayan sertifika SHA-256: ${signerFingerprint ?: "okunamadı"}")
-                appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
-                sensitive.forEach { appendLine(" - $it") }
-                appendLine(
-                    "YARA-X motoru: " + when {
-                        yaraResult.error != null -> "sorun: " + yaraResult.error
-                        yaraResult.skippedReason != null -> "bu dosyada boyut/kaynak sınırı nedeniyle çalıştırılmadı"
-                        else -> "etkin"
-                    }
-                )
-                appendLine("YARA-X kapsam notu: ${yaraResult.skippedReason ?: "Yok"}")
-                appendLine("YARA-X inceleme eşleşmesi: ${actionableYaraMatches.size}")
-                actionableYaraMatches.forEach { match ->
-                    appendLine(" - ${match.ruleName} (seviye: ${match.severity})" +
-                        (match.sourceName?.let { " · içerik: $it" } ?: ""))
+                appendLine("Çeri APK tarama sonucu")
+                if (threatMatch) {
+                    appendLine("DOĞRULANMIŞ TEHDİT: SHA-256 değeri doğrulanmış tehdit listesiyle eşleşti.")
+                    appendLine("Dosya: $fileName")
+                    appendLine("SHA-256: $digest")
+                } else {
+                    appendLine("Doğrulanmış tehdit SHA-256 eşleşmesi bulunmadı.")
                 }
-                appendLine("Not: YARA eşleşmeleri ve hassas izinler inceleme sinyalidir; tek başına kötü amaçlılık kanıtı değildir. Eşleşme bulunmaması güvenlik garantisi vermez.")
+                if (yaraResult.coverageIncomplete || yaraResult.error != null) {
+                    appendLine("KAPSAM UYARISI: APK içeriğinin tamamı YARA-X tarafından incelenemedi. Dosya temiz kabul edilmedi.")
+                }
+                if (packageInfo == null || !manifest || !dex) {
+                    appendLine("APK yapısı beklenen biçimde doğrulanamadı; bu durum tek başına zararlı olduğu anlamına gelmez.")
+                }
+                appendLine("Sıradan izinler, paket bileşenleri ve düşük güvenli YARA inceleme eşleşmeleri ana kullanıcı raporunda gösterilmez.")
             }
             ApkInspectionResult(report, threatMatch, digest, fileName)
         } catch (e: Exception) {

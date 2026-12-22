@@ -27,9 +27,8 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
             // This timeout only waits for foreground-notification setup; it is not a scan-duration limit.
             setForegroundAsync(createForegroundInfo()).get(10, TimeUnit.SECONDS)
             val result = DeviceStorageScanner.scan(applicationContext, { isStopped }, DeviceScanMode.QUICK)
-            val yaraMatches = result.findings.count { it.startsWith("YARA KURAL EŞLEŞMESİ:") }
-            if (ScanNotificationPolicy.shouldNotify(result.matches, result.apkSuspicious, yaraMatches)) {
-                notifyFinding(result.matches, result.apkSuspicious + yaraMatches, result.filesHashed)
+            if (ScanNotificationPolicy.shouldNotify(result.matches)) {
+                notifyFinding(result.matches)
             }
             Result.success()
         } catch (_: SecurityException) {
@@ -59,7 +58,7 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
     }
 
     @Suppress("DEPRECATION")
-    private fun notifyFinding(knownMatches: Int, reviewSignals: Int, filesSeen: Int) {
+    private fun notifyFinding(knownMatches: Int) {
         if (Build.VERSION.SDK_INT >= 33 &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -69,22 +68,12 @@ class FolderScanWorker(context: Context, parameters: WorkerParameters) : Worker(
                 NotificationChannel(CHANNEL_ID, "Çeri güvenlik uyarıları", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
-        val confirmed = knownMatches > 0
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, CHANNEL_ID)
         else Notification.Builder(applicationContext)
-        val message = buildString {
-            if (confirmed) append("$knownMatches bilinen hash eşleşmesi")
-            if (reviewSignals > 0) {
-                if (isNotEmpty()) append(" · ")
-                append("$reviewSignals YARA/APK inceleme bulgusu")
-            }
-            if (isNotEmpty()) append(" · ")
-            append("$filesSeen dosya kontrol edildi")
-        }
         manager.notify(NOTIFICATION_ID, builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(if (confirmed) "Çeri: bilinen tehdit eşleşmesi" else "Çeri: inceleme önerisi")
-            .setContentText(message)
+            .setContentTitle("Çeri: doğrulanmış tehdit eşleşmesi")
+            .setContentText("$knownMatches doğrulanmış zararlı SHA-256 eşleşmesi bulundu.")
             .setAutoCancel(true)
             .build())
     }

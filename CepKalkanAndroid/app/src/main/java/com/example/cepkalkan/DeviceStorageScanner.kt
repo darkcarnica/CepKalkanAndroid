@@ -847,9 +847,9 @@ object DeviceStorageScanner {
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
                     if (entryType == OsConstants.S_IFDIR) {
-                        if (!isBlockedDirectory(safeChild.path) &&
-                            ScanPolicy.shouldDescendInto(mode, safeChild.name)
-                        ) directories.addLast(safeChild)
+                        // Do not apply app-defined exclusions such as Android/data or Android/obb.
+                        // Try every Android-visible directory; permission-denied areas mark the scan partial.
+                        if (ScanPolicy.shouldDescendInto(mode, safeChild.name)) directories.addLast(safeChild)
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)

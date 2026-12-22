@@ -59,8 +59,8 @@ internal object ScanPolicy {
     }
 }
 
-/** Alert for confirmed hash matches and meaningful YARA/APK review findings, not mere file extensions. */
+/** Consumer alerts are reserved for exact hash matches in the validated threat set. */
 internal object ScanNotificationPolicy {
-    fun shouldNotify(knownHashMatches: Int, suspiciousApks: Int, yaraMatches: Int): Boolean =
-        knownHashMatches > 0 || suspiciousApks > 0 || yaraMatches > 0
+    fun shouldNotify(knownHashMatches: Int, suspiciousApks: Int = 0, yaraMatches: Int = 0): Boolean =
+        knownHashMatches > 0
 }

@@ -37,7 +37,6 @@ class DownloadProtectionService : Service() {
     private val pendingPaths = ConcurrentHashMap.newKeySet<String>()
     private val burstDetector = FileActivityBurstDetector()
     private val queueWarningPosted = AtomicBoolean(false)
-    private val yaraScopeNoticePosted = AtomicBoolean(false)
     // A bounded queue prevents bursts of filesystem events from retaining an
     // unbounded number of file paths and delayed scan tasks in memory.
     private val worker = ThreadPoolExecutor(
@@ -83,7 +82,6 @@ class DownloadProtectionService : Service() {
             return
         }
         running = true
-        yaraScopeNoticePosted.set(false)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
         roots.forEach { watchTree(it, depth = 0) }
         if (observers.isEmpty()) {
@@ -218,41 +216,24 @@ class DownloadProtectionService : Service() {
 
             val digest = sha256(file, stableFingerprint) ?: return
             val known = ThreatHashStore.loadForThreatDetection(filesDir)
-            val knownThreat = KnownThreatHashPolicy.matches(digest, known)
-
             val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
             val yaraResult = if (YaraNativeEngine.isCandidate(file)) {
                 YaraNativeEngine.scanFile(
-                    applicationContext, file, digest, lowResourceMode = lowResourceMode
+                    applicationContext, file, digest, lowResourceMode = lowResourceMode,
+                    knownHashes = known
                 )
-            } else null
-            if (fileFingerprint(file) != stableFingerprint) return
-            val yaraError = yaraResult?.error?.takeIf { it.isNotBlank() }
-            val yaraMatches = yaraResult?.matches
-                ?.filterNot { it.severity.equals("test", ignoreCase = true) }
-                .orEmpty()
-            if (yaraResult?.skippedReason != null && yaraScopeNoticePosted.compareAndSet(false, true)) {
-                updateForegroundText(
-                    "Kaynak koruması: büyük aday SHA-256 ile kontrol edildi; YARA-X boyut sınırı nedeniyle atlandı."
-                )
-            }
-
-            if (!running || fileFingerprint(file) != stableFingerprint) return
-            val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
-                runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
             } else null
             if (!running || fileFingerprint(file) != stableFingerprint) return
 
-            val alerts = mutableListOf<String>()
-            if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
-            yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
-            if (yaraError != null) alerts += "YARA-X taraması doğrulanamadı: " + yaraError.take(180)
-            when (apkAssessment?.verdict) {
-                ApkVerdict.SUSPICIOUS -> alerts += "APK yüksek risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
-                ApkVerdict.REVIEW -> alerts += "APK inceleme önerisi: " + apkAssessment.riskReasons.joinToString("; ")
-                else -> Unit
+            val embeddedThreats = yaraResult?.knownHashMatches.orEmpty()
+            val knownThreat = KnownThreatHashPolicy.matches(digest, known) || embeddedThreats.isNotEmpty()
+            if (knownThreat && running && fileFingerprint(file) == stableFingerprint) {
+                val alert = buildString {
+                    append("SHA-256 doğrulanmış tehdit listesiyle eşleşti: $digest")
+                    embeddedThreats.forEach { append("\nArşiv girdisi: ${it.entryName} · ${it.sha256}") }
+                }
+                notifyFinding(file.name, knownThreat = true, alerts = listOf(alert))
             }
-            if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
         } catch (_: Exception) {
             // A transient file-provider error must not stop the folder monitor.
         } finally {
