@@ -659,7 +659,6 @@ object DeviceStorageScanner {
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             if (preinstalledSystemApp) {
                 preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
-                continue
             }
             val installer = AppPackageOriginPolicy.installSource(
                 context.packageManager, app.packageName
