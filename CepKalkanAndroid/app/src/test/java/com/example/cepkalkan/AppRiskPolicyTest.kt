@@ -21,6 +21,23 @@ class AppRiskPolicyTest {
     }
 
     @Test
+    fun ordinarySmsClientPermissionsAloneDoNotBecomeMalwareVerdict() {
+        val result = AppRiskPolicy.assess(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.READ_SMS",
+                    "android.permission.RECEIVE_SMS",
+                    "android.permission.SEND_SMS",
+                    "android.permission.RECEIVE_BOOT_COMPLETED"
+                ),
+                hasAccessibilityService = false
+            )
+        )
+        assertEquals(AppRiskLevel.CLEAR, result.level)
+        assertEquals(3, result.score)
+    }
+
+    @Test
     fun smsAndAccessibilityCombinationIsHighRisk() {
         val result = AppRiskPolicy.assess(
             AppRiskSignals(
