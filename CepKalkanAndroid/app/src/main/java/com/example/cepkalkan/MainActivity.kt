@@ -1932,7 +1932,7 @@ class MainActivity : Activity() {
             val threatMatch = KnownThreatHashPolicy.matches(digest, known)
             val yaraResult = YaraNativeEngine.scanFile(
                 applicationContext, temp,
-                lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
+                lowResourceMode = lowResourceMode
             )
             val actionableYaraMatches = yaraResult.matches.filterNot {
                 it.severity.equals("test", ignoreCase = true)
