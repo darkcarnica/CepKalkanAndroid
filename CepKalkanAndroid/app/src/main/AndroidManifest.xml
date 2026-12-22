@@ -9,7 +9,16 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!--
+        Çeri's core security function includes an on-device audit of the installed
+        app inventory. A finite <queries> list would hide unknown/sideloaded apps
+        and defeat that security check. The inventory is evaluated locally and is
+        not uploaded or used for advertising/analytics. Google Play permission
+        declaration and approval are still required.
+    -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <application
         android:icon="@mipmap/ceri_icon"
         android:roundIcon="@mipmap/ceri_icon_round"
