@@ -23,7 +23,9 @@ internal object HttpsTextFeedDownloader {
         val url = URL(rawUrl)
         require(
             url.protocol.equals("https", ignoreCase = true) &&
-                url.host.equals(ALLOWED_HOST, ignoreCase = true)
+                url.host.equals(ALLOWED_HOST, ignoreCase = true) &&
+                (url.port == -1 || url.port == 443) &&
+                url.userInfo == null
         ) { unsafeUrlMessage }
         return url
     }
