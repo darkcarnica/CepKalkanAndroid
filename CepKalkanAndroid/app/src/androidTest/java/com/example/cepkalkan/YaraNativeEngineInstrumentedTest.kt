@@ -70,6 +70,32 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
+    fun ordinaryMessagingAppCapabilityCombinationRemainsReviewOnly() {
+        assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
+        val candidate = File.createTempFile("ceri-sms-client-", ".dex", context.cacheDir)
+        try {
+            candidate.writeText(
+                "android.permission.RECEIVE_BOOT_COMPLETED\n" +
+                    "android.permission.SEND_SMS\n" +
+                    "android.app.Service\n",
+                Charsets.US_ASCII
+            )
+            val result = YaraNativeEngine.scanFile(context, candidate)
+            assertTrue("YARA scan failed: ${result.error}", result.error == null)
+            val match = result.matches.firstOrNull {
+                it.ruleName == "Ceri_Android_Boot_Persistence_Sms_Combination"
+            }
+            assertTrue("Expected the capability pattern to remain a review signal", match != null)
+            assertTrue(
+                "A messaging-app capability pattern must not become a high/critical verdict",
+                match?.severity.equals("review", ignoreCase = true)
+            )
+        } finally {
+            candidate.delete()
+        }
+    }
+
+    @Test
     fun scansAndroidManifestInsideSyntheticApkArchive() {
         assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
         val apk = File.createTempFile("ceri-yara-", ".apk", context.cacheDir)
