@@ -611,7 +611,7 @@ internal object YaraNativeEngine {
         val leaf = name.substringAfterLast('/')
         return when {
             leaf == "androidmanifest.xml" -> 0
-            Regex("""classes\d*\.dex$""").matches(leaf) -> 1
+            Regex("""classes\d*\.dex$""").matches(leaf) || leaf.endsWith(".class") -> 1
             name.startsWith("lib/") && name.endsWith(".so") -> 2
             leaf.endsWith(".apk") || leaf.endsWith(".jar") -> 3
             name.startsWith("assets/") -> 4
@@ -639,6 +639,7 @@ internal object YaraNativeEngine {
 
         return name == "androidmanifest.xml" ||
             name.endsWith(".dex") ||
+            name.endsWith(".class") ||
             name.endsWith(".so") ||
             name.endsWith(".jar") ||
             name.endsWith(".apk") ||
