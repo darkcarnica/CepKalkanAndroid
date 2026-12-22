@@ -63,7 +63,7 @@ class ThreatHashStoreInstrumentedTest {
         val (context, directory) = isolatedContext()
         try {
             val manual = "ab".repeat(32)
-            ThreatHashStore.replace(context.filesDir, "$manual\\n")
+            ThreatHashStore.replace(context.filesDir, "$manual\n")
             ThreatHashStore.replaceOnline(context.filesDir, feed(60))
             ThreatHashStore.replaceAndroidApkOnline(context.filesDir, androidApkFeed(12))
 
