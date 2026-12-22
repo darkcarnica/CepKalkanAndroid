@@ -1996,6 +1996,7 @@ class MainActivity : Activity() {
                 appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
                 sensitive.forEach { appendLine(" - $it") }
                 appendLine("YARA-X motoru: ${if (yaraResult.error == null) "etkin" else "sorun: " + yaraResult.error}")
+                appendLine("YARA-X kapsam notu: ${yaraResult.skippedReason ?: "Yok"}")
                 appendLine("YARA-X inceleme eşleşmesi: ${actionableYaraMatches.size}")
                 actionableYaraMatches.forEach { match ->
                     appendLine(" - ${match.ruleName} (seviye: ${match.severity})" +
