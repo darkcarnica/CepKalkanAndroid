@@ -49,10 +49,7 @@ class ThreatHashStoreInstrumentedTest {
         try {
             val manual = "ef".repeat(32)
             ThreatHashStore.replace(context.filesDir, "$manual\n")
-            val text = feed(60).replace(
-                Regex("""(# Generated: .* UTC\n)"""),
-                "$1" + "aa".repeat(16) + "\n" // 32-hex MD5 is parsed but not imported.
-            )
+            val text = feed(60, extraLine = "aa".repeat(16)) // MD5 row is accepted but not imported.
             val count = ThreatHashStore.replaceOnline(context.filesDir, text)
             assertEquals(60, count)
             assertTrue(ThreatHashStore.load(context.filesDir).contains(manual))
