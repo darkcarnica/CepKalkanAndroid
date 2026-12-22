@@ -22,4 +22,8 @@ internal object InstalledApkScanPolicy {
         }
         return InstalledApkScanAction.FULL_ANALYSIS
     }
+
+    /** Manifest permissions/components are package-level metadata; split APKs are hash/YARA-only. */
+    fun shouldAnalyzeCapabilities(isBaseApk: Boolean, action: InstalledApkScanAction): Boolean =
+        isBaseApk && action == InstalledApkScanAction.FULL_ANALYSIS
 }
