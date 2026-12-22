@@ -79,6 +79,31 @@ class InstalledApkScanPolicyTest {
     }
 
     @Test
+    fun onlyBaseApkReceivesPackageCapabilityAnalysis() {
+        assertEquals(
+            true,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = true,
+                action = InstalledApkScanAction.FULL_ANALYSIS
+            )
+        )
+        assertEquals(
+            false,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = false,
+                action = InstalledApkScanAction.FULL_ANALYSIS
+            )
+        )
+        assertEquals(
+            false,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = true,
+                action = InstalledApkScanAction.HASH_AND_YARA
+            )
+        )
+    }
+
+    @Test
     fun unknownOrSideloadedAppsReceiveFullAnalysisInBothModes() {
         listOf(DeviceScanMode.QUICK, DeviceScanMode.DEEP).forEach { mode ->
             assertEquals(
