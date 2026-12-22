@@ -2206,17 +2206,33 @@ class MainActivity : Activity() {
                             if (message.startsWith("Doğrulanmış kopya karantinaya alındı:")) {
                                 AlertDialog.Builder(this)
                                     .setTitle("Orijinali silmek istiyor musun?")
-                                    .setMessage("Doğrulanmış karantina kopyası oluşturuldu. Seçtiğin APK'nın orijinalini Android dosya sağlayıcısı üzerinden silmek için ayrıca onay ver.")
+                                    .setMessage("Doğrulanmış karantina kopyası oluşturuldu. Orijinali silmeden hemen önce SHA-256 yeniden doğrulanacak. Seçtiğin APK'nın orijinalini silmek için ayrıca onay ver.")
                                     .setNegativeButton("Karantinada bırak", null)
                                     .setPositiveButton("Orijinali sil") { _, _ ->
-                                        val deleted = runCatching {
-                                            DocumentsContract.isDocumentUri(this, uri) &&
-                                                DocumentsContract.deleteDocument(contentResolver, uri)
-                                        }.getOrDefault(false)
-                                        details.text = if (deleted) {
-                                            "Orijinal APK silindi; doğrulanmış kopya karantinada."
-                                        } else {
-                                            "Android sağlayıcısı silmeye izin vermedi. Orijinal APK yerinde kaldı; karantina kopyası korundu."
+                                        details.text = "Orijinal APK yeniden doğrulanıyor…"
+                                        executor.execute {
+                                            val deleted = runCatching {
+                                                val verification = File.createTempFile("ceri-delete-verify-", ".apk", cacheDir)
+                                                try {
+                                                    contentResolver.openInputStream(uri)?.use { input ->
+                                                        FileOutputStream(verification).use { output -> copyBounded(input, output, MAX_APK) }
+                                                    } ?: error("Orijinal APK yeniden açılamadı.")
+                                                    sha256File(verification) == result.hash &&
+                                                        DocumentsContract.isDocumentUri(this, uri) &&
+                                                        DocumentsContract.deleteDocument(contentResolver, uri)
+                                                } finally {
+                                                    verification.delete()
+                                                }
+                                            }.getOrDefault(false)
+                                            runOnUiThread {
+                                                if (!isFinishing && !isDestroyed) {
+                                                    details.text = if (deleted) {
+                                                        "Orijinal APK tekrar hash doğrulandıktan sonra silindi; karantina kopyası korundu."
+                                                    } else {
+                                                        "Orijinal APK değişmiş olabilir veya Android sağlayıcısı silmeye izin vermedi. Orijinal yerinde kaldı; karantina kopyası korundu."
+                                                    }
+                                                }
+                                            }
                                         }
                                     }.show()
                             }

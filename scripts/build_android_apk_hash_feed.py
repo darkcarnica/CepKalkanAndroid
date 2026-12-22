@@ -90,7 +90,7 @@ def main() -> int:
     body = [
         "# Ceri Android APK threat SHA-256 database",
         "# Source: MalwareBazaar Community API (abuse.ch)",
-        "# Scope: file_type=apk; MalwareBazaar confirmed malware corpus",
+        "# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records",
         f"# Generated: {generated}",
         f"# SHA-256 count: {len(hashes)}",
         *sorted(hashes),

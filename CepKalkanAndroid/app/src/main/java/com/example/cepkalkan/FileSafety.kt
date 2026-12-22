@@ -59,7 +59,7 @@ object ThreatHashStore {
         require(text.lineSequence().any { it.trim() == "# Source: MalwareBazaar Community API (abuse.ch)" }) {
             "Kaynak MalwareBazaar olarak doğrulanmadı; eski Android APK listesi korundu."
         }
-        require(text.lineSequence().any { it.trim() == "# Scope: file_type=apk; MalwareBazaar confirmed malware corpus" }) {
+        require(text.lineSequence().any { it.trim() == "# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records" }) {
             "Liste Android APK kapsamını belirtmiyor; eski liste korundu."
         }
         val generatedLine = text.lineSequence().firstOrNull { it.startsWith("# Generated:") }
@@ -99,7 +99,7 @@ object ThreatHashStore {
         val payload = buildString {
             appendLine("# Ceri Android APK threat SHA-256 database")
             appendLine("# Source: MalwareBazaar Community API (abuse.ch)")
-            appendLine("# Scope: file_type=apk; MalwareBazaar confirmed malware corpus")
+            appendLine("# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records")
             appendLine("# Generated: ${formatUtc(generatedAt)}")
             appendLine("# Downloaded: ${formatUtc(now)}")
             appendLine("# SHA-256 count: ${unique.size}")

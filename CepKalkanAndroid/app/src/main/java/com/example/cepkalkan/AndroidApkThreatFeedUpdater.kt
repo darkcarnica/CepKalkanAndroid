@@ -29,7 +29,7 @@ object AndroidApkThreatFeedUpdater {
         val count = ThreatHashStore.replaceAndroidApkOnline(context.filesDir, text)
         return AndroidApkThreatFeedUpdateResult(
             importedSha256Count = count,
-            message = "$SOURCE_NAME kaynağından $count doğrulanmış APK SHA-256 göstergesi güncellendi."
+            message = "$SOURCE_NAME kaynağından son $count APK SHA-256 göstergesi güncellendi (API sorgusu en fazla 1.000 son kayıt döndürür)."
         )
     }
 }

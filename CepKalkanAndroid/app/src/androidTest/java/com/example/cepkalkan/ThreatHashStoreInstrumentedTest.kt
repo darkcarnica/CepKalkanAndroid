@@ -50,7 +50,7 @@ class ThreatHashStoreInstrumentedTest {
         return buildString {
             appendLine("# Ceri Android APK threat SHA-256 database")
             appendLine("# Source: MalwareBazaar Community API (abuse.ch)")
-            appendLine("# Scope: file_type=apk; MalwareBazaar confirmed malware corpus")
+            appendLine("# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records")
             appendLine("# Generated: $generated")
             repeat(count) { index ->
                 appendLine((index + 1000L).toString(16).padStart(64, '0'))
