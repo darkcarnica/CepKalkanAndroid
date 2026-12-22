@@ -262,6 +262,9 @@ internal object YaraNativeEngine {
                 skippedReason = "Kaynak koruması: ${file.length() / (1024L * 1024L)} MB aday dosyada YARA-X çalıştırılmadı (sınır ${limitMb} MB). SHA-256 kontrolü ve bilinen tehdit eşleşmesi denetimi uygulanmıştır; YARA sonucu yoktur."
             )
         }
+        if (!initialize(context)) {
+            return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}")
+        }
         val exactInstalledCopy = file.extension.equals("apk", ignoreCase = true) &&
             matchesExactInstalledPackageCopy(context, file, precomputedSha256)
         val readLock = rulesLock.readLock()
