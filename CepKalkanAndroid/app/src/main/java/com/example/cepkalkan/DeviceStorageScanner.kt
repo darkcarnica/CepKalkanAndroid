@@ -716,7 +716,10 @@ object DeviceStorageScanner {
                         preinstalledSystemApk = preinstalledSystemApp,
                         trustedStoreInstalledApp = trustedStoreInstalledApp,
                         verifiedSamsungUpdatedApp = verifiedSamsungUpdatedApp,
-                        skipCapabilityAnalysis = scanAction == InstalledApkScanAction.HASH_AND_YARA || path != baseApkPath,
+                        skipCapabilityAnalysis = !InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                            isBaseApk = path == baseApkPath,
+                            action = scanAction
+                        ),
                         installedPackageName = app.packageName
                     )
                 } else {
