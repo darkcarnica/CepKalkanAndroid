@@ -94,6 +94,21 @@ jobs:
           gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations testDebugUnitTest assembleDebug --stacktrace
 
       - name: Analyze Java and Kotlin code
+        id: codeql-analysis
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:java-kotlin"
+          output: ${{ github.workspace }}/codeql-results
+          # The repository's GitHub default Code Scanning setup is enabled.
+          # Keep this dedicated Java/Kotlin analysis as a CI SARIF artifact instead
+          # of submitting a second advanced-configuration analysis to Code Scanning.
+          upload: never
+
+      - name: Upload Java and Kotlin CodeQL SARIF report
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ceri-codeql-java-kotlin-sarif
+          path: codeql-results/*.sarif
+          if-no-files-found: error
+          retention-days: 30
