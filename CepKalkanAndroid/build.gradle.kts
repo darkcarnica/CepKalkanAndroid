@@ -24,7 +24,7 @@ val configureYaraPulleyBackend = tasks.register("configureYaraPulleyBackend") {
         }
 
         val original = cargoManifest.readText()
-        val dependencyLine = Regex("""(?m)^yara-x\\s*=\\s*\\{[^\\r\\n]*\\}$""")
+        val dependencyLine = Regex("""(?m)^yara-x\s*=\s*\{[^\r\n]*\}$""")
             .find(original)
             ?: throw GradleException("Could not locate the yara-x dependency in $cargoManifest")
 
