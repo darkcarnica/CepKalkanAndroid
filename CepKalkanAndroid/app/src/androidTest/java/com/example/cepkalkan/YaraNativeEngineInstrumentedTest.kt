@@ -241,4 +241,36 @@ class YaraNativeEngineInstrumentedTest {
         }
     }
 
+    @Test
+    fun exactKnownHashInsideArchiveIsReportedEvenWhenOuterArchiveHashDiffers() {
+        assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
+        val payload = File.createTempFile("ceri-known-hash-", ".bin", context.cacheDir)
+        val archive = File.createTempFile("ceri-known-hash-container-", ".zip", context.cacheDir)
+        try {
+            payload.writeText("synthetic confirmed-threat hash fixture", Charsets.US_ASCII)
+            val expectedPayloadHash = sha256File(payload)
+            ZipOutputStream(FileOutputStream(archive)).use { zip ->
+                zip.putNextEntry(ZipEntry("payload.bin"))
+                payload.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+
+            val result = YaraNativeEngine.scanFile(
+                context,
+                archive,
+                knownHashes = setOf(expectedPayloadHash)
+            )
+            assertTrue("Archive scan failed: ${result.error}", result.error == null)
+            assertTrue(
+                "Exact SHA-256 of an embedded payload must be surfaced independently of the container hash",
+                result.knownHashMatches.any {
+                    it.entryName == "payload.bin" && it.sha256 == expectedPayloadHash
+                }
+            )
+        } finally {
+            payload.delete()
+            archive.delete()
+        }
+    }
+
 }
