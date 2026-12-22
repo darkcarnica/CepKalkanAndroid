@@ -24,7 +24,7 @@ permissions:
   issues: read
 
 concurrency:
-  group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
