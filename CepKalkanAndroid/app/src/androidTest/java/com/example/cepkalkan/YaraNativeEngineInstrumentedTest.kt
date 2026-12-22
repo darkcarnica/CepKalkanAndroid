@@ -201,4 +201,43 @@ class YaraNativeEngineInstrumentedTest {
             apk.delete()
         }
     }
+
+    @Test
+    fun scansNestedApkInsideZipAndReportsLeafYaraMatch() {
+        assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
+        val nestedApk = File.createTempFile("ceri-nested-", ".apk", context.cacheDir)
+        val outerArchive = File.createTempFile("ceri-nested-container-", ".zip", context.cacheDir)
+        try {
+            ZipOutputStream(FileOutputStream(nestedApk)).use { apkZip ->
+                apkZip.putNextEntry(ZipEntry("classes.dex"))
+                apkZip.write(
+                    (
+                        "android.permission.RECEIVE_BOOT_COMPLETED\\n" +
+                            "android.permission.SEND_SMS\\n" +
+                            "android.app.Service\\n"
+                    ).toByteArray(Charsets.US_ASCII)
+                )
+                apkZip.closeEntry()
+            }
+            ZipOutputStream(FileOutputStream(outerArchive)).use { outerZip ->
+                outerZip.putNextEntry(ZipEntry("Ceri-test.apk"))
+                nestedApk.inputStream().use { it.copyTo(outerZip) }
+                outerZip.closeEntry()
+            }
+
+            val result = YaraNativeEngine.scanFile(context, outerArchive)
+            assertTrue("Nested archive scan failed: ${result.error}", result.error == null)
+            assertTrue(
+                "The DEX inside a nested APK should still be scanned",
+                result.matches.any {
+                    it.ruleName == "Ceri_Android_Boot_Persistence_Sms_Combination" &&
+                        it.sourceName == "classes.dex"
+                }
+            )
+        } finally {
+            nestedApk.delete()
+            outerArchive.delete()
+        }
+    }
+
 }
