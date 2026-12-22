@@ -38,6 +38,21 @@ class ScanTuningTest {
     }
 
     @Test
+    fun lowRamPhonesUseOneWorkerEvenWhenFreeMemoryIsHigh() {
+        assertTrue(ScanTuning.isLowResourceDevice(2 * gib))
+        assertTrue(ScanTuning.isLowResourceDevice(3 * gib))
+        assertTrue(ScanTuning.isLowResourceDevice(4 * gib, lowRamDevice = true))
+        assertEquals(1, ScanTuning.workerCount(4, 2 * gib, 1536 * mib))
+        assertEquals(1, ScanTuning.workerCount(4, 3 * gib, 2 * gib))
+        assertEquals(1, ScanTuning.workerCount(4, 4 * gib, 2 * gib, lowRamDevice = true))
+    }
+
+    @Test
+    fun lowRamPhonesUseSmallReusableHashBuffer() {
+        assertEquals(4 * mib.toInt(), ScanTuning.hashBufferSizeBytes(1024 * mib, 1, lowResourceDevice = true))
+    }
+
+    @Test
     fun buffersScaleWithMemoryAndWorkerCount() {
         assertEquals(32 * mib.toInt(), ScanTuning.hashBufferSizeBytes(512 * mib, 4))
         assertEquals(16 * mib.toInt(), ScanTuning.hashBufferSizeBytes(64 * mib, 4))
