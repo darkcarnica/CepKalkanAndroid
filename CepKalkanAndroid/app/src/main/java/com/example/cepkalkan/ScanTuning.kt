@@ -1,5 +1,8 @@
 package com.example.cepkalkan
 
+import android.app.ActivityManager
+import android.content.Context
+
 /**
  * Adapts scanner parallelism and reusable I/O buffers to the device's live
  * resources. It can use every available CPU core; Android's emergency memory
@@ -16,6 +19,16 @@ internal object ScanTuning {
 
     fun isLowResourceDevice(totalRamBytes: Long, lowRamDevice: Boolean = false): Boolean =
         lowRamDevice || (totalRamBytes in 1..LOW_RESOURCE_RAM_LIMIT)
+
+    fun isLowResourceDevice(context: Context): Boolean {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return false
+        val memory = ActivityManager.MemoryInfo()
+        if (!runCatching { manager.getMemoryInfo(memory) }.isSuccess) {
+            return manager.isLowRamDevice
+        }
+        return isLowResourceDevice(memory.totalMem, manager.isLowRamDevice)
+    }
 
     fun workerCount(
         availableCores: Int,
