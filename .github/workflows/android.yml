@@ -145,7 +145,7 @@ jobs:
 
       - name: Install Android 17 SDK packages
         run: |
-          yes | sdkmanager --licenses
+          # setup-android has already accepted SDK licenses; install only the extra API 37 packages.
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Configure persistent Çeri signing
