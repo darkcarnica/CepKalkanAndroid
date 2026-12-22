@@ -233,11 +233,16 @@ internal object YaraNativeEngine {
             )
             val matchedRules = result.matches.map { it.ruleName }.toSet()
             val missingRules = requiredRules - matchedRules
-            if (markerFound && missingRules.isEmpty()) {
-                "YARA-X motoru çalışıyor. Zararsız test örneğinde ${requiredRules.size} Android yetenek-korelasyon kuralı doğrulandı. Bu test gerçek zararlı yazılım tespit başarısını ölçmez."
+            val nonReviewRules = result.matches.filter {
+                it.ruleName in requiredRules && !it.severity.equals("review", ignoreCase = true)
+            }
+            if (markerFound && missingRules.isEmpty() && nonReviewRules.isEmpty()) {
+                "YARA-X motoru çalışıyor. Zararsız test örneğinde ${requiredRules.size} Android yetenek-korelasyon kuralının tamamı review seviyesinde doğrulandı. Bu test gerçek zararlı yazılım tespit başarısını ölçmez."
             } else {
-                "YARA-X testi tamamlandı ancak beklenen kuralların tamamı eşleşmedi. EICAR test=" +
-                    markerFound + ", eksik kurallar=" + missingRules.joinToString() + ", hata=" + (result.error ?: "yok")
+                "YARA-X testi tamamlandı ancak kuralların sonucu beklenen politikaya uymadı. EICAR test=" +
+                    markerFound + ", eksik kurallar=" + missingRules.joinToString() +
+                    ", review dışı seviyeler=" + nonReviewRules.joinToString { "${it.ruleName}=${it.severity}" } +
+                    ", hata=" + (result.error ?: "yok")
             }
         } catch (e: Exception) {
             "YARA-X test hatası: " + (e.message ?: e.javaClass.simpleName)
