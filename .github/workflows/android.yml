@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  issues: read
 
 concurrency:
   group: ceri-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
@@ -433,6 +434,7 @@ jobs:
       - name: Validate GitHub Release publication prerequisites
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_github_release }}
         env:
+          GH_TOKEN: ${{ github.token }}
           CERI_SIGNING_READY: ${{ steps.configure-signing.outputs.ready }}
           ANDROID_8_TEST_OUTCOME: ${{ steps.native-tests-api26.outcome }}
           ANDROID_17_TEST_OUTCOME: ${{ steps.native-tests-api37.outcome }}
@@ -445,6 +447,16 @@ jobs:
           fi
           if [[ "$ANDROID_8_TEST_OUTCOME" != "success" || "$ANDROID_17_TEST_OUTCOME" != "success" ]]; then
             echo "::error::GitHub Release publication requires successful Android 8 (API 26) and Android 17 (API 37) instrumentation tests. API 26: ${ANDROID_8_TEST_OUTCOME:-not run}; API 37: ${ANDROID_17_TEST_OUTCOME:-not run}."
+            exit 1
+          fi
+          ISSUE_20_STATE="$(gh api "repos/$GITHUB_REPOSITORY/issues/20" --jq .state)"
+          ISSUE_18_STATE="$(gh api "repos/$GITHUB_REPOSITORY/issues/18" --jq .state)"
+          if [[ "$ISSUE_20_STATE" != "closed" ]]; then
+            echo "::error::GitHub Release publication is blocked until Issue #20 is closed after the physical Casper VIA M4 retest passes."
+            exit 1
+          fi
+          if [[ "$ISSUE_18_STATE" != "closed" ]]; then
+            echo "::error::GitHub Release publication is blocked until Issue #18 is closed after the validated Android APK hash-feed work is complete."
             exit 1
           fi
           if [[ "$CERI_SIGNING_READY" != "true" ]]; then
