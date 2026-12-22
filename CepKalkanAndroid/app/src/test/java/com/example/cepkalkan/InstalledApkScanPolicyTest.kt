@@ -1,0 +1,95 @@
+package com.example.cepkalkan
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class InstalledApkScanPolicyTest {
+    @Test
+    fun quickScanSkipsLargeFactorySystemApkSources() {
+        assertEquals(
+            InstalledApkScanAction.SKIP,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.QUICK,
+                preinstalledSystemApp = true,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = false
+            )
+        )
+    }
+
+    @Test
+    fun deepScanChecksFactorySystemApksWithoutPermissionBasedVerdicts() {
+        assertEquals(
+            InstalledApkScanAction.HASH_AND_YARA,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = true,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = false
+            )
+        )
+    }
+
+    @Test
+    fun quickScanKeepsStoreAppSkipForPerformance() {
+        assertEquals(
+            InstalledApkScanAction.SKIP,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.QUICK,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = true,
+                verifiedSamsungUpdate = false
+            )
+        )
+    }
+
+    @Test
+    fun deepScanInspectsStoreAppsInsteadOfTrustingTheInstallerAsACleanVerdict() {
+        assertEquals(
+            InstalledApkScanAction.FULL_ANALYSIS,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = true,
+                verifiedSamsungUpdate = false
+            )
+        )
+    }
+
+    @Test
+    fun verifiedSamsungUpdatedAppsKeepHashAndYaraChecksButSkipPermissionOnlyVerdicts() {
+        assertEquals(
+            InstalledApkScanAction.HASH_AND_YARA,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = true
+            )
+        )
+        assertEquals(
+            InstalledApkScanAction.HASH_AND_YARA,
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.QUICK,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = true
+            )
+        )
+    }
+
+    @Test
+    fun unknownOrSideloadedAppsReceiveFullAnalysisInBothModes() {
+        listOf(DeviceScanMode.QUICK, DeviceScanMode.DEEP).forEach { mode ->
+            assertEquals(
+                InstalledApkScanAction.FULL_ANALYSIS,
+                InstalledApkScanPolicy.action(
+                    mode,
+                    preinstalledSystemApp = false,
+                    trustedStoreInstaller = false,
+                    verifiedSamsungUpdate = false
+                )
+            )
+        }
+    }
+}
