@@ -498,22 +498,6 @@ internal object YaraNativeEngine {
         scannerLocal.remove()
     }
 
-    private fun scanPath(
-        scanner: Scanner,
-        file: File,
-        matches: MutableMap<String, YaraRuleMatch>,
-        budget: ArchiveBudget,
-        depth: Int,
-        tempDir: File
-    ): String? {
-        val directScanError = addMatches(matches, scanner.scanFile(file.absolutePath), null)
-        if (directScanError != null) {
-            return "YARA dosya taraması başarısız (${file.name}): $directScanError"
-        }
-        if (depth >= 2 || file.extension.lowercase() !in archiveExtensions) return null
-        return scanArchive(scanner, file, matches, budget, depth, tempDir)
-    }
-
     private fun scanArchive(
         scanner: Scanner,
         archive: File,
@@ -627,7 +611,7 @@ internal object YaraNativeEngine {
         val leaf = name.substringAfterLast('/')
         return when {
             leaf == "androidmanifest.xml" -> 0
-            Regex("""classes\\d*\\.dex$""").matches(leaf) -> 1
+            Regex("""classes\d*\.dex$""").matches(leaf) -> 1
             name.startsWith("lib/") && name.endsWith(".so") -> 2
             leaf.endsWith(".apk") || leaf.endsWith(".jar") -> 3
             name.startsWith("assets/") -> 4
