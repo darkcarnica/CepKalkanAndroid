@@ -86,6 +86,30 @@ class ThreatHashStoreInstrumentedTest {
     }
 
     @Test
+    fun trailingGarbageInTimestampIsRejectedAndPreservesLastKnownGoodFeed() {
+        val (context, directory) = isolatedContext()
+        try {
+            val valid = feed(60)
+            ThreatHashStore.replaceOnline(context.filesDir, valid)
+            val original = ThreatHashStore.load(context.filesDir)
+            val generatedLine = valid.lineSequence().first { it.startsWith("# Generated:") }
+            val generatedText = generatedLine.substringAfter(':').trim().removeSuffix(" UTC").trim()
+            val malformed = valid.replace(
+                generatedLine,
+                "# Generated: ${generatedText} trailing-data UTC"
+            )
+            try {
+                ThreatHashStore.replaceOnline(context.filesDir, malformed)
+                throw AssertionError("Trailing timestamp data must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+            assertEquals(original, ThreatHashStore.load(context.filesDir))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun undersizedFeedIsRejectedInsteadOfReplacingKnownGoodData() {
         val (context, directory) = isolatedContext()
         try {
