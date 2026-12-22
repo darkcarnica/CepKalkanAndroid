@@ -1911,6 +1911,12 @@ class MainActivity : Activity() {
     }
 
     private fun inspectApk(uri: Uri): ApkInspectionResult {
+        val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
+        if (lowResourceMode) {
+            runCatching {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            }
+        }
         val temp = File.createTempFile("ceri-inspect-", ".apk", cacheDir)
         val fileName = (uri.lastPathSegment?.substringAfterLast('/') ?: "secilen.apk")
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
