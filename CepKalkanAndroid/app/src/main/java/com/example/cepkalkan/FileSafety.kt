@@ -99,6 +99,7 @@ object ThreatHashStore {
         val payload = buildString {
             appendLine("# Çeri online threat hash database")
             appendLine("# Source: ThreatCluster Public Feeds / Jam0k Public-Feeds-IOCs")
+            appendLine("# Scope: Generic hash IOC feed; not independently validated as Android-APK-only malware hashes.")
             appendLine("# License: GPL-3.0; attribution retained")
             appendLine("# Generated: $generatedAtText")
             appendLine("# Downloaded: $downloadedAt")
@@ -128,7 +129,7 @@ object ThreatHashStore {
         val downloaded = online.useLines { lines ->
             lines.firstOrNull { it.startsWith("# Downloaded:") }?.substringAfter(':')?.trim()
         } ?: "Bilinmiyor"
-        "Çevrimiçi tehdit imzası: ${onlineHashes.size} SHA-256\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
+        "Çevrimiçi genel IOC hash listesi: ${onlineHashes.size} SHA-256 (Android APK'lerine özel doğrulanmış liste değildir)\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
     }
 
     private fun readHashes(file: File, maxBytes: Long): Set<String> {
