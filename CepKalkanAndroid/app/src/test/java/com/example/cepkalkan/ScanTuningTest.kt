@@ -10,7 +10,10 @@ class ScanTuningTest {
 
     @Test
     fun usesAllCoresWhenMemoryAllows() {
-        assertEquals(4, ScanTuning.workerCount(4, 2 * gib, 1024 * mib))
+        // 2-GiB class devices are intentionally conservative even with free RAM.
+        assertEquals(1, ScanTuning.workerCount(4, 2 * gib, 1024 * mib))
+        // 4-GiB devices retain adaptive multi-core operation.
+        assertEquals(4, ScanTuning.workerCount(4, 4 * gib, 1024 * mib))
         // The target eight-core, 8-GiB class device should use all cores when
         // at least 384 MiB is available (48 MiB reserved per worker).
         assertEquals(8, ScanTuning.workerCount(8, 8 * gib, 512 * mib))
