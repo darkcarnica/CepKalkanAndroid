@@ -9,7 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       upload_internal_draft:
-        description: "Upload the verified AAB to the Play Internal testing track as a draft (not published)"
+        description: "Upload the verified AAB to Play Internal testing as a draft (requires successful Android 8 and Android 17 tests)"
+        required: false
+        type: boolean
+        default: false
+      publish_github_release:
+        description: "Publish the signed Çeri APK and AAB as a GitHub Release (manual approval; requires successful Android 8 and Android 17 tests)"
         required: false
         type: boolean
         default: false
@@ -390,13 +395,19 @@ jobs:
           echo "::warning::The debug APK and Android compatibility tests continue independently. The Google Play AAB is skipped until the repository signing secrets contain the expected Çeri upload certificate."
 
       - name: Validate Google Play upload prerequisites
-        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft }}
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           CERI_SIGNING_READY: ${{ steps.configure-signing.outputs.ready }}
+          ANDROID_8_TEST_OUTCOME: ${{ steps.native-tests-api26.outcome }}
+          ANDROID_17_TEST_OUTCOME: ${{ steps.native-tests-api37.outcome }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$ANDROID_8_TEST_OUTCOME" != "success" || "$ANDROID_17_TEST_OUTCOME" != "success" ]]; then
+            echo "::error::The optional Play draft upload requires successful Android 8 (API 26) and Android 17 (API 37) instrumentation tests. API 26: ${ANDROID_8_TEST_OUTCOME:-not run}; API 37: ${ANDROID_17_TEST_OUTCOME:-not run}."
+            exit 1
+          fi
           if [[ "$CERI_SIGNING_READY" != "true" ]]; then
             echo "::error::The optional Play upload was selected, but the Çeri upload keystore was not verified and no signed AAB was produced."
             exit 1
@@ -408,7 +419,7 @@ jobs:
           echo "Google Play draft upload prerequisites are present."
 
       - name: Upload AAB to Google Play Internal testing as draft
-        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft && steps.configure-signing.outputs.ready == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_internal_draft && steps.configure-signing.outputs.ready == 'true' && steps.native-tests-api26.outcome == 'success' && steps.native-tests-api37.outcome == 'success'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
@@ -419,8 +430,33 @@ jobs:
           status: draft
           changesNotSentForReview: true
 
+      - name: Validate GitHub Release publication prerequisites
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_github_release }}
+        env:
+          CERI_SIGNING_READY: ${{ steps.configure-signing.outputs.ready }}
+          ANDROID_8_TEST_OUTCOME: ${{ steps.native-tests-api26.outcome }}
+          ANDROID_17_TEST_OUTCOME: ${{ steps.native-tests-api37.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::GitHub Release publication is allowed only from the main branch."
+            exit 1
+          fi
+          if [[ "$ANDROID_8_TEST_OUTCOME" != "success" || "$ANDROID_17_TEST_OUTCOME" != "success" ]]; then
+            echo "::error::GitHub Release publication requires successful Android 8 (API 26) and Android 17 (API 37) instrumentation tests. API 26: ${ANDROID_8_TEST_OUTCOME:-not run}; API 37: ${ANDROID_17_TEST_OUTCOME:-not run}."
+            exit 1
+          fi
+          if [[ "$CERI_SIGNING_READY" != "true" ]]; then
+            echo "::error::GitHub Release publication requires the verified Çeri upload signing key."
+            exit 1
+          fi
+          test -s CepKalkanAndroid/app/build/outputs/apk/release/app-release.apk
+          test -s CepKalkanAndroid/app/build/outputs/bundle/release/app-release.aab
+          echo "All manual GitHub Release publication prerequisites passed."
+
       - name: Publish Çeri GitHub Release
-        if: github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_github_release && github.ref == 'refs/heads/main' && steps.configure-signing.outputs.ready == 'true' && steps.native-tests-api26.outcome == 'success' && steps.native-tests-api37.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.app-version.outputs.version_name }}
