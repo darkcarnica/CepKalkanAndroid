@@ -152,7 +152,10 @@ class MainActivity : Activity() {
             })
         }
         header.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(pill("v1.4.1", mint, Color.rgb(15, 50, 55)))
+        val installedVersion = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull()?.let { "v$it" } ?: "v?"
+        header.addView(pill(installedVersion, mint, Color.rgb(15, 50, 55)))
         page.addView(header)
         page.addView(space(25))
 
