@@ -177,7 +177,6 @@ object DeviceStorageScanner {
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
         val findings = mutableListOf<String>()
-        val yaraEngineReady = YaraNativeEngine.initialize(context)
 
         val filesSeen = AtomicInteger(0)
         var filesHashed = 0
@@ -287,9 +286,6 @@ object DeviceStorageScanner {
                     " | Seviye: " + match.severity + (match.sourceName?.let { " | İçerik: " + it } ?: "") +
                     ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
             }
-        }
-        if (!yaraEngineReady) {
-            addFinding("YARA-X etkinleştirilemedi: " + YaraNativeEngine.status())
         }
         fun countDiscovered(size: Long) {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
