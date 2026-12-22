@@ -414,7 +414,7 @@ object DeviceStorageScanner {
         }
 
 
-        fun fullHash(file: File): HashOutcome {
+        fun fullHash(file: File, installedPackageName: String? = null): HashOutcome {
             // Digest and the device-profile-sized buffer are private to this worker and reused for each file.
             val resources = hashWorkerResources.get()
             val contentDigest = resources.digest.apply { reset() }
@@ -445,7 +445,7 @@ object DeviceStorageScanner {
             }
             val hash = if (complete) toHex(contentDigest.digest()) else null
             val yaraResult = if (complete && YaraNativeEngine.isCandidate(file)) {
-                YaraNativeEngine.scanFile(context, file, hash, lowResourceMode = lowResourceDevice)
+                YaraNativeEngine.scanFile(context, file, hash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName)
             } else {
                 YaraScanResult(emptyList())
             }
@@ -507,6 +507,7 @@ object DeviceStorageScanner {
             val installedApk: Boolean,
             val extension: String,
             val isApk: Boolean,
+            val installedPackageName: String?,
             val preinstalledSystemApk: Boolean,
             val trustedStoreInstalledApp: Boolean,
             val verifiedSamsungUpdatedApp: Boolean,
@@ -558,13 +559,15 @@ object DeviceStorageScanner {
                     pending.file, hash, pending.isApk,
                     pending.preinstalledSystemApk, pending.skipCapabilityAnalysis
                 )
-            } catch (_: SecurityException) {
+            } catch (error: SecurityException) {
                 readErrors++
                 inventoryHadErrors = true
-            } catch (_: Exception) {
+                addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
+            } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
                     readErrors++
                     inventoryHadErrors = true
+                    addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
         }
@@ -582,7 +585,8 @@ object DeviceStorageScanner {
             preinstalledSystemApk: Boolean = false,
             trustedStoreInstalledApp: Boolean = false,
             verifiedSamsungUpdatedApp: Boolean = false,
-            skipCapabilityAnalysis: Boolean = false
+            skipCapabilityAnalysis: Boolean = false,
+            installedPackageName: String? = null
         ) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
@@ -617,7 +621,7 @@ object DeviceStorageScanner {
             val oldHash = cache.get(pathKey, beforeFingerprint)
             if (oldHash != null) {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                    YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice)
+                    YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName)
                 } else null
                 val afterFingerprint = try {
                     fileFingerprint(Os.stat(file.absolutePath))
@@ -643,10 +647,10 @@ object DeviceStorageScanner {
             }
 
             try {
-                val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
+                val future = hashExecutor.submit<HashOutcome> { fullHash(file, installedPackageName) }
                 pendingHashes.addLast(
                     PendingHash(
-                        file, installedApk, ext, isApk, preinstalledSystemApk,
+                        file, installedApk, ext, isApk, installedPackageName, preinstalledSystemApk,
                         trustedStoreInstalledApp, verifiedSamsungUpdatedApp, skipCapabilityAnalysis,
                         pathKey, beforeFingerprint, future
                     )
@@ -673,7 +677,8 @@ object DeviceStorageScanner {
         for (app in applications) {
             if (isCancelled()) { cancelled = true; break }
             val apkPaths = ArrayList<String>()
-            try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
+            val baseApkPath = runCatching { app.sourceDir }.getOrNull()
+            if (!baseApkPath.isNullOrBlank()) apkPaths.add(baseApkPath)
             try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             if (preinstalledSystemApp) {
@@ -701,16 +706,23 @@ object DeviceStorageScanner {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
-                if (apkStat != null &&
-                    (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
-                ) {
+                if (apkStat == null) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
+                } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
                         apk, true, apkStat,
                         preinstalledSystemApk = preinstalledSystemApp,
                         trustedStoreInstalledApp = trustedStoreInstalledApp,
                         verifiedSamsungUpdatedApp = verifiedSamsungUpdatedApp,
-                        skipCapabilityAnalysis = scanAction == InstalledApkScanAction.HASH_AND_YARA
+                        skipCapabilityAnalysis = scanAction == InstalledApkScanAction.HASH_AND_YARA || path != baseApkPath,
+                        installedPackageName = app.packageName
                     )
+                } else {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
                 }
                 publish()
             }
@@ -747,7 +759,12 @@ object DeviceStorageScanner {
                 }
                 if (!visitedDirectories.add(canonical.path)) continue
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
-                if (children == null) { readErrors++; inventoryHadErrors = true; continue }
+                if (children == null) {
+                    readErrors++
+                    inventoryHadErrors = true
+                    addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
+                    continue
+                }
 
                 // listFiles() sırasını koru; tüm girdileri alfabetik sıralamak
                 // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
@@ -757,9 +774,10 @@ object DeviceStorageScanner {
                     // in one call. Normal files no longer need canonicalPath + repeated stat calls.
                     val childStat = try {
                         Os.lstat(child.absolutePath)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
                         readErrors++
                         inventoryHadErrors = true
+                        addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
                         continue
                     }
                     val childType = childStat.st_mode.toInt() and OsConstants.S_IFMT
