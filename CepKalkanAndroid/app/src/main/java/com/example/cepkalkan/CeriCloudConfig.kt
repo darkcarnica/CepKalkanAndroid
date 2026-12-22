@@ -1,14 +1,17 @@
 package com.example.cepkalkan
 
 /**
- * Fixed HTTPS endpoints for the Çeri Bilge cloud retrieval service.
- * No API credential is compiled into the application.
+ * Build-type-specific HTTPS endpoints for Çeri's Bilge retrieval API.
+ * Debug targets the isolated private staging Space; release targets production.
  */
 internal object CeriCloudConfig {
-    const val BASE_URL = "https://darkcarnica-cepkalkanceri.hf.space"
-    const val HEALTH_URL = "$BASE_URL/health"
-    const val SEARCH_URL = "$BASE_URL/search"
+    val BASE_URL: String = BuildConfig.CERI_BASE_URL
+    val HEALTH_URL: String = "${BASE_URL}/health"
+    val SEARCH_URL: String = "${BASE_URL}/search"
     const val API_KEY_HEADER = "X-Ceri-Api-Key"
+    const val HF_SPACE_AUTH_HEADER = "X-HF-Authorization"
+
+    val PRIVATE_SPACE_REQUIRES_HF_AUTH: Boolean = BuildConfig.CERI_PRIVATE_SPACE
 
     const val CONNECT_TIMEOUT_MS = 30_000
     const val HEALTH_READ_TIMEOUT_MS = 120_000
@@ -17,7 +20,11 @@ internal object CeriCloudConfig {
     const val MAX_CONTENT_CHARS = 1_800
 
     private val API_KEY_PATTERN = Regex("^[A-Za-z0-9_-]{20,512}$")
+    private val HF_SPACE_TOKEN_PATTERN = Regex("^hf_[A-Za-z0-9_-]{20,512}$")
 
     fun isValidApiKey(value: String): Boolean =
         API_KEY_PATTERN.matches(value.trim())
+
+    fun isValidPrivateSpaceToken(value: String): Boolean =
+        HF_SPACE_TOKEN_PATTERN.matches(value.trim())
 }

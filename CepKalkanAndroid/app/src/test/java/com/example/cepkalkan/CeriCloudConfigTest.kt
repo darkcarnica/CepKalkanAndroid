@@ -8,16 +8,31 @@ import java.net.URL
 
 class CeriCloudConfigTest {
     @Test
-    fun productionEndpointsUseHttpsAndExpectedHost() {
+    fun endpointsUseHttpsAndTheCorrectBuildVariantHost() {
         val search = URL(CeriCloudConfig.SEARCH_URL)
         val health = URL(CeriCloudConfig.HEALTH_URL)
+        val expectedHost = if (CeriCloudConfig.PRIVATE_SPACE_REQUIRES_HF_AUTH) {
+            "darkcarnica-cepkalkanceri-staging.hf.space"
+        } else {
+            "darkcarnica-cepkalkanceri.hf.space"
+        }
 
         assertEquals("https", search.protocol)
         assertEquals("https", health.protocol)
-        assertEquals("darkcarnica-cepkalkanceri.hf.space", search.host)
-        assertEquals("darkcarnica-cepkalkanceri.hf.space", health.host)
+        assertEquals(expectedHost, search.host)
+        assertEquals(expectedHost, health.host)
         assertEquals("/search", search.path)
         assertEquals("/health", health.path)
+    }
+
+    @Test
+    fun privateSpaceTokenValidationAcceptsOnlyHuggingFaceTokenShape() {
+        assertTrue(CeriCloudConfig.isValidPrivateSpaceToken("hf_" + "a".repeat(32)))
+        assertFalse(CeriCloudConfig.isValidPrivateSpaceToken(""))
+        assertFalse(CeriCloudConfig.isValidPrivateSpaceToken("not-a-token"))
+        assertFalse(CeriCloudConfig.isValidPrivateSpaceToken("hf_short"))
+        assertFalse(CeriCloudConfig.isValidPrivateSpaceToken("hf_" + "a".repeat(30) + " with-space"))
+        assertFalse(CeriCloudConfig.isValidPrivateSpaceToken("hf_" + "a".repeat(30) + "ı"))
     }
 
     @Test
