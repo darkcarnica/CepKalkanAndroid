@@ -526,7 +526,6 @@ object DeviceStorageScanner {
                     addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
                 }
                 recordYaraResult(pending.file, outcome.yaraResult)
-                if (pending.installedApk) appsHashed++ else filesHashed++
                 if (pending.installedApk) {
                     appsHashed++
                     if (pending.preinstalledSystemApk) preinstalledSystemApksHashed++
