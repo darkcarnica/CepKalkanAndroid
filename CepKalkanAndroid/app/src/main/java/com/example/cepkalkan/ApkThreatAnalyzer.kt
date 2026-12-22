@@ -6,6 +6,11 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import java.io.File
 
+internal object KnownThreatHashPolicy {
+    fun matches(sha256: String, knownHashes: Set<String>): Boolean =
+        sha256.lowercase(java.util.Locale.ROOT) in knownHashes
+}
+
 enum class ApkVerdict {
     KNOWN_THREAT,
     SUSPICIOUS,
@@ -30,7 +35,7 @@ object ApkThreatAnalyzer {
             PackageManager.GET_PROVIDERS
 
     fun assess(context: Context, apk: File, sha256: String, knownHashes: Set<String>): ApkThreatAssessment {
-        if (sha256 in knownHashes) {
+        if (KnownThreatHashPolicy.matches(sha256, knownHashes)) {
             return ApkThreatAssessment(
                 ApkVerdict.KNOWN_THREAT, null, 100,
                 listOf("SHA-256 bilinen tehdit listesiyle eşleşti")
