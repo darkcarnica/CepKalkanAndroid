@@ -46,7 +46,16 @@ class DownloadProtectionService : Service() {
         0L,
         TimeUnit.MILLISECONDS,
         ArrayBlockingQueue(MAX_PENDING_TASKS),
-        { task -> Thread(task, "Ceri-FileMonitor").apply { isDaemon = true } },
+        { task ->
+            Thread({
+                if (ScanTuning.isLowResourceDevice(applicationContext)) {
+                    runCatching {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                    }
+                }
+                task.run()
+            }, "Ceri-FileMonitor").apply { isDaemon = true }
+        },
         ThreadPoolExecutor.AbortPolicy()
     )
 
