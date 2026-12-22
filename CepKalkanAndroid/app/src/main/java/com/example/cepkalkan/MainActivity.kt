@@ -1995,7 +1995,13 @@ class MainActivity : Activity() {
                 appendLine("İmzalayan sertifika SHA-256: ${signerFingerprint ?: "okunamadı"}")
                 appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
                 sensitive.forEach { appendLine(" - $it") }
-                appendLine("YARA-X motoru: ${if (yaraResult.error == null) "etkin" else "sorun: " + yaraResult.error}")
+                appendLine(
+                    "YARA-X motoru: " + when {
+                        yaraResult.error != null -> "sorun: " + yaraResult.error
+                        yaraResult.skippedReason != null -> "bu dosyada boyut/kaynak sınırı nedeniyle çalıştırılmadı"
+                        else -> "etkin"
+                    }
+                )
                 appendLine("YARA-X kapsam notu: ${yaraResult.skippedReason ?: "Yok"}")
                 appendLine("YARA-X inceleme eşleşmesi: ${actionableYaraMatches.size}")
                 actionableYaraMatches.forEach { match ->
