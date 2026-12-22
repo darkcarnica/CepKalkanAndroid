@@ -1,0 +1,48 @@
+name: Update verified Android APK threat hashes
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ceri-android-apk-threat-feed
+  cancel-in-progress: true
+
+jobs:
+  update-feed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build normalized MalwareBazaar APK hash feed
+        env:
+          MALWAREBAZAAR_AUTH_KEY: ${{ secrets.MALWAREBAZAAR_AUTH_KEY }}
+        run: python scripts/build_android_apk_hash_feed.py --output threat-feed/android-apk-sha256.txt
+
+      - name: Commit updated feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- threat-feed/android-apk-sha256.txt; then
+            echo "Android APK threat feed unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add threat-feed/android-apk-sha256.txt
+          git commit -m "Update verified Android APK threat hashes"
+          git push origin HEAD:main

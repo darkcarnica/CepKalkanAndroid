@@ -217,7 +217,7 @@ class DownloadProtectionService : Service() {
             if (!running || fileFingerprint(file) != stableFingerprint) return
 
             val digest = sha256(file, stableFingerprint) ?: return
-            val known = ThreatHashStore.load(filesDir)
+            val known = ThreatHashStore.loadForThreatDetection(filesDir)
             val knownThreat = KnownThreatHashPolicy.matches(digest, known)
 
             val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)

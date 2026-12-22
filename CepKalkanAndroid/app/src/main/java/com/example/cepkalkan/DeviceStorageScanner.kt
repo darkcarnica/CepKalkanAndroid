@@ -175,7 +175,7 @@ object DeviceStorageScanner {
         onProgress: (DeviceScanProgress) -> Unit = {}
     ): DeviceScanSummary {
         val startedAt = SystemClock.elapsedRealtime()
-        val knownHashes = ThreatHashStore.load(context.filesDir)
+        val knownHashes = ThreatHashStore.loadForThreatDetection(context.filesDir)
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
         val findings = mutableListOf<String>()

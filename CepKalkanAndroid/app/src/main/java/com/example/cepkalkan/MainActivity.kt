@@ -927,7 +927,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshThreatDatabase(force: Boolean) {
-        if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
+        if (!force && !ThreatHashStore.shouldRefreshAndroidApkOnline(filesDir) && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
             databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
             return
         }
@@ -938,12 +938,14 @@ class MainActivity : Activity() {
         isThreatUpdateRunning = true
         details.text = "Çevrimiçi tehdit veri tabanı kontrol ediliyor…"
         databaseExecutor.execute {
+            val androidApkResult = runCatching { AndroidApkThreatFeedUpdater.update(applicationContext).message }
             val hashResult = runCatching { ThreatFeedUpdater.update(applicationContext).message }
             val domainResult = runCatching { DomainThreatFeedUpdater.update(applicationContext).message }
             val result = buildString {
-                appendLine(hashResult.getOrElse { "SHA-256 kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                appendLine(androidApkResult.getOrElse { "Android APK tehdit kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                appendLine(hashResult.getOrElse { "Genel IOC kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
                 appendLine(domainResult.getOrElse { "Alan adı kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
-                if (hashResult.isFailure || domainResult.isFailure) appendLine("Hata durumunda önceki doğrulanmış veri korunur.")
+                if (androidApkResult.isFailure || hashResult.isFailure || domainResult.isFailure) appendLine("Hata durumunda önceki geçerli veri korunur. Genel IOC hash'leri tek başına doğrulanmış zararlı sayılmaz.")
             }
             runOnUiThread {
                 isThreatUpdateRunning = false
@@ -1935,7 +1937,7 @@ class MainActivity : Activity() {
             } ?: error("APK okunamadı")
 
             val digest = sha256File(temp)
-            val known = ThreatHashStore.load(filesDir)
+            val known = ThreatHashStore.loadForThreatDetection(filesDir)
             val threatMatch = KnownThreatHashPolicy.matches(digest, known)
             val yaraResult = YaraNativeEngine.scanFile(
                 applicationContext, temp,
