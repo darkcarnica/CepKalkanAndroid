@@ -1,6 +1,6 @@
 # Çeri Android
 
-**Çeri 1.4.1** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
+Çeri is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37. The active release candidate is maintained on the 1.4.4 / versionCode 32 line; publication remains gated on CI, security-feed and physical-device validation.
 
 ## Privacy disclosures
 
