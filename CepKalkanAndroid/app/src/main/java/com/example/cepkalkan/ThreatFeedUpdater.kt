@@ -14,7 +14,7 @@ data class ThreatFeedUpdateResult(
 
 /** Downloads and validates a public SHA-256 threat feed without sending device data anywhere. */
 object ThreatFeedUpdater {
-    const val SOURCE_NAME = "ThreatCluster / Public-Feeds-IOCs"
+    const val SOURCE_NAME = "ThreatCluster / Public-Feeds-IOCs (general IOC; not Android-APK-specific)"
     const val FEED_URL =
         "https://raw.githubusercontent.com/Jam0k/Public-Feeds-IOCs/main/feeds/hashes.txt"
 
