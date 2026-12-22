@@ -1924,14 +1924,10 @@ class MainActivity : Activity() {
             val digest = sha256File(temp)
             val known = ThreatHashStore.load(filesDir)
             val threatMatch = KnownThreatHashPolicy.matches(digest, known)
-            val yaraResult = if (YaraNativeEngine.initialize(applicationContext)) {
-                YaraNativeEngine.scanFile(
-                    applicationContext, temp,
-                    lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
-                )
-            } else {
-                YaraScanResult(emptyList(), YaraNativeEngine.status())
-            }
+            val yaraResult = YaraNativeEngine.scanFile(
+                applicationContext, temp,
+                lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
+            )
             val actionableYaraMatches = yaraResult.matches.filterNot {
                 it.severity.equals("test", ignoreCase = true)
             }
