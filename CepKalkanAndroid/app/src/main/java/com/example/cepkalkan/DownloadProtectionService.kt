@@ -209,15 +209,11 @@ class DownloadProtectionService : Service() {
             val known = ThreatHashStore.load(filesDir)
             val knownThreat = KnownThreatHashPolicy.matches(digest, known)
 
+            val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
             val yaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                if (YaraNativeEngine.initialize(applicationContext)) {
-                    YaraNativeEngine.scanFile(
-                        applicationContext, file, digest,
-                        lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
-                    )
-                } else {
-                    YaraScanResult(emptyList(), YaraNativeEngine.status())
-                }
+                YaraNativeEngine.scanFile(
+                    applicationContext, file, digest, lowResourceMode = lowResourceMode
+                )
             } else null
             if (fileFingerprint(file) != stableFingerprint) return
             val yaraError = yaraResult?.error?.takeIf { it.isNotBlank() }
