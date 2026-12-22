@@ -46,7 +46,7 @@ internal data class InstalledAppAuditReport(
         if (errorCount > 0) appendLine("Denetim hatası: $errorCount")
         if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
         appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
-        appendLine("Doğrulanmış tehdit kararı, ayrı dosya hash/YARA incelemesinde güçlü kanıt bulunduğunda verilir.")
+        appendLine("Doğrulanmış tehdit kararı yalnızca güvenilir tehdit listesindeki tam SHA-256 eşleşmesiyle verilir. İzin/yapılandırma puanı ve YARA inceleme sinyali tek başına tehdit hükmü değildir.")
     }
 }
 

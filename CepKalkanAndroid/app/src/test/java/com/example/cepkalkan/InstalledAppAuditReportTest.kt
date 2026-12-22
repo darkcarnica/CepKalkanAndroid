@@ -19,8 +19,9 @@ class InstalledAppAuditReportTest {
         )
 
         val text = report.toReport()
-        assertTrue(text.contains("durduruldu"))
-        assertFalse(text.contains("bulunmadı"))
+        assertTrue(text.contains("tamamlanmadı"))
+        assertTrue(text.contains("kısmidir"))
+        assertFalse(text.contains("doğrulanmış tehdit bulunmadı"))
     }
 
     @Test
@@ -35,6 +36,10 @@ class InstalledAppAuditReportTest {
             findings = emptyList()
         )
 
-        assertTrue(report.toReport().contains("bulunmadı"))
+        val text = report.toReport()
+        assertTrue(text.contains("Görünür yüklü uygulama envanteri denetlendi."))
+        assertTrue(text.contains("ana raporda listelenmez"))
+        assertFalse(text.contains("3 temiz uygulama"))
+        assertFalse(text.contains("bulunmadı"))
     }
 }
