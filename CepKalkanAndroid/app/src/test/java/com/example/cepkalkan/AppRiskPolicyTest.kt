@@ -134,6 +134,59 @@ class AppRiskPolicyTest {
     }
 
     @Test
+    fun legitimateCapabilityPermissionMatrixNeverEscalatesToHighRisk() {
+        val legitimatePatterns = listOf(
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.CAMERA",
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.ACCESS_FINE_LOCATION"
+                ),
+                hasAccessibilityService = false
+            ),
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.READ_CONTACTS",
+                    "android.permission.WRITE_CONTACTS",
+                    "android.permission.INTERNET"
+                ),
+                hasAccessibilityService = false
+            ),
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.REQUEST_INSTALL_PACKAGES",
+                    "android.permission.INTERNET",
+                    "android.permission.CAMERA"
+                ),
+                hasAccessibilityService = false
+            ),
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.SEND_SMS",
+                    "android.permission.RECEIVE_SMS",
+                    "android.permission.RECEIVE_BOOT_COMPLETED"
+                ),
+                hasAccessibilityService = false
+            ),
+            AppRiskSignals(
+                requestedPermissions = setOf(
+                    "android.permission.CAMERA",
+                    "android.permission.INTERNET"
+                ),
+                hasAccessibilityService = true
+            )
+        )
+
+        legitimatePatterns.forEachIndexed { index, signals ->
+            val result = AppRiskPolicy.assess(signals)
+            assertTrue(
+                "Legitimate permission pattern #$index must not become HIGH without a confirmed hash",
+                result.level != AppRiskLevel.HIGH
+            )
+        }
+    }
+
+    @Test
     fun appWithNoRiskSignalsIsClear() {
         val result = AppRiskPolicy.assess(
             AppRiskSignals(emptySet(), hasAccessibilityService = false)
