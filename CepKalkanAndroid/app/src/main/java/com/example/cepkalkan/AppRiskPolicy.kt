@@ -65,15 +65,18 @@ internal object AppRiskPolicy {
                     it == "android.permission.ACCESS_COARSE_LOCATION"
             }) add(1, "Konum erişim izni")
 
-        // HIGH requires a meaningful high-impact combination. Common privacy
-        // permissions plus a large exported-component count must not inflate an
-        // ordinary vendor app into a malware-like verdict.
+        // HIGH requires multiple high-impact capabilities plus a separate
+        // control/abuse context. SMS + call-log (even with privacy permissions
+        // and many exported components) remains REVIEW without overlay or
+        // accessibility evidence; legitimate communication apps can request
+        // both capabilities.
         val hasSms = permissions.any { it in smsPermissions }
         val hasCallLog = permissions.any { it in callLogPermissions }
         val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in permissions
         val hasPackageInstall = "android.permission.REQUEST_INSTALL_PACKAGES" in permissions
         val combinedHighImpactPermissions =
-            (hasSms && (hasCallLog || hasPackageInstall)) ||
+            (hasSms && hasCallLog && hasOverlay) ||
+                (hasSms && hasPackageInstall && hasOverlay) ||
                 (hasCallLog && hasPackageInstall && hasOverlay)
         val highConfidenceCombination =
             (signals.hasAccessibilityService &&
