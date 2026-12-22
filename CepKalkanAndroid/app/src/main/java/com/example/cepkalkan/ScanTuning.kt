@@ -22,10 +22,10 @@ internal object ScanTuning {
 
     fun isLowResourceDevice(context: Context): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            ?: return false
+            ?: return true
         val memory = ActivityManager.MemoryInfo()
         if (!runCatching { manager.getMemoryInfo(memory) }.isSuccess) {
-            return manager.isLowRamDevice
+            return true
         }
         return isLowResourceDevice(memory.totalMem, manager.isLowRamDevice)
     }
