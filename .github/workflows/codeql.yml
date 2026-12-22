@@ -1,0 +1,98 @@
+name: Çeri CodeQL Security Analysis
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ceri-codeql-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL Java and Kotlin
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and native submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools ndk;27.3.13750724 cmake;3.22.1'
+
+      - name: Set up Rust for YARA-X Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install --locked --version 4.1.2 cargo-ndk
+
+      - name: Configure Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          test -d "$NDK"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Install Android 17 SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses
+          sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Disable broken optional DEX module in upstream JNI wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/"dex-module", //g' third_party/yarax_android/Cargo.toml
+          grep -n 'yara-x =' third_party/yarax_android/Cargo.toml
+
+      - name: Prepare optional YARA-X annotation metadata
+        shell: bash
+        run: |
+          TYPEDEF_FILE="third_party/yarax_android/build/intermediates/annotations_typedef_file/debug/extractDebugAnnotations/typedefs.txt"
+          mkdir -p "$(dirname "$TYPEDEF_FILE")"
+          : > "$TYPEDEF_FILE"
+
+      - name: Initialize CodeQL for Java and Kotlin
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - name: Build Çeri with the same Android and native toolchain as CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p CepKalkanAndroid -x :yarax_android:extractDebugAnnotations testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Analyze Java and Kotlin code
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:java-kotlin"
