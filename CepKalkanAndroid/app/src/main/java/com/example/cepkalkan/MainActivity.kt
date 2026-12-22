@@ -2112,7 +2112,7 @@ class MainActivity : Activity() {
             var dex = false
             ZipFile(temp).use { zip ->
                 val e = zip.entries()
-                while (e.hasMoreElements() && entries < 20_000) {
+                while (e.hasMoreElements()) {
                     val name = e.nextElement().name
                     entries++
                     if (name == "AndroidManifest.xml") manifest = true
@@ -2188,8 +2188,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Doğrulanmış tehdit eşleşmesi")
             .setMessage(
-                "Seçilen APK'nın SHA-256 değeri doğrulanmış tehdit listesiyle eşleşti. " +
-                    "Önce dosyayı özel karantinaya kopyalamak ister misin? Orijinali silmek için ayrıca onay isteyeceğim.\n\nSHA-256: ${result.hash}"
+                "Seçilen APK'nın kendisi veya içindeki bir arşiv girdisi doğrulanmış tehdit listesiyle eşleşti. " +
+                    "Önce dosyanın tamamını özel karantinaya kopyalamak ister misin? Orijinali silmek için ayrıca onay isteyeceğim.\n\nSHA-256: ${result.hash}"
             )
             .setNegativeButton("Şimdilik bırak", null)
             .setPositiveButton("Karantinaya al") { _, _ ->

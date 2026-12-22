@@ -517,10 +517,15 @@ internal object YaraNativeEngine {
                     val availableBytes = runCatching { StatFs(tempDir.absolutePath).availableBytes }.getOrDefault(0L)
                     val diskBudget = (availableBytes - (32L * 1024L * 1024L)).coerceAtLeast(0L)
                     val remaining = minOf(MAX_ARCHIVE_EXPANDED_BYTES - budget.expandedBytes, diskBudget)
-                    if (remaining <= 0L || (entry.size >= 0L && entry.size > remaining)) {
+                    if (remaining <= 0L) {
+                        budget.limited = true
+                        break
+                    }
+                    if (entry.size >= 0L && entry.size > remaining) {
+                        // Skip only this oversized member; later smaller entries may still fit.
                         budget.limited = true
                         budget.oversizedEntries++
-                        break
+                        continue
                     }
 
                     val suffix = entry.name.substringAfterLast('.', "bin")
@@ -568,7 +573,17 @@ internal object YaraNativeEngine {
                                 YaraEmbeddedHashMatch(entry.name, entryHash)
                         }
 
-                        if (temp.extension.lowercase() in archiveExtensions) {
+                        if (temp.extension.lowercase() in unsupportedArchiveExtensions) {
+                            // Detect what is visible in the packed container, but do not call it fully inspected.
+                            budget.limited = true
+                            budget.unreadableEntries++
+                            budget.bytes += written
+                            budget.scannedEntries++
+                            val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                            if (entryScanError != null) {
+                                return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
+                            }
+                        } else if (temp.extension.lowercase() in archiveExtensions) {
                             if (depth < MAX_ARCHIVE_DEPTH) {
                                 val nestedError = scanArchive(
                                     scanner, temp, matches, knownHashes, embeddedHashMatches,
