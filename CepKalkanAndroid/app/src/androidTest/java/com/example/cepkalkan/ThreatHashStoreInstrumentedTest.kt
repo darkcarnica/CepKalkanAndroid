@@ -43,6 +43,71 @@ class ThreatHashStoreInstrumentedTest {
         }
     }
 
+    private fun androidApkFeed(count: Int, generatedAt: Date = Date()): String {
+        val generated = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(generatedAt)
+        return buildString {
+            appendLine("# Ceri Android APK threat SHA-256 database")
+            appendLine("# Source: MalwareBazaar Community API (abuse.ch)")
+            appendLine("# Scope: file_type=apk; MalwareBazaar confirmed malware corpus")
+            appendLine("# Generated: $generated")
+            repeat(count) { index ->
+                appendLine((index + 1000L).toString(16).padStart(64, '0'))
+            }
+        }
+    }
+
+    @Test
+    fun confirmedThreatLoaderExcludesGenericIocFeedButIncludesManualAndAndroidApkHashes() {
+        val (context, directory) = isolatedContext()
+        try {
+            val manual = "ab".repeat(32)
+            ThreatHashStore.replace(context.filesDir, "$manual\\n")
+            ThreatHashStore.replaceOnline(context.filesDir, feed(60))
+            ThreatHashStore.replaceAndroidApkOnline(context.filesDir, androidApkFeed(12))
+
+            val confirmed = ThreatHashStore.loadForThreatDetection(context.filesDir)
+            assertTrue(confirmed.contains(manual))
+            assertTrue(confirmed.contains(1000L.toString(16).padStart(64, '0')))
+            assertFalse(confirmed.contains("1".padStart(64, '0')))
+            assertTrue(ThreatHashStore.load(context.filesDir).contains("1".padStart(64, '0')))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun malformedOrStaleAndroidApkFeedCannotReplaceLastKnownGoodDatabase() {
+        val (context, directory) = isolatedContext()
+        try {
+            ThreatHashStore.replaceAndroidApkOnline(context.filesDir, androidApkFeed(12))
+            val original = ThreatHashStore.loadForThreatDetection(context.filesDir)
+            val staleDate = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse("2026-01-01T00:00:00Z")!!
+            try {
+                ThreatHashStore.replaceAndroidApkOnline(context.filesDir, androidApkFeed(12, staleDate))
+                throw AssertionError("Stale Android APK feed must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+            try {
+                ThreatHashStore.replaceAndroidApkOnline(
+                    context.filesDir,
+                    androidApkFeed(12).replace(
+                        "# Source: MalwareBazaar Community API (abuse.ch)",
+                        "# Source: unknown source"
+                    )
+                )
+                throw AssertionError("Untrusted source marker must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+            assertEquals(original, ThreatHashStore.loadForThreatDetection(context.filesDir))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun validRefreshKeepsManualHashesAndImportsUniqueSha256Only() {
         val (context, directory) = isolatedContext()
