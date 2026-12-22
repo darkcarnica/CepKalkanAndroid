@@ -323,7 +323,7 @@ internal object YaraNativeEngine {
                 val coverageNote = if (file.extension.lowercase() in archiveExtensions) {
                     archiveCoverageNote(file, archiveBudget, lowResourceMode)
                 } else null
-                val note = listOfNotNull(suppressionNote, coverageNote).joinToString(" ").ifBlank { null }
+                val note = listOfNotNull(suppressionNote, coverageNote).joinToString(" ").takeIf { it.isNotBlank() }
                 YaraScanResult(retainedMatches, raw, skippedReason = note)
             } catch (error: Throwable) {
                 YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName)
