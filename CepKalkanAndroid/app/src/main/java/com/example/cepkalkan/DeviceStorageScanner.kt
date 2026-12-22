@@ -82,7 +82,8 @@ data class DeviceScanSummary(
     val storeInstalledAppsSkipped: Int = 0,
     val preinstalledSystemApksHashed: Int = 0,
     val storeInstalledAppsHashed: Int = 0,
-    val verifiedSamsungUpdatedApksHashed: Int = 0
+    val verifiedSamsungUpdatedApksHashed: Int = 0,
+    val lowResourceProfile: Boolean = false
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -125,6 +126,10 @@ data class DeviceScanSummary(
         appendLine("YARA tarama hatası: $yaraScanErrors")
         appendLine("Okuma/erişim hatası: $readErrors")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
+        if (lowResourceProfile) {
+            appendLine("DÜŞÜK KAYNAK PROFİLİ: etkin — tek tarama işçisi ve 4 MB okuma tamponu kullanıldı.")
+            appendLine("Bu profilde 64 MB üzerindeki APK/arşiv adaylarında YARA-X kaynak koruması uygulanır; SHA-256 ve bilinen tehdit hash kontrolü sürer.")
+        }
         appendLine("SHA-256 tarama işçisi: $workerCount")
         appendLine("Her işçinin okuma tamponu: $hashBufferMb MB")
         appendLine("Tarama RAM çalışma bütçesi üst sınırı: %$memoryBudgetPercent (bellek zorla tahsis edilmez)")
@@ -216,6 +221,10 @@ object DeviceStorageScanner {
         runCatching { activityManager.getMemoryInfo(memorySnapshot) }
         val totalRamBytes = memorySnapshot.totalMem.coerceAtLeast(1L)
         val availableRamBytes = memorySnapshot.availMem.coerceAtLeast(1L)
+        val lowResourceDevice = ScanTuning.isLowResourceDevice(
+            totalRamBytes = totalRamBytes,
+            lowRamDevice = activityManager.isLowRamDevice
+        )
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
@@ -229,7 +238,8 @@ object DeviceStorageScanner {
             availableRamBytes = availableRamBytes,
             lowMemory = memorySnapshot.lowMemory,
             thermalStatus = thermalStatus,
-            powerSaveMode = powerSaveMode
+            powerSaveMode = powerSaveMode,
+            lowRamDevice = lowResourceDevice
         )
         // Dynamically devote a substantial share of currently available RAM to
         // reusable buffers, divided across active workers. The OS retains priority.
@@ -237,7 +247,9 @@ object DeviceStorageScanner {
         val availableRamBudget = availableRamBytes * 2L / 3L
         val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
         val activeWorkerCount = AtomicInteger(initialWorkerCount)
-        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, initialWorkerCount)
+        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(
+            scanMemoryBudgetBytes, initialWorkerCount, lowResourceDevice
+        )
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         // Allocate each large buffer once per worker thread and reuse it for all files.
         val hashWorkerResources = ThreadLocal.withInitial {
@@ -301,7 +313,8 @@ object DeviceStorageScanner {
                         availableRamBytes = liveMemory.availMem.coerceAtLeast(0L),
                         lowMemory = liveMemory.lowMemory,
                         thermalStatus = liveThermal,
-                        powerSaveMode = livePowerSave
+                        powerSaveMode = livePowerSave,
+                        lowRamDevice = lowResourceDevice
                     )
                     val previousWorkers = activeWorkerCount.get()
                     if (tunedWorkers > previousWorkers) {
@@ -426,7 +439,7 @@ object DeviceStorageScanner {
             }
             val hash = if (complete) toHex(contentDigest.digest()) else null
             val yaraResult = if (complete && YaraNativeEngine.isCandidate(file)) {
-                YaraNativeEngine.scanFile(context, file, hash)
+                YaraNativeEngine.scanFile(context, file, hash, lowResourceMode = lowResourceDevice)
             } else {
                 YaraScanResult(emptyList())
             }
@@ -598,7 +611,7 @@ object DeviceStorageScanner {
             val oldHash = cache.get(pathKey, beforeFingerprint)
             if (oldHash != null) {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                    YaraNativeEngine.scanFile(context, file, oldHash)
+                    YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice)
                 } else null
                 val afterFingerprint = try {
                     fileFingerprint(Os.stat(file.absolutePath))
@@ -833,7 +846,8 @@ object DeviceStorageScanner {
             storeInstalledAppsSkipped = storeInstalledAppsSkipped,
             preinstalledSystemApksHashed = preinstalledSystemApksHashed,
             storeInstalledAppsHashed = storeInstalledAppsHashed,
-            verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed
+            verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed,
+            lowResourceProfile = lowResourceDevice
         )
     }
 
