@@ -37,6 +37,7 @@ class DownloadProtectionService : Service() {
     private val pendingPaths = ConcurrentHashMap.newKeySet<String>()
     private val burstDetector = FileActivityBurstDetector()
     private val queueWarningPosted = AtomicBoolean(false)
+    private val yaraScopeNoticePosted = AtomicBoolean(false)
     // A bounded queue prevents bursts of filesystem events from retaining an
     // unbounded number of file paths and delayed scan tasks in memory.
     private val worker = ThreadPoolExecutor(
@@ -73,6 +74,7 @@ class DownloadProtectionService : Service() {
             return
         }
         running = true
+        yaraScopeNoticePosted.set(false)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
         roots.forEach { watchTree(it, depth = 0) }
         if (observers.isEmpty()) {
@@ -220,6 +222,11 @@ class DownloadProtectionService : Service() {
             val yaraMatches = yaraResult?.matches
                 ?.filterNot { it.severity.equals("test", ignoreCase = true) }
                 .orEmpty()
+            if (yaraResult?.skippedReason != null && yaraScopeNoticePosted.compareAndSet(false, true)) {
+                updateForegroundText(
+                    "Kaynak koruması: büyük aday SHA-256 ile kontrol edildi; YARA-X boyut sınırı nedeniyle atlandı."
+                )
+            }
 
             if (!running || fileFingerprint(file) != stableFingerprint) return
             val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
