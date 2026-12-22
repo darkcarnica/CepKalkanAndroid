@@ -79,7 +79,10 @@ data class DeviceScanSummary(
     val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT,
     val preinstalledSystemApks: Int = 0,
     val systemApksSkippedQuick: Int = 0,
-    val storeInstalledAppsSkipped: Int = 0
+    val storeInstalledAppsSkipped: Int = 0,
+    val preinstalledSystemApksHashed: Int = 0,
+    val storeInstalledAppsHashed: Int = 0,
+    val verifiedSamsungUpdatedApksHashed: Int = 0
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete
@@ -89,7 +92,11 @@ data class DeviceScanSummary(
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("SHA-256 kontrol edilen kurulu uygulama APK kaynağı/split (önbellek dahil): $appsHashed")
         appendLine("Fabrika/sistem uygulamalarına ait APK kaynağı veya split sayısı: $preinstalledSystemApks")
-        appendLine("Google Play / Samsung Galaxy Store üzerinden kurulan uygulamalar atlandı: $storeInstalledAppsSkipped")
+        appendLine("Derin taramada SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
+        appendLine("Google Play / Samsung Galaxy Store üzerinden kurulan uygulamalar hızlı modda atlandı: $storeInstalledAppsSkipped")
+        appendLine("Derin taramada SHA-256 + APK analizi yapılan mağaza kaynaklı APK/split: $storeInstalledAppsHashed")
+        appendLine("Samsung Update Center ve doğrulanmış Samsung imzası ile saptanan APK/split: $verifiedSamsungUpdatedApksHashed")
+        appendLine("Mağaza kaynağı veya Samsung imzası temiz garantisi değildir; bilinen zararlı SHA-256 eşleşmesi tüm kaynaklarda tehdit sayılır.")
         if (systemApksSkippedQuick > 0) {
             appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
         }
@@ -181,6 +188,9 @@ object DeviceStorageScanner {
         var preinstalledSystemApks = 0
         var systemApksSkippedQuick = 0
         var storeInstalledAppsSkipped = 0
+        var preinstalledSystemApksHashed = 0
+        var storeInstalledAppsHashed = 0
+        var verifiedSamsungUpdatedApksHashed = 0
         var review = 0
         var yaraRuleMatches = 0
         var yaraScanErrors = 0
@@ -427,7 +437,13 @@ object DeviceStorageScanner {
                 yaraResult
             )
         }
-        fun recordVerdict(file: File, hash: String, isApk: Boolean, preinstalledSystemApk: Boolean) {
+        fun recordVerdict(
+            file: File,
+            hash: String,
+            isApk: Boolean,
+            preinstalledSystemApk: Boolean,
+            skipCapabilityAnalysis: Boolean
+        ) {
             if (hash in knownHashes) {
                 matches++
                 if (isApk) apkThreats++
@@ -435,7 +451,7 @@ object DeviceStorageScanner {
                 addFinding("TEHDİT TESPİT EDİLDİ: $target — SHA-256 bilinen zararlı göstergeyle eşleşti.")
                 return
             }
-            if (!isApk || preinstalledSystemApk) return
+            if (!isApk || skipCapabilityAnalysis) return
             val assessment = ApkThreatAnalyzer.assess(context, file, hash, knownHashes)
             when (assessment.verdict) {
                 ApkVerdict.KNOWN_THREAT -> {
@@ -472,6 +488,9 @@ object DeviceStorageScanner {
             val extension: String,
             val isApk: Boolean,
             val preinstalledSystemApk: Boolean,
+            val trustedStoreInstalledApp: Boolean,
+            val verifiedSamsungUpdatedApp: Boolean,
+            val skipCapabilityAnalysis: Boolean,
             val pathKey: String,
             val beforeFingerprint: String,
             val future: Future<HashOutcome>
@@ -508,7 +527,18 @@ object DeviceStorageScanner {
                 }
                 recordYaraResult(pending.file, outcome.yaraResult)
                 if (pending.installedApk) appsHashed++ else filesHashed++
-                recordVerdict(pending.file, hash, pending.isApk, pending.preinstalledSystemApk)
+                if (pending.installedApk) {
+                    appsHashed++
+                    if (pending.preinstalledSystemApk) preinstalledSystemApksHashed++
+                    if (pending.trustedStoreInstalledApp) storeInstalledAppsHashed++
+                    if (pending.verifiedSamsungUpdatedApp) verifiedSamsungUpdatedApksHashed++
+                } else {
+                    filesHashed++
+                }
+                recordVerdict(
+                    pending.file, hash, pending.isApk,
+                    pending.preinstalledSystemApk, pending.skipCapabilityAnalysis
+                )
             } catch (_: SecurityException) {
                 readErrors++
                 inventoryHadErrors = true
@@ -530,7 +560,10 @@ object DeviceStorageScanner {
             file: File,
             installedApk: Boolean,
             initialStat: StructStat,
-            preinstalledSystemApk: Boolean = false
+            preinstalledSystemApk: Boolean = false,
+            trustedStoreInstalledApp: Boolean = false,
+            verifiedSamsungUpdatedApp: Boolean = false,
+            skipCapabilityAnalysis: Boolean = false
         ) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
@@ -577,16 +610,27 @@ object DeviceStorageScanner {
                     return
                 }
                 cacheHits++
-                if (installedApk) appsHashed++ else filesHashed++
+                if (installedApk) {
+                    appsHashed++
+                    if (preinstalledSystemApk) preinstalledSystemApksHashed++
+                    if (trustedStoreInstalledApp) storeInstalledAppsHashed++
+                    if (verifiedSamsungUpdatedApp) verifiedSamsungUpdatedApksHashed++
+                } else {
+                    filesHashed++
+                }
                 cachedYaraResult?.let { recordYaraResult(file, it) }
-                recordVerdict(file, oldHash, isApk, preinstalledSystemApk)
+                recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis)
                 return
             }
 
             try {
                 val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
                 pendingHashes.addLast(
-                    PendingHash(file, installedApk, ext, isApk, preinstalledSystemApk, pathKey, beforeFingerprint, future)
+                    PendingHash(
+                        file, installedApk, ext, isApk, preinstalledSystemApk,
+                        trustedStoreInstalledApp, verifiedSamsungUpdatedApp, skipCapabilityAnalysis,
+                        pathKey, beforeFingerprint, future
+                    )
                 )
                 // Keep no more than the selected worker count in flight; waiting on the
                 // oldest item applies back-pressure and avoids an unbounded file queue.
@@ -620,8 +664,19 @@ object DeviceStorageScanner {
             val installer = AppPackageOriginPolicy.installSource(
                 context.packageManager, app.packageName
             )
-            if (AppPackageOriginPolicy.shouldSkipInstalledPackage(app.flags, installer)) {
-                storeInstalledAppsSkipped++
+            val trustedStoreInstalledApp = AppPackageOriginPolicy.isTrustedStoreInstaller(installer)
+            val verifiedSamsungUpdatedApp = AppPackageOriginPolicy.isTrustedSamsungUpdate(
+                context.packageManager, app.packageName, installer
+            )
+            val scanAction = InstalledApkScanPolicy.action(
+                mode = mode,
+                preinstalledSystemApp = preinstalledSystemApp,
+                trustedStoreInstaller = trustedStoreInstalledApp,
+                verifiedSamsungUpdate = verifiedSamsungUpdatedApp
+            )
+            if (scanAction == InstalledApkScanAction.SKIP) {
+                if (preinstalledSystemApp) systemApksSkippedQuick++
+                if (trustedStoreInstalledApp) storeInstalledAppsSkipped++
                 continue
             }
             for (path in apkPaths.distinct()) {
@@ -631,8 +686,13 @@ object DeviceStorageScanner {
                 if (apkStat != null &&
                     (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
                 ) {
-                    if (preinstalledSystemApp) preinstalledSystemApks++
-                    inspectFile(apk, true, apkStat, preinstalledSystemApk = preinstalledSystemApp)
+                    inspectFile(
+                        apk, true, apkStat,
+                        preinstalledSystemApk = preinstalledSystemApp,
+                        trustedStoreInstalledApp = trustedStoreInstalledApp,
+                        verifiedSamsungUpdatedApp = verifiedSamsungUpdatedApp,
+                        skipCapabilityAnalysis = scanAction == InstalledApkScanAction.HASH_AND_YARA
+                    )
                 }
                 publish()
             }
@@ -771,7 +831,10 @@ object DeviceStorageScanner {
             memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
             preinstalledSystemApks = preinstalledSystemApks,
             systemApksSkippedQuick = systemApksSkippedQuick,
-            storeInstalledAppsSkipped = storeInstalledAppsSkipped
+            storeInstalledAppsSkipped = storeInstalledAppsSkipped,
+            preinstalledSystemApksHashed = preinstalledSystemApksHashed,
+            storeInstalledAppsHashed = storeInstalledAppsHashed,
+            verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed
         )
     }
 
