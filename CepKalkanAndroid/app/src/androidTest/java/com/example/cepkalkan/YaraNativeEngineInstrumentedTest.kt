@@ -46,6 +46,30 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
+    fun ordinaryCameraMicrophoneAndLocationCapabilitiesDoNotMatchMalwareRules() {
+        assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
+        val candidate = File.createTempFile("ceri-benign-", ".dex", context.cacheDir)
+        try {
+            candidate.writeText(
+                "android.permission.CAMERA\n" +
+                    "android.permission.RECORD_AUDIO\n" +
+                    "android.permission.ACCESS_FINE_LOCATION\n" +
+                    "android.webkit.WebView\n" +
+                    "setJavaScriptEnabled\n",
+                Charsets.US_ASCII
+            )
+            val result = YaraNativeEngine.scanFile(context, candidate)
+            assertTrue("YARA scan failed: ${result.error}", result.error == null)
+            assertTrue(
+                "Ordinary camera/microphone/location capability declarations must not trigger malware rules",
+                result.matches.isEmpty()
+            )
+        } finally {
+            candidate.delete()
+        }
+    }
+
+    @Test
     fun scansAndroidManifestInsideSyntheticApkArchive() {
         assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
         val apk = File.createTempFile("ceri-yara-", ".apk", context.cacheDir)
