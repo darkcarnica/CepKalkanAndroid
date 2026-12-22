@@ -458,7 +458,7 @@ object DeviceStorageScanner {
             preinstalledSystemApk: Boolean,
             skipCapabilityAnalysis: Boolean
         ) {
-            if (hash in knownHashes) {
+            if (KnownThreatHashPolicy.matches(hash, knownHashes)) {
                 matches++
                 if (isApk) apkThreats++
                 val target = if (preinstalledSystemApk) "önceden yüklenmiş sistem APK'sı" else file.name.take(160)
