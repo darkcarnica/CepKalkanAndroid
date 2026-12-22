@@ -37,9 +37,9 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
-    fun allNonDirectoryArchiveEntriesAreEligibleForScanning() {
-        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/ceri-default.yar")))
-        assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/custom/rules.yara")))
+    fun archivePayloadsAreScannedButEmbeddedYaraRuleSourcesAreExcluded() {
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/ceri-default.yar")))
+        assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/custom/rules.yara")))
         assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/yara/payload.bin")))
         assertTrue(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/payload.bin")))
         assertTrue(!YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("assets/empty/").apply { method = ZipEntry.STORED; size = 0; crc = 0 }))

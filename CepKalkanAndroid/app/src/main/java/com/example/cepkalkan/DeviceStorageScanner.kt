@@ -131,7 +131,7 @@ data class DeviceScanSummary(
         if (lowResourceProfile) {
             appendLine("Düşük kaynak profili etkin; işlemci ve bellek güvenliği için dinamik kaynak yönetimi kullanıldı.")
         }
-        val threats = confirmedThreats.distinctBy { it.absolutePath to it.sha256 }
+        val threats = confirmedThreats.distinctBy { Triple(it.absolutePath, it.matchedSha256, it.matchedEntryName) }
         if (threats.isNotEmpty()) {
             appendLine()
             appendLine("DOĞRULANMIŞ TEHDİTLER")
@@ -645,7 +645,7 @@ object DeviceStorageScanner {
             val beforeFingerprint = fileFingerprint(initialStat)
             // DEEP mode deliberately re-reads and re-hashes every accessible file on every run.
             // The durable cache is only a QUICK-mode optimization, never a substitute for a full scan.
-            val oldHash = if (mode == DeviceScanMode.QUICK) cache.get(pathKey, beforeFingerprint) else null
+            val oldHash = if (ScanPolicy.shouldUseHashCache(mode)) cache.get(pathKey, beforeFingerprint) else null
             if (oldHash != null) {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
                     YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName, knownHashes = knownHashes)

@@ -616,8 +616,12 @@ internal object YaraNativeEngine {
             ". Atlanan girdiler temiz kabul edilmedi."
     }
 
-    internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean =
-        !entry.isDirectory
+    internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
+        if (entry.isDirectory) return false
+        val name = entry.name.lowercase().removePrefix("./")
+        // Bundled YARA sources are scanner policy, not payload; scanning them self-triggers rules.
+        return !name.endsWith(".yar") && !name.endsWith(".yara")
+    }
 
     private fun addMatches(
         destination: MutableMap<String, YaraRuleMatch>,

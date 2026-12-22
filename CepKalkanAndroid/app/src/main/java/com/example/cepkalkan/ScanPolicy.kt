@@ -36,6 +36,9 @@ internal object ScanPolicy {
         mode == DeviceScanMode.DEEP ||
             extension.lowercase(java.util.Locale.ROOT) in quickHashExtensions
 
+    /** Persistent cache is a QUICK optimization; DEEP deliberately re-reads every file. */
+    fun shouldUseHashCache(mode: DeviceScanMode): Boolean = mode == DeviceScanMode.QUICK
+
     fun requiresFullHashFromHeader(bytes: ByteArray, count: Int = bytes.size): Boolean {
         if (count >= 4 &&
             bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
