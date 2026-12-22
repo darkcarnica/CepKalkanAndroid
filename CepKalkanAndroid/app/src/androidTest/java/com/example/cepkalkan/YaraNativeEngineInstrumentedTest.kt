@@ -96,6 +96,84 @@ class YaraNativeEngineInstrumentedTest {
     }
 
     @Test
+    fun legitimateFeatureMarkersRemainClearOrReviewOnlyAcrossYaraRules() {
+        assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
+        val samples = listOf(
+            Triple(
+                "camera-mic-location",
+                "android.permission.CAMERA\n" +
+                    "android.permission.RECORD_AUDIO\n" +
+                    "android.permission.ACCESS_FINE_LOCATION\n" +
+                    "android.webkit.WebView\n" +
+                    "setJavaScriptEnabled\n",
+                null as String?
+            ),
+            Triple(
+                "encrypted-documents",
+                "javax/crypto/Cipher\n" +
+                    "AES/GCM/NoPadding\n" +
+                    "java/io/File;->delete\n" +
+                    "java/io/File;->renameTo\n",
+                null
+            ),
+            Triple(
+                "notification-listener",
+                "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\n" +
+                    "android.service.notification.NotificationListenerService\n",
+                null
+            ),
+            Triple(
+                "dynamic-feature-network",
+                "dalvik/system/DexClassLoader\n" +
+                    "java/net/HttpURLConnection\n" +
+                    "android.permission.INTERNET\n",
+                "Ceri_Android_DynamicCode_Network_Combination"
+            ),
+            Triple(
+                "launcher-boot-management",
+                "android.permission.RECEIVE_BOOT_COMPLETED\n" +
+                    "setComponentEnabledSetting\n" +
+                    "android.intent.category.LAUNCHER\n" +
+                    "android.intent.action.MAIN\n",
+                "Ceri_Android_HiddenLauncher_BootPersistence_Combination"
+            )
+        )
+
+        samples.forEach { (name, contents, expectedReviewRule) ->
+            val candidate = File.createTempFile("ceri-benign-$name-", ".dex", context.cacheDir)
+            try {
+                candidate.writeText(contents, Charsets.US_ASCII)
+                val result = YaraNativeEngine.scanFile(context, candidate)
+                assertTrue("$name YARA scan failed: ${result.error}", result.error == null)
+                assertTrue(
+                    "$name must never produce a high/critical malware verdict",
+                    result.matches.none {
+                        it.severity.equals("high", ignoreCase = true) ||
+                            it.severity.equals("critical", ignoreCase = true)
+                    }
+                )
+                assertTrue(
+                    "$name matches, when present, must remain review/test signals",
+                    result.matches.all {
+                        it.severity.equals("review", ignoreCase = true) ||
+                            it.severity.equals("test", ignoreCase = true)
+                    }
+                )
+                expectedReviewRule?.let { rule ->
+                    assertTrue(
+                        "$name should exercise the expected review-only capability rule",
+                        result.matches.any {
+                            it.ruleName == rule && it.severity.equals("review", ignoreCase = true)
+                        }
+                    )
+                }
+            } finally {
+                candidate.delete()
+            }
+        }
+    }
+
+    @Test
     fun scansAndroidManifestInsideSyntheticApkArchive() {
         assertTrue("YARA-X rules failed to initialize", YaraNativeEngine.initialize(context))
         val apk = File.createTempFile("ceri-yara-", ".apk", context.cacheDir)
