@@ -35,6 +35,7 @@ internal data class YaraScanResult(
  */
 internal object YaraNativeEngine {
     private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
+    private const val LOW_RESOURCE_MAX_YARA_FILE_BYTES = 64L * 1024L * 1024L
     private const val SCAN_TIMEOUT_SECONDS = 3
     private const val MAX_ARCHIVE_ENTRY_BYTES = 32L * 1024L * 1024L
     private const val MAX_ARCHIVE_TOTAL_BYTES = 64L * 1024L * 1024L
@@ -58,8 +59,12 @@ internal object YaraNativeEngine {
     private val scannerInstances = ConcurrentHashMap.newKeySet<Scanner>()
 
     fun isCandidate(file: File): Boolean =
-        file.length() in 1..MAX_YARA_FILE_BYTES &&
-            file.extension.lowercase() in candidateExtensions
+        file.length() > 0L && file.extension.lowercase() in candidateExtensions
+
+    internal fun isWithinYaraSizeLimit(fileSizeBytes: Long, lowResourceMode: Boolean): Boolean {
+        val maximum = if (lowResourceMode) LOW_RESOURCE_MAX_YARA_FILE_BYTES else MAX_YARA_FILE_BYTES
+        return fileSizeBytes in 1..maximum
+    }
 
     fun initialize(context: Context): Boolean {
         if (compiledRules != null) return true
@@ -246,9 +251,17 @@ internal object YaraNativeEngine {
     fun scanFile(
         context: Context,
         file: File,
-        precomputedSha256: String? = null
+        precomputedSha256: String? = null,
+        lowResourceMode: Boolean = false
     ): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
+        if (!isWithinYaraSizeLimit(file.length(), lowResourceMode)) {
+            val limitMb = if (lowResourceMode) 64 else 256
+            return YaraScanResult(
+                emptyList(),
+                skippedReason = "Kaynak koruması: ${file.length() / (1024L * 1024L)} MB aday dosyada YARA-X çalıştırılmadı (sınır ${limitMb} MB). SHA-256 kontrolü ve bilinen tehdit eşleşmesi denetimi uygulanmıştır; YARA sonucu yoktur."
+            )
+        }
         val exactInstalledCopy = file.extension.equals("apk", ignoreCase = true) &&
             matchesExactInstalledPackageCopy(context, file, precomputedSha256)
         val readLock = rulesLock.readLock()
