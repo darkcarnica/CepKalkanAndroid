@@ -1,5 +1,6 @@
 package com.example.cepkalkan
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,13 +11,47 @@ class KnownThreatHashPolicyTest {
         val known = "ab".repeat(32)
         val hashes = setOf(known)
 
-        // Deep-scan system/Samsung sources use HASH_AND_YARA and suppress only
-        // permission capability verdicts; the hash result must still be decisive.
-        assertTrue(KnownThreatHashPolicy.matches(known, hashes))
+        val deepScanActions = listOf(
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = true,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = false
+            ),
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = true,
+                verifiedSamsungUpdate = false
+            ),
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = true
+            ),
+            InstalledApkScanPolicy.action(
+                DeviceScanMode.DEEP,
+                preinstalledSystemApp = false,
+                trustedStoreInstaller = false,
+                verifiedSamsungUpdate = false
+            )
+        )
 
-        // Deep-scan store and sideloaded sources use FULL_ANALYSIS; exact hash
-        // matching must produce the same confirmed result before static analysis.
-        assertTrue(KnownThreatHashPolicy.matches(known, hashes))
+        assertEquals(
+            listOf(
+                InstalledApkScanAction.HASH_AND_YARA,
+                InstalledApkScanAction.FULL_ANALYSIS,
+                InstalledApkScanAction.HASH_AND_YARA,
+                InstalledApkScanAction.FULL_ANALYSIS
+            ),
+            deepScanActions
+        )
+        // A known hash remains a confirmed match regardless of the capability-analysis branch.
+        deepScanActions.forEach { action ->
+            assertTrue(action != InstalledApkScanAction.SKIP)
+            assertTrue(KnownThreatHashPolicy.matches(known, hashes))
+        }
     }
 
     @Test
