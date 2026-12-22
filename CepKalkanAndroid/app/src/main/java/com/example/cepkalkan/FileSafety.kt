@@ -69,8 +69,14 @@ object ThreatHashStore {
             timeZone = TimeZone.getTimeZone("UTC")
             isLenient = false
         }
-        val generatedAt = parser.parse(generatedText)?.time
-            ?: error("Kaynak veri tabanının tarihi okunamadı.")
+        val parsePosition = ParsePosition(0)
+        val parsedGeneratedAt = parser.parse(generatedText, parsePosition)
+        require(
+            parsedGeneratedAt != null &&
+                parsePosition.index == generatedText.length &&
+                parsePosition.errorIndex < 0
+        ) { "Kaynak veri tabanının tarihi okunamadı veya tarih alanında fazladan karakter var." }
+        val generatedAt = parsedGeneratedAt.time
         val now = System.currentTimeMillis()
         require(generatedAt <= now + DAY_MILLIS) { "Kaynak veri tabanının tarihi gelecekte görünüyor." }
         require(now - generatedAt <= MAX_FEED_AGE_MILLIS) { "Kaynak veri tabanı 14 günden eski; eski liste korunuyor." }
