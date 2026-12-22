@@ -1511,7 +1511,7 @@ class MainActivity : Activity() {
                             .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
                     }
                     protectionStatusLabel.text = when {
-                        result.matches > 0 || result.apkThreats > 0 -> "TEHDİT EŞLEŞMESİ BULUNDU"
+                        result.confirmedThreats.isNotEmpty() -> "DOĞRULANMIŞ TEHDİT BULUNDU"
                         overallPartial -> "KISMİ TARAMA TAMAMLANDI"
                         else -> "SON TARAMA TAMAMLANDI"
                     }
@@ -1552,9 +1552,9 @@ class MainActivity : Activity() {
                 details.text = "Doğrulanmış tehditler güvenli karantinaya kopyalanıyor…"
                 executor.execute {
                     val copies = mutableListOf<QuarantineCopy>()
-                    val packages = unique.mapNotNull { it.installedPackageName }.distinct()
+                    val packageCandidates = unique.mapNotNull { it.installedPackageName }.distinct()
                     val failures = mutableListOf<String>()
-                    unique.filter { it.installedPackageName == null }.forEach { threat ->
+                    unique.distinctBy { it.absolutePath to it.sha256 }.forEach { threat ->
                         try {
                             val source = File(threat.absolutePath)
                             require(source.isFile && source.canRead()) { "Kaynak dosya okunamıyor: ${threat.fileName}" }
@@ -1593,9 +1593,10 @@ class MainActivity : Activity() {
                     }
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        val packages = packageCandidates.filter { packageName -> copies.any { it.threat.installedPackageName == packageName } }
                         val report = buildString {
-                            appendLine("Karantinaya alınan dosya: ${copies.size}")
-                            appendLine("Kurulu uygulama için Android kaldırma onayı bekleyen paket: ${packages.size}")
+                            appendLine("Karantinaya alınan doğrulanmış kopya: ${copies.size}")
+                            appendLine("Karantina kopyası doğrulanan kullanıcı uygulaması: ${packages.size}")
                             failures.forEach { appendLine("Karantina başarısız: $it") }
                         }
                         details.text = report
@@ -1608,12 +1609,14 @@ class MainActivity : Activity() {
 
     private fun promptOriginalThreatRemoval(copies: List<QuarantineCopy>, packageNames: List<String>) {
         if (copies.isEmpty() && packageNames.isEmpty()) return
-        val fileText = copies.joinToString("\n") { it.threat.fileName }
-        val packageText = packageNames.joinToString("\n")
+        val removableFiles = copies.filter { it.threat.installedPackageName == null }
+        val installedApks = copies.filter { it.threat.installedPackageName != null }
+        val fileText = removableFiles.joinToString("\n") { it.threat.fileName }
+        val packageText = (packageNames + installedApks.mapNotNull { it.threat.installedPackageName }).distinct().joinToString("\n")
         AlertDialog.Builder(this)
             .setTitle("Orijinalleri kaldırmak istiyor musun?")
             .setMessage(
-                (if (copies.isNotEmpty()) "Karantina kopyası doğrulanan dosyalar:\n$fileText\n\n" else "") +
+                (if (removableFiles.isNotEmpty()) "Karantina kopyası doğrulanan dosyalar:\n$fileText\n\n" else "") +
                     (if (packageNames.isNotEmpty()) "Android kaldırma ekranı açılacak paketler:\n$packageText\n\n" else "") +
                     "Bu ikinci onayı vermeden hiçbir orijinal dosya silinmez ve hiçbir uygulama kaldırılmaz."
             )
@@ -1623,7 +1626,7 @@ class MainActivity : Activity() {
                 executor.execute {
                     val removed = mutableListOf<String>()
                     val retained = mutableListOf<String>()
-                    copies.forEach { copy ->
+                    removableFiles.forEach { copy ->
                         val source = File(copy.threat.absolutePath)
                         val deleted = runCatching {
                             source.isFile && sha256File(source) == copy.threat.sha256 && source.delete()
@@ -1637,7 +1640,8 @@ class MainActivity : Activity() {
                             appendLine("Android izni/sağlayıcısı nedeniyle silinemeyen: ${retained.size}")
                             retained.forEach { appendLine("Orijinal yerinde kaldı: $it") }
                         }
-                        if (packageNames.isNotEmpty()) promptPackageUninstall(packageNames)
+                        val confirmedPackages = (packageNames + installedApks.mapNotNull { it.threat.installedPackageName }).distinct()
+                        if (confirmedPackages.isNotEmpty()) promptPackageUninstall(confirmedPackages)
                     }
                 }
             }
@@ -2092,11 +2096,14 @@ class MainActivity : Activity() {
 
             val digest = sha256File(temp)
             val known = ThreatHashStore.loadForThreatDetection(filesDir)
-            val threatMatch = KnownThreatHashPolicy.matches(digest, known)
+            val exactHashThreatMatch = KnownThreatHashPolicy.matches(digest, known)
             val yaraResult = YaraNativeEngine.scanFile(
                 applicationContext, temp,
-                lowResourceMode = lowResourceMode
+                lowResourceMode = lowResourceMode,
+                knownHashes = known
             )
+            val embeddedHashThreats = yaraResult.knownHashMatches
+            val threatMatch = exactHashThreatMatch || embeddedHashThreats.isNotEmpty()
             val actionableYaraMatches = yaraResult.matches.filterNot {
                 it.severity.equals("test", ignoreCase = true)
             }
@@ -2154,9 +2161,10 @@ class MainActivity : Activity() {
             val report = buildString {
                 appendLine("Çeri APK tarama sonucu")
                 if (threatMatch) {
-                    appendLine("DOĞRULANMIŞ TEHDİT: SHA-256 değeri doğrulanmış tehdit listesiyle eşleşti.")
+                    appendLine("DOĞRULANMIŞ TEHDİT: Dosya veya arşiv girdisi doğrulanmış tehdit SHA-256 listesiyle eşleşti.")
                     appendLine("Dosya: $fileName")
                     appendLine("SHA-256: $digest")
+                    embeddedHashThreats.forEach { appendLine("Arşiv girdisi: ${it.entryName} · SHA-256 ${it.sha256}") }
                 } else {
                     appendLine("Doğrulanmış tehdit SHA-256 eşleşmesi bulunmadı.")
                 }

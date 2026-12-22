@@ -49,7 +49,7 @@ data class DeviceScanProgress(
     val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
 )
 
-internal data class ConfirmedThreatFile(
+data class ConfirmedThreatFile(
     val absolutePath: String,
     val fileName: String,
     val sha256: String,
@@ -668,7 +668,7 @@ object DeviceStorageScanner {
                 } else {
                     filesHashed++
                 }
-                cachedYaraResult?.let { recordYaraResult(file, it) }
+                cachedYaraResult?.let { recordYaraResult(file, it, oldHash, installedPackageName) }
                 recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis, installedPackageName)
                 return
             }

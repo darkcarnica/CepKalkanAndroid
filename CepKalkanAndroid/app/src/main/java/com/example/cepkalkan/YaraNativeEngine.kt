@@ -598,6 +598,24 @@ internal object YaraNativeEngine {
         return null
     }
 
+    @Suppress("UNUSED_PARAMETER")
+    private fun archiveCoverageNote(file: File, budget: ArchiveBudget, lowResourceMode: Boolean): String? {
+        val reasons = mutableListOf<String>()
+        if (budget.unreadableEntries > 0) {
+            reasons += "${budget.unreadableEntries} şifreli/bozuk/okunamayan arşiv girdisi incelenemedi"
+        }
+        if (budget.oversizedEntries > 0) {
+            reasons += "${budget.oversizedEntries} girdi güvenli açma sınırına takıldı"
+        }
+        if (budget.limited) {
+            reasons += "arşiv genişletme veya iç içe arşiv derinliği güvenlik sınırına ulaştı"
+        }
+        if (reasons.isEmpty()) return null
+        return "YARA-X KISMİ KAPSAM: ${file.name} için ${budget.scannedEntries} içerik girdisi, " +
+            "${budget.bytes / (1024L * 1024L)} MB veri incelendi; " + reasons.joinToString("; ") +
+            ". Atlanan girdiler temiz kabul edilmedi."
+    }
+
     internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean =
         !entry.isDirectory
 
