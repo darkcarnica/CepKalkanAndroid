@@ -19,7 +19,7 @@ class YaraNativeEngineInstrumentedTest {
     @Test
     fun nativeYaraEngineLoadsAndMatchesHarmlessSelfTest() {
         val result = YaraNativeEngine.selfTest(context)
-        assertTrue(result, result.contains("YARA-X motoru çalışıyor") && result.contains("16 Android yetenek-korelasyon kuralı doğrulandı"))
+        assertTrue(result, result.contains("YARA-X motoru çalışıyor") && result.contains("16 Android yetenek-korelasyon kuralının tamamı review seviyesinde doğrulandı"))
     }
 
     @Test
