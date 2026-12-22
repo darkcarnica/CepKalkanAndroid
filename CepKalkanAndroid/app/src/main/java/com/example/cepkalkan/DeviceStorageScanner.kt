@@ -54,7 +54,9 @@ internal data class ConfirmedThreatFile(
     val fileName: String,
     val sha256: String,
     val sizeBytes: Long,
-    val installedPackageName: String? = null
+    val installedPackageName: String? = null,
+    val matchedSha256: String = sha256,
+    val matchedEntryName: String? = null
 )
 
 data class DeviceScanSummary(
@@ -134,7 +136,7 @@ data class DeviceScanSummary(
             appendLine()
             appendLine("DOĞRULANMIŞ TEHDİTLER")
             threats.forEach { threat ->
-                appendLine("TEHDİT: ${threat.fileName} · ${threat.sizeBytes} bayt · SHA-256 ${threat.sha256}")
+                appendLine("TEHDİT: ${threat.fileName}${threat.matchedEntryName?.let { "!/$it" } ?: ""} · ${threat.sizeBytes} bayt · eşleşen SHA-256 ${threat.matchedSha256}")
                 appendLine("Konum: ${threat.absolutePath}")
             }
         } else {
@@ -282,8 +284,23 @@ object DeviceStorageScanner {
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
-        fun recordYaraResult(file: File, result: YaraScanResult) {
+        fun recordYaraResult(file: File, result: YaraScanResult, containerHash: String? = null, installedPackageName: String? = null) {
             if (result.coverageIncomplete) yaraCoverageIncompleteCount++
+            if (containerHash != null) result.knownHashMatches.forEach { embedded ->
+                matches++
+                if (confirmedThreats.none { it.absolutePath == file.absolutePath && it.matchedSha256 == embedded.sha256 }) {
+                    confirmedThreats += ConfirmedThreatFile(
+                        absolutePath = file.absolutePath,
+                        fileName = file.name,
+                        sha256 = containerHash,
+                        sizeBytes = file.length(),
+                        installedPackageName = installedPackageName,
+                        matchedSha256 = embedded.sha256,
+                        matchedEntryName = embedded.entryName
+                    )
+                }
+                addFinding("TEHDİT TESPİT EDİLDİ: ${file.name}!/${embedded.entryName} — arşiv içeriği SHA-256 bilinen zararlı göstergeyle eşleşti.")
+            }
             result.skippedReason?.let { reason ->
                 addFinding("YARA-X KAPSAM NOTU: " + file.name.take(120) + " — " + reason)
             }
@@ -448,7 +465,7 @@ object DeviceStorageScanner {
             }
             val hash = if (complete) toHex(contentDigest.digest()) else null
             val yaraResult = if (complete && YaraNativeEngine.isCandidate(file)) {
-                YaraNativeEngine.scanFile(context, file, hash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName)
+                YaraNativeEngine.scanFile(context, file, hash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName, knownHashes = knownHashes)
             } else {
                 YaraScanResult(emptyList())
             }
@@ -553,7 +570,7 @@ object DeviceStorageScanner {
                     review++
                     addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
                 }
-                recordYaraResult(pending.file, outcome.yaraResult)
+                recordYaraResult(pending.file, outcome.yaraResult, hash, pending.installedPackageName)
                 if (pending.installedApk) {
                     appsHashed++
                     if (pending.preinstalledSystemApk) preinstalledSystemApksHashed++
@@ -631,7 +648,7 @@ object DeviceStorageScanner {
             val oldHash = if (mode == DeviceScanMode.QUICK) cache.get(pathKey, beforeFingerprint) else null
             if (oldHash != null) {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                    YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName)
+                    YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName, knownHashes = knownHashes)
                 } else null
                 val afterFingerprint = try {
                     fileFingerprint(Os.stat(file.absolutePath))

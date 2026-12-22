@@ -33,11 +33,11 @@ class YaraNativeEnginePolicyTest {
     }
 
     @Test
-    fun lowResourceArchiveEntriesMayUseTheFull64MiBYaraBudget() {
-        assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(32L * mib + 1L))
-        assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(64L * mib))
-        assertFalse(YaraNativeEngine.isWithinArchiveEntrySizeLimit(64L * mib + 1L))
-        // Unknown ZIP entry sizes are still streamed under the runtime byte budget.
+    fun archiveEntriesAreNotCappedAtTheOld64MiBLimit() {
+        assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(64L * mib + 1L))
+        assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(512L * mib))
+        assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(4L * 1024L * mib))
+        assertFalse(YaraNativeEngine.isWithinArchiveEntrySizeLimit(4L * 1024L * mib + 1L))
         assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(-1L))
     }
 
