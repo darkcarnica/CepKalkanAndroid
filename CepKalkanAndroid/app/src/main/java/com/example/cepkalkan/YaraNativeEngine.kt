@@ -213,6 +213,9 @@ internal object YaraNativeEngine {
             )
             val result = scanFile(context, testFile)
             val markerFound = result.matches.any { it.ruleName == "Ceri_EICAR_Test_Signature" }
+            val markerSeverityValid = result.matches.any {
+                it.ruleName == "Ceri_EICAR_Test_Signature" && it.severity.equals("test", ignoreCase = true)
+            }
             val requiredRules = setOf(
                 "Ceri_Android_SMS_Overlay_Accessibility_Combination",
                 "Ceri_Android_Dynamic_Dex_Install_Combination",
@@ -236,11 +239,12 @@ internal object YaraNativeEngine {
             val nonReviewRules = result.matches.filter {
                 it.ruleName in requiredRules && !it.severity.equals("review", ignoreCase = true)
             }
-            if (markerFound && missingRules.isEmpty() && nonReviewRules.isEmpty()) {
+            if (markerFound && markerSeverityValid && missingRules.isEmpty() && nonReviewRules.isEmpty()) {
                 "YARA-X motoru çalışıyor. Zararsız test örneğinde ${requiredRules.size} Android yetenek-korelasyon kuralının tamamı review seviyesinde doğrulandı. Bu test gerçek zararlı yazılım tespit başarısını ölçmez."
             } else {
                 "YARA-X testi tamamlandı ancak kuralların sonucu beklenen politikaya uymadı. EICAR test=" +
                     markerFound + ", eksik kurallar=" + missingRules.joinToString() +
+                    ", EICAR test seviyesi geçerli=" + markerSeverityValid +
                     ", review dışı seviyeler=" + nonReviewRules.joinToString { "${it.ruleName}=${it.severity}" } +
                     ", hata=" + (result.error ?: "yok")
             }
