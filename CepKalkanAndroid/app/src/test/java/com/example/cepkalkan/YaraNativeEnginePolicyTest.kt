@@ -13,6 +13,13 @@ class YaraNativeEnginePolicyTest {
     }
 
     @Test
+    fun largeApkArchivesUseBoundedEntryScanningInsteadOfBeingSkippedByFileSize() {
+        assertTrue(!YaraNativeEngine.shouldSkipYaraBySize("apk", 64L * mib + 1L, lowResourceMode = true))
+        assertTrue(!YaraNativeEngine.shouldSkipYaraBySize("apks", 256L * mib + 1L, lowResourceMode = false))
+        assertTrue(YaraNativeEngine.shouldSkipYaraBySize("exe", 64L * mib + 1L, lowResourceMode = true))
+    }
+
+    @Test
     fun regularProfileRetains256MiBYaraLimit() {
         assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(256L * mib, lowResourceMode = false))
         assertTrue(!YaraNativeEngine.isWithinYaraSizeLimit(256L * mib + 1L, lowResourceMode = false))
