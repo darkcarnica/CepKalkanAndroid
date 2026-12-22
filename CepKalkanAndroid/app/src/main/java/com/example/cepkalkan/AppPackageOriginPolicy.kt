@@ -1,8 +1,10 @@
 package com.example.cepkalkan
 
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -59,6 +61,58 @@ internal object AppPackageOriginPolicy {
             fingerprint.filter { it.isLetterOrDigit() }.uppercase(Locale.ROOT) ==
                 SAMSUNG_SIGNER_SHA256
         }
+
+    fun isTrustedSamsungUpdate(
+        packageManager: PackageManager,
+        targetPackageName: String,
+        installerPackageName: String?
+    ): Boolean {
+        if (installerPackageName != SAMSUNG_UPDATE_CENTER_PACKAGE) return false
+        val targetSigner = signerFingerprints(packageManager, targetPackageName)
+        val installerSigner = signerFingerprints(packageManager, installerPackageName)
+        return isTrustedSamsungUpdate(
+            targetPackageName = targetPackageName,
+            installerPackageName = installerPackageName,
+            targetSignerSha256 = targetSigner,
+            installerSignerSha256 = installerSigner
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerFingerprints(packageManager: PackageManager, packageName: String): String? =
+        runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= 28) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, flags)
+            }
+            signerFingerprints(info)
+        }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun signerFingerprints(info: PackageInfo): String? {
+        val signers = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.toList()
+        } else {
+            info.signatures?.toList()
+        }
+        val fingerprints = signers.orEmpty().mapNotNull { signature ->
+            runCatching {
+                MessageDigest.getInstance("SHA-256")
+                    .digest(signature.toByteArray())
+                    .joinToString("") { byte -> "%02X".format(byte) }
+            }.getOrNull()
+        }.distinct().sorted()
+        return fingerprints.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
 
     fun shouldSkipInstalledPackage(
         applicationFlags: Int,
