@@ -65,12 +65,12 @@ class MalwareBazaarFeedTest(unittest.TestCase):
             hashes = fetch_apk_hashes("test-key", now=self.NOW)
 
         self.assertIn("a" * 64, hashes)
-        self.assertNotIn("b" * 64, hashes)  # non-canonical uppercase file type not a problem? see lower-case
+        self.assertIn("b" * 64, hashes)  # file_type comparison is case-insensitive
         self.assertNotIn("c" * 64, hashes)
         self.assertNotIn("d" * 64, hashes)
         self.assertNotIn("e" * 64, hashes)
         self.assertNotIn("f" * 64, hashes)
-        self.assertEqual(len(hashes), 10)
+        self.assertEqual(len(hashes), 11)
 
     def test_non_ok_query_status_fails_closed(self):
         with patch(
