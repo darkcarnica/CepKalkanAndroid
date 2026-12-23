@@ -101,6 +101,9 @@ data class DeviceScanSummary(
     val ioReadErrors: Int = 0,
     val changedFileErrors: Int = 0,
     val otherReadErrors: Int = 0,
+    val installedApkPathsDiscovered: Int = 0,
+    val installedApkSourceErrors: Int = 0,
+    val installedApkSplitEnumerationErrors: Int = 0,
     val confirmedThreats: List<ConfirmedThreatFile> = emptyList()
 ) {
     val isPartial: Boolean
@@ -114,6 +117,9 @@ data class DeviceScanSummary(
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("SHA-256 doğrulanan depolama dosyası: $filesHashed")
         appendLine("SHA-256 doğrulanan kurulu APK kaynağı/split: $appsHashed")
+        appendLine("Keşfedilen kurulu APK kaynak/split yolu: $installedApkPathsDiscovered")
+        appendLine("Eksik/okunamayan kurulu APK ana kaynağı: $installedApkSourceErrors")
+        appendLine("Split APK listesi alınamayan uygulama: $installedApkSplitEnumerationErrors")
         appendLine("Toplam SHA-256 doğrulaması: ${filesHashed + appsHashed}")
         appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
         appendLine("Keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
@@ -297,6 +303,9 @@ object DeviceStorageScanner {
         var ioReadErrors = 0
         var changedFileErrors = 0
         var otherReadErrors = 0
+        var installedApkPathsDiscovered = 0
+        var installedApkSourceErrors = 0
+        var installedApkSplitEnumerationErrors = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
@@ -728,9 +737,29 @@ object DeviceStorageScanner {
         for (app in applications) {
             if (isCancelled()) { cancelled = true; break }
             val apkPaths = ArrayList<String>()
-            val baseApkPath = runCatching { app.sourceDir }.getOrNull()
-            if (!baseApkPath.isNullOrBlank()) apkPaths.add(baseApkPath)
-            try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            val baseApkPath = try {
+                app.sourceDir?.takeIf { it.isNotBlank() }
+            } catch (error: Exception) {
+                installedApkSourceErrors++
+                recordReadError(error)
+                addFinding("APK KAYNAK BİLGİSİ OKUNAMADI: ${app.packageName} — ana APK yolu alınamadı.")
+                null
+            }
+            if (baseApkPath != null) {
+                apkPaths.add(baseApkPath)
+            } else {
+                installedApkSourceErrors++
+                recordReadError()
+                addFinding("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
+            }
+            try {
+                app.splitSourceDirs?.filter { it.isNotBlank() }?.forEach { apkPaths.add(it) }
+            } catch (error: Exception) {
+                installedApkSplitEnumerationErrors++
+                recordReadError(error)
+                addFinding("APK SPLIT LİSTESİ OKUNAMADI: ${app.packageName} — ek APK kaynaklarının kapsamı doğrulanamadı.")
+            }
+            installedApkPathsDiscovered += apkPaths.distinct().size
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             if (preinstalledSystemApp) {
                 preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
@@ -758,8 +787,9 @@ object DeviceStorageScanner {
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat == null) {
+                    installedApkSourceErrors++
                     recordReadError()
-                        addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
+                    addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
                 } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
                         apk, true, apkStat,
@@ -773,8 +803,9 @@ object DeviceStorageScanner {
                         installedPackageName = app.packageName
                     )
                 } else {
+                    installedApkSourceErrors++
                     recordReadError()
-                        addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
+                    addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
                 }
                 publish()
             }
@@ -938,6 +969,9 @@ object DeviceStorageScanner {
             ioReadErrors = ioReadErrors,
             changedFileErrors = changedFileErrors,
             otherReadErrors = otherReadErrors,
+            installedApkPathsDiscovered = installedApkPathsDiscovered,
+            installedApkSourceErrors = installedApkSourceErrors,
+            installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
             confirmedThreats = confirmedThreats.toList()
         )
     }
