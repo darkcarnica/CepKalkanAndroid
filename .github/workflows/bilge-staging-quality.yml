@@ -1,6 +1,12 @@
 name: Bilge Staging 30-Case Quality Test
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - ".github/workflows/bilge-staging-quality.yml"
+      - "BILGE_STAGING_QUALITY_TEST.md"
   workflow_dispatch:
 
 permissions:
