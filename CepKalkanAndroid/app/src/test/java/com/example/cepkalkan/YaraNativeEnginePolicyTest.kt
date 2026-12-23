@@ -52,4 +52,37 @@ class YaraNativeEnginePolicyTest {
         assertFalse(encoded.contains("android.app.action.DEVICE_ADMIN_ENABLED"))
     }
 
+    @Test
+    fun archiveCoverageReportNamesEachIndependentSkipReason() {
+        val budget = YaraNativeEngine.ArchiveBudget(
+            scannedEntries = 4,
+            bytes = 8L * mib,
+            unreadableEntries = 2,
+            oversizedEntries = 1,
+            depthLimitReached = true,
+            expandedLimitReached = true,
+            temporaryStorageLimitReached = true,
+            limited = true
+        )
+
+        val report = YaraNativeEngine.archiveCoverageNote("sample.apks", budget)
+
+        assertTrue(report!!.contains("2 şifreli/bozuk/okunamayan arşiv girdisi"))
+        assertTrue(report.contains("1 girdi tekil güvenli açma sınırını aştı"))
+        assertTrue(report.contains("toplam genişletilmiş veri sınırına ulaşıldı"))
+        assertTrue(report.contains("geçici depolama alanı güvenlik payı nedeniyle yetersiz kaldı"))
+        assertTrue(report.contains("iç içe arşiv derinliği sınırına ulaşıldı"))
+        assertTrue(report.contains("Atlanan girdiler temiz kabul edilmedi"))
+    }
+
+    @Test
+    fun completeArchiveCoverageDoesNotEmitAnIncompleteWarning() {
+        val report = YaraNativeEngine.archiveCoverageNote(
+            "sample.apk",
+            YaraNativeEngine.ArchiveBudget(scannedEntries = 3, bytes = 1024)
+        )
+
+        assertTrue(report == null)
+    }
+
 }
