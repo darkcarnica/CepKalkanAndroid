@@ -50,7 +50,7 @@ class ThreatHashStoreInstrumentedTest {
         return buildString {
             appendLine("# Ceri Android APK threat SHA-256 database")
             appendLine("# Source: MalwareBazaar Community API (abuse.ch)")
-            appendLine("# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records")
+            appendLine("# Scope: exact file_type=apk records first seen within the last 14 days")
             appendLine("# Generated: $generated")
             repeat(count) { index ->
                 appendLine((index + 1000L).toString(16).padStart(64, '0'))
@@ -72,6 +72,25 @@ class ThreatHashStoreInstrumentedTest {
             assertTrue(confirmed.contains(1000L.toString(16).padStart(64, '0')))
             assertFalse(confirmed.contains("1".padStart(64, '0')))
             assertTrue(ThreatHashStore.load(context.filesDir).contains("1".padStart(64, '0')))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun acceptsPublishedMalwareBazaarApkFeedScopeMarker() {
+        val (context, directory) = isolatedContext()
+        try {
+            val publishedFeed = androidApkFeed(12)
+            assertTrue(publishedFeed.lineSequence().any {
+                it.trim() == "# Scope: exact file_type=apk records first seen within the last 14 days"
+            })
+
+            val imported = ThreatHashStore.replaceAndroidApkOnline(context.filesDir, publishedFeed)
+            assertEquals(12, imported)
+            assertTrue(ThreatHashStore.loadForThreatDetection(context.filesDir).contains(
+                1000L.toString(16).padStart(64, '0')
+            ))
         } finally {
             directory.deleteRecursively()
         }
