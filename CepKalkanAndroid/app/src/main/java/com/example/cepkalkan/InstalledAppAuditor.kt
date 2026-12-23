@@ -44,7 +44,7 @@ internal data class InstalledAppAuditReport(
     val inventoryComplete: Boolean = true
 ) {
     val isPartial: Boolean
-        get() = cancelled || !inventoryComplete || errorCount > 0
+        get() = cancelled || !inventoryComplete || errorCount > 0 || unclassifiedPackages > 0
 
     fun toReport(): String = buildString {
         appendLine("ÇERİ · YÜKLÜ UYGULAMA DENETİMİ")
@@ -64,7 +64,7 @@ internal data class InstalledAppAuditReport(
         appendLine("Denetlenen uygulama: ${highRiskCount + reviewCount + clearCount}")
         if (unclassifiedPackages > 0) appendLine("Paket adı çözümlenemediği için sınıflandırılamayan: $unclassifiedPackages")
         if (errorCount > 0) appendLine("Denetim hatası: $errorCount")
-        if (!inventoryComplete) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı veya eksik; bu denetim temiz kabul edilmemelidir.")
+        if (!inventoryComplete || unclassifiedPackages > 0) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı, eksik veya bazı paketler sınıflandırılamadı; bu denetim temiz kabul edilmemelidir.")
         if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
         appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
         appendLine("Doğrulanmış tehdit kararı yalnızca güvenilir tehdit listesindeki tam SHA-256 eşleşmesiyle verilir. İzin/yapılandırma puanı ve YARA inceleme sinyali tek başına tehdit hükmü değildir.")
