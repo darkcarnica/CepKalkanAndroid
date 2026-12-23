@@ -1,6 +1,12 @@
 name: Bilge Staging 30-Case Quality Test
 
 on:
+  push:
+    branches: [fix/low-ram-scan-stability]
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - ".github/workflows/bilge-staging-quality.yml"
+      - "BILGE_STAGING_QUALITY_TEST.md"
   pull_request:
     branches: [main]
     paths:
