@@ -43,9 +43,18 @@ internal data class InstalledAppAuditReport(
     val unclassifiedPackages: Int = 0,
     val inventoryComplete: Boolean = true
 ) {
+    val isPartial: Boolean
+        get() = cancelled || !inventoryComplete || errorCount > 0
+
     fun toReport(): String = buildString {
         appendLine("ÇERİ · YÜKLÜ UYGULAMA DENETİMİ")
-        appendLine(if (cancelled) "Uygulama denetimi tamamlanmadı." else "Görünür yüklü uygulama envanteri denetlendi.")
+        appendLine(
+            when {
+                cancelled -> "Uygulama denetimi tamamlanmadı."
+                isPartial -> "Uygulama denetimi tamamlandı; kapsamın bir bölümü doğrulanamadı."
+                else -> "Görünür yüklü uygulama envanteri denetlendi."
+            }
+        )
         appendLine("Android tarafından listelenen uygulama paketi: $visibleAppsCount")
         appendLine("Çeri uygulaması olarak atlanan: $ownPackageSkipped")
         appendLine("Önceden yüklenmiş sistem uygulaması olarak atlanan: $preinstalledSystemApps")
