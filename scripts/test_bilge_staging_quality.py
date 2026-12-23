@@ -52,22 +52,54 @@ def utf8() -> None:
             try: fn(encoding="utf-8",errors="backslashreplace")
             except (OSError,ValueError): pass
 
+class StagingConnectionError(RuntimeError):
+    """Temporary network/DNS failure; not a retrieval-quality failure."""
+
+
 def request_json(url: str, token: str, api_key: str|None=None,
                  payload: dict[str,Any]|None=None, timeout: int=CONNECT_TIMEOUT) -> dict[str,Any]:
     data=None if payload is None else json.dumps(payload,ensure_ascii=False).encode("utf-8")
     headers={"Accept":"application/json","Authorization":f"Bearer {token}"}
     if api_key: headers["X-Ceri-Api-Key"]=api_key
     if data is not None: headers["Content-Type"]="application/json; charset=utf-8"
-    req=urllib.request.Request(url,data=data,headers=headers,method="POST" if data is not None else "GET")
-    try:
-        with urllib.request.urlopen(req,timeout=timeout) as resp:
-            raw=resp.read()
-            if resp.status!=200: raise RuntimeError(f"HTTP {resp.status} from {url}")
-    except urllib.error.HTTPError as exc:
-        detail=exc.read(600).decode("utf-8",errors="replace")
-        raise RuntimeError(f"HTTP {exc.code} from {url}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Connection error for {url}: {exc.reason}") from exc
+
+    # Rebuild the request for each attempt. Retry only transient network/DNS and
+    # gateway/rate-limit failures; do not retry authentication or schema errors.
+    max_attempts=3
+    for attempt in range(max_attempts):
+        req=urllib.request.Request(url,data=data,headers=headers,method="POST" if data is not None else "GET")
+        try:
+            with urllib.request.urlopen(req,timeout=timeout) as resp:
+                raw=resp.read()
+                if resp.status!=200: raise RuntimeError(f"HTTP {resp.status} from {url}")
+            break
+        except urllib.error.HTTPError as exc:
+            detail=exc.read(600).decode("utf-8",errors="replace")
+            if exc.code in (429,502,503,504) and attempt < max_attempts-1:
+                delay=2 ** (attempt + 1)
+                print(f"Transient HTTP {exc.code}; {delay}s sonra yeniden deneniyor ({attempt+2}/{max_attempts}).")
+                time.sleep(delay)
+                continue
+            if exc.code in (429,502,503,504):
+                raise StagingConnectionError(f"HTTP {exc.code} transient service failure from {url}: {detail}") from exc
+            raise RuntimeError(f"HTTP {exc.code} from {url}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            if attempt < max_attempts-1:
+                delay=2 ** (attempt + 1)
+                print(f"Baglanti/DNS sorunu ({exc.reason}); {delay}s sonra yeniden deneniyor ({attempt+2}/{max_attempts}).")
+                time.sleep(delay)
+                continue
+            raise StagingConnectionError(f"Connection error for {url}: {exc.reason}") from exc
+        except (TimeoutError, ConnectionError) as exc:
+            if attempt < max_attempts-1:
+                delay=2 ** (attempt + 1)
+                print(f"Ag zaman asimi; {delay}s sonra yeniden deneniyor ({attempt+2}/{max_attempts}).")
+                time.sleep(delay)
+                continue
+            raise StagingConnectionError(f"Connection error for {url}: {exc}") from exc
+    else:
+        raise StagingConnectionError(f"Connection retries exhausted for {url}")
+
     try: value=json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError,json.JSONDecodeError) as exc: raise RuntimeError(f"Invalid UTF-8 JSON from {url}") from exc
     if not isinstance(value,dict): raise RuntimeError(f"Expected JSON object from {url}")
@@ -141,38 +173,63 @@ def main()->int:
     if not isinstance(chunks,int) or chunks<=0: raise RuntimeError(f"Bilgi indeksi boş/geçersiz: {chunks!r}")
     print(f"Health PASS: sürüm={health.get('service_version')}, chunks={chunks}, files={health.get('knowledge_files')}, reranker={health.get('reranker_status')}")
 
-    start=time.time(); outcomes=[]
+    start=time.time(); outcomes=[]; connection_interrupted=False
     for n,case in enumerate(CASES,1):
         print(f"[{n:02d}/{len(CASES)}] {case['id']} {case['area']}…")
         try:
             response=request_json(BASE_URL+"/search",token,key,{"query":case["query"],"top_k":TOP_K},SEARCH_TIMEOUT)
             outcome=evaluate(case,response)
+        except StagingConnectionError as exc:
+            outcome={"id":case["id"],"area":case["area"],"status":"SKIPPED",
+                     "reason":str(exc)[:700],"skip_reason":"temporary_network_or_dns_failure"}
+            connection_interrupted=True
         except Exception as exc:
             outcome={"id":case["id"],"area":case["area"],"status":"FAIL","reason":str(exc)[:700]}
         outcomes.append(outcome)
         print(f"  {outcome['status']}: {outcome.get('reason','')} (similarity={outcome.get('max_similarity')})")
+
+        if outcome["status"]=="SKIPPED":
+            print("NETWORK STOP: Staging DNS/network is unavailable after retries; remaining cases will be SKIPPED, not FAIL.")
+            break
         # A 401 is a credential/configuration failure, not a retrieval miss.
         # Stop immediately instead of sending the same invalid key 30 times.
         if outcome["status"] == "FAIL" and "HTTP 401" in outcome.get("reason", ""):
             print("AUTH STOP: Staging rejected CERI_STAGING_API_KEY; remaining cases skipped.")
             break
 
-    final_health=request_json(BASE_URL+"/health",token)
-    summary={"total":len(CASES),"attempted":len(outcomes),"skipped":len(CASES)-len(outcomes),
+    final_health=None
+    final_health_error=None
+    try:
+        final_health=request_json(BASE_URL+"/health",token)
+    except StagingConnectionError as exc:
+        final_health_error=str(exc)
+        connection_interrupted=True
+
+    skipped_count=len(CASES)-sum(1 for x in outcomes if x["status"]!="SKIPPED")
+    attempted_count=len(outcomes)-sum(1 for x in outcomes if x["status"]=="SKIPPED")
+    summary={"total":len(CASES),"attempted":attempted_count,"skipped":skipped_count,
              "pass":sum(x["status"]=="PASS" for x in outcomes),
              "review":sum(x["status"]=="REVIEW" for x in outcomes),"fail":sum(x["status"]=="FAIL" for x in outcomes)}
     report={"created_at":datetime.now(timezone.utc).isoformat(),"base_url":BASE_URL,
             "service_version":health.get("service_version"),
             "initial_health":{"indexed_chunks":chunks,"knowledge_files":health.get("knowledge_files"),
                               "reranker_enabled":health.get("reranker_enabled"),"reranker_status":health.get("reranker_status")},
-            "final_health":{"model_loaded":final_health.get("model_loaded"),"indexed_chunks":final_health.get("indexed_chunks"),
-                            "reranker_status":final_health.get("reranker_status")},
+            "final_health":({"model_loaded":final_health.get("model_loaded"),"indexed_chunks":final_health.get("indexed_chunks"),
+                             "reranker_status":final_health.get("reranker_status")} if final_health is not None
+                            else {"available":False,"error":final_health_error}),
             "duration_seconds":round(time.time()-start,2),"summary":summary,"cases":outcomes,
-            "interpretation":"PASS means retrieval evidence met basic checks. REVIEW requires human inspection of retrieval/corpus/abstention. This is not an answer-generation test and does not prove malware-verdict accuracy."}
+            "unrun_case_ids":[case["id"] for case in CASES if case["id"] not in {x["id"] for x in outcomes}],
+            "connection_interrupted":connection_interrupted,
+            "interpretation":"PASS means retrieval evidence met basic checks. REVIEW requires human inspection of retrieval/corpus/abstention. SKIPPED means the query was not evaluated due to network/DNS unavailability. This is not an answer-generation test and does not prove malware-verdict accuracy."}
     report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
     write_report(report,report_path)
     print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL, {summary['skipped']} SKIPPED / {summary['total']} planned. Rapor: {report_path}")
-    if final_health.get("model_loaded") is not True: print("WARNING: son health model_loaded=true döndürmedi.")
+    if final_health is None:
+        print(f"WARNING: final health not reachable: {final_health_error}")
+    elif final_health.get("model_loaded") is not True:
+        print("WARNING: son health model_loaded=true döndürmedi.")
+    if connection_interrupted:
+        return 2
     return 1 if summary["fail"] else 0
 
 if __name__=="__main__":
