@@ -42,4 +42,47 @@ class InstalledAppAuditReportTest {
         assertFalse(text.contains("3 temiz uygulama"))
         assertFalse(text.contains("bulunmadı"))
     }
+    @Test
+    fun reportExplainsVisibleInventoryAndEverySkipCategory() {
+        val report = InstalledAppAuditReport(
+            totalApps = 4,
+            highRiskCount = 0,
+            reviewCount = 2,
+            clearCount = 2,
+            errorCount = 0,
+            elapsedMillis = 25,
+            findings = emptyList(),
+            preinstalledSystemApps = 435,
+            storeInstalledAppsSkipped = 40,
+            samsungUpdatedAppsSkipped = 2,
+            visibleAppsCount = 482,
+            ownPackageSkipped = 1
+        ).toReport()
+
+        assertTrue(report.contains("Android tarafından listelenen uygulama paketi: 482"))
+        assertTrue(report.contains("Önceden yüklenmiş sistem uygulaması olarak atlanan: 435"))
+        assertTrue(report.contains("Güvenilir mağaza kaynağı nedeniyle atlanan: 40"))
+        assertTrue(report.contains("Doğrulanmış Samsung güncellemesi nedeniyle atlanan: 2"))
+        assertTrue(report.contains("Denetim için uygun kullanıcı uygulaması: 4"))
+        assertTrue(report.contains("Denetlenen uygulama: 4"))
+    }
+
+    @Test
+    fun unavailableInventoryIsExplicitlyNotClean() {
+        val report = InstalledAppAuditReport(
+            totalApps = 0,
+            highRiskCount = 0,
+            reviewCount = 0,
+            clearCount = 0,
+            errorCount = 1,
+            elapsedMillis = 25,
+            findings = emptyList(),
+            visibleAppsCount = 0,
+            inventoryComplete = false
+        ).toReport()
+
+        assertTrue(report.contains("KAPSAM UYARISI"))
+        assertTrue(report.contains("temiz kabul edilmemelidir"))
+    }
+
 }
