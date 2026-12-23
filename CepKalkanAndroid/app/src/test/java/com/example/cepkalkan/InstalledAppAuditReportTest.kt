@@ -85,4 +85,22 @@ class InstalledAppAuditReportTest {
         assertTrue(report.contains("temiz kabul edilmemelidir"))
     }
 
+    @Test
+    fun perPackageAuditErrorsMakeTheAuditPartial() {
+        val report = InstalledAppAuditReport(
+            totalApps = 4,
+            highRiskCount = 0,
+            reviewCount = 1,
+            clearCount = 3,
+            errorCount = 2,
+            elapsedMillis = 25,
+            findings = emptyList(),
+            visibleAppsCount = 6
+        )
+
+        assertTrue(report.isPartial)
+        assertTrue(report.toReport().contains("kapsamın bir bölümü doğrulanamadı"))
+        assertTrue(report.toReport().contains("Denetim hatası: 2"))
+    }
+
 }
