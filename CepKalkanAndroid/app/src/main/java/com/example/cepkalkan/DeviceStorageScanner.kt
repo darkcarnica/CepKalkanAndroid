@@ -127,7 +127,7 @@ data class DeviceScanSummary(
         appendLine("Tarama sırasında değişen dosya: $changedFileErrors")
         appendLine("Diğer sınıflandırılmış okuma hatası: $otherReadErrors")
         appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
-        if (findings.size >= MAX_FINDINGS) appendLine("Not: Ayrıntı listesi ilk $MAX_FINDINGS bulguyla sınırlandırıldı; sayaçlar toplamı gösterir.")
+        if (findings.size >= MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
             appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
@@ -588,8 +588,8 @@ object DeviceStorageScanner {
                     fileFingerprint(Os.stat(pending.file.absolutePath))
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
-                    recordReadError()
-                        addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
+                    recordReadError(fileChanged = true)
+                    addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
                 cache.put(pending.pathKey, afterFingerprint, hash)
@@ -619,8 +619,8 @@ object DeviceStorageScanner {
                 addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
             } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
-                    recordReadError()
-                        addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
+                    recordReadError(error)
+                    addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
         }
@@ -681,8 +681,8 @@ object DeviceStorageScanner {
                     fileFingerprint(Os.stat(file.absolutePath))
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
-                    recordReadError()
-                        addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
+                    recordReadError(fileChanged = true)
+                    addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
                 cacheHits++
