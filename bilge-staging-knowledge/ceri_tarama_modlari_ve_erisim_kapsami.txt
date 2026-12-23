@@ -1,6 +1,14 @@
 ÇERİ HIZLI / DERİN TARAMA, KAYNAK POLİTİKASI VE ERİŞİM KAPSAMI
 Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 mevcut kod davranışı. Bu belge her Android sürümü ve üretici cihazında bütün dosyalara erişilebildiği iddiasını içermez.
 
+
+ÖNEMLİ — ANDROID/DATA VE ANDROID/OBB ERİŞİM KISITLARI (B24)
+
+Android/data ve Android/obb dizinleri, özellikle Android 11 / API 30 ve sonraki sürümlerde, Storage Access Framework (SAF) üzerinden kullanıcı tarafından seçilmek istendiğinde işletim sistemi kısıtlamalarına tabidir. Uygulama bu dizinlerin tüm alt dosyalarını normal ortak depolama gibi serbestçe okuyabildiğini varsaymamalıdır. Başka uygulamaların dahili özel veri sandbox alanları da normal bir uygulamaya açık değildir.
+
+Çeri'nin tarama kapsamı yalnızca Android'in uygulamaya gerçekten erişim verdiği dosya ve APK kaynaklarıyla sınırlıdır. Android/data veya Android/obb altındaki bir dosya işletim sistemi tarafından engellendiği için okunamıyorsa, o dosya taranmış ya da temiz doğrulanmış sayılmaz. Rapor bu durumu erişim/kapsam kısıtlaması olarak göstermeli; erişilemeyen dosyalar nedeniyle tarama kapsamı kısmi ise bunu kullanıcıya açıkça bildirmelidir. Bu kısıtlama tek başına dosyanın zararlı olduğu anlamına da gelmez.
+
+
 1. HIZLI TARAMA (QUICK)
 
 Hızlı tarama rutin kontrol için riskli ve çalıştırılabilir olabilecek dosyalara öncelik verir. Mevcut ScanPolicy öncelikli klasörleri Download, Documents ve Android/media olarak tanımlar; DCIM, Pictures, Movies, Music, Podcasts, Recordings ve thumbnail klasörlerini rutin hızlı dizin dolaşımından çıkarır. APK, APKS, XAPK, DEX, JAR, script, yürütülebilir dosya, arşiv ve belge biçimleri gibi seçilmiş uzantılar önceliklidir.
