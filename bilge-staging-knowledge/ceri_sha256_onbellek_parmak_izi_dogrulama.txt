@@ -10,7 +10,7 @@ Kalıcı SQLite SHA-256 önbelleği yalnızca HIZLI (QUICK) taramada bir perform
 - Dosya boyutu (st_size)
 - Son değiştirilme zamanı (mtime)
 - Dosya inode değeri (st_ino)
-- Oluşturma/değişiklik metadata zamanı olarak kullanılan ctime (st_ctime)
+- Dosya sistemi metadata durumunun son değişiklik zamanı olan ctime (st_ctime; oluşturulma zamanı değildir)
 Parmak izi kodda bu alanların birleştirilmiş değeridir: size | modifiedMillis | inode | ctime. Android API 27 ve üzerindeki cihazlarda mtime saniye ve nanosaniye bilgisinden milisaniyeye çevrilir; daha eski API seviyelerinde saniye hassasiyeti kullanılır.
 
 3. PARMAK İZİ DEĞİŞİRSE ESKİ HASH NE OLUR?
