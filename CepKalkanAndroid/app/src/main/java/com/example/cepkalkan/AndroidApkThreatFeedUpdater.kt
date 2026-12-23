@@ -15,7 +15,7 @@ data class AndroidApkThreatFeedUpdateResult(
 object AndroidApkThreatFeedUpdater {
     const val SOURCE_NAME = "MalwareBazaar Community API (abuse.ch)"
     const val FEED_URL =
-        "https://raw.githubusercontent.com/darkcarnica/CepKalkanAndroid/main/threat-feed/android-apk-sha256.txt"
+        "https://raw.githubusercontent.com/darkcarnica/CepKalkanAndroid/ceri-threat-feed/threat-feed/android-apk-sha256.txt"
 
     @Throws(IOException::class)
     fun update(context: Context): AndroidApkThreatFeedUpdateResult {
