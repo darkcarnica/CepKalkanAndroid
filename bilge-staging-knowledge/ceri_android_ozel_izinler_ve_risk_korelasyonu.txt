@@ -1,0 +1,62 @@
+ÇERI ANDROID ÖZEL İZİNLERİ, HİZMETLER VE RİSK KORELASYONU
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 üzerindeki mevcut risk politikası. Bu belge tek başına bir uygulamaya zararlı hükmü vermek için kullanılamaz.
+
+1. ERİŞİLEBİLİRLİK HİZMETİ (ACCESSIBILITY SERVICE)
+
+Android AccessibilityService, erişilebilirlik hizmetidir. Engelli kullanıcıların cihazı ve uygulamaları kullanmasına yardımcı olmak için tasarlanmıştır. Sistem, kullanıcının Ayarlar üzerinden hizmeti açıkça etkinleştirmesinden sonra hizmete bağlanır. Hizmet, yapılandırmasına bağlı olarak arayüz olaylarını alabilir ve etkin pencerenin içeriğini sorgulama yeteneği isteyebilir.
+
+Bir APK'de android.permission.BIND_ACCESSIBILITY_SERVICE izniyle korunan bir AccessibilityService tanımı bulunması tek başına zararlı yazılım kanıtı değildir. Önce uygulamanın temel amacı, hizmetin hangi olayları istediği, etkin pencere içeriğine erişip erişmediği, hangi uygulamalarla etkileştiği, kullanıcıya açıklanan işlev ve diğer bağımsız göstergeler incelenmelidir.
+
+Erişilebilirlik hizmeti uygulamanın amacıyla ilgisiz görünüyorsa veya SMS, arama kayıtları, ekran üstü pencere ya da uygulama yükleme yetenekleriyle birlikteyse daha dikkatli inceleme gerekir. Yalnızca hizmetin varlığından kesin zararlılık sonucu çıkarılmaz.
+
+2. EKRAN ÜSTÜ PENCERE / OVERLAY
+
+android.permission.SYSTEM_ALERT_WINDOW, uygulamanın diğer uygulamaların üzerinde pencere göstermesine izin veren özel erişimdir. Android 6 / API 23 ve üstünü hedefleyen uygulamalarda kullanıcı bu erişimi sistem ayarlarından ayrıca vermelidir.
+
+Overlay; erişilebilirlik araçları, sohbet balonları veya meşru yardımcı arayüzler gibi amaçlarla kullanılabilir. Bununla birlikte sahte giriş penceresi, ekranı örtme veya kullanıcıyı yanıltma gibi kötüye kullanım riskleri de vardır. Uygulamanın ana işlevi ve gerçek davranışıyla ilişkisi incelenmelidir. Tek başına overlay izni zararlı yazılım kanıtı değildir.
+
+3. MİKROFON, KAMERA VE KONUM
+
+RECORD_AUDIO mikrofon, CAMERA kamera, ACCESS_FINE_LOCATION ve ACCESS_COARSE_LOCATION konum erişimiyle ilgilidir. Bu izinler hassas kabul edilir. İzinleri değerlendirirken uygulamanın temel işlevi, iznin hangi kullanıcı eyleminde istendiği, gerçekten kullanılıp kullanılmadığı, kitaplık bağımlılıkları ve uygulamanın veri aktarım davranışı dikkate alınmalıdır.
+
+Mevcut Çeri 1.4.4 PR #21 AppRiskPolicy kodunda mikrofon, kamera ve konum izinlerinin her biri birer risk göstergesi olarak puanlanır. Bu puanlar tek başına HIGH veya doğrulanmış tehdit hükmü oluşturmaz. Birden fazla bağımsız sinyal ve gerekli ek bağlam gerekir.
+
+4. BİLDİRİM DİNLEYİCİSİ (NOTIFICATION LISTENER)
+
+NotificationListenerService, sistemden yeni bildirim yayımlandığında, kaldırıldığında veya sıralaması değiştiğinde bildirim olaylarını alan hizmettir. Android'de BIND_NOTIFICATION_LISTENER_SERVICE, hizmetin yalnızca sistem tarafından bağlanmasını sağlayan imza düzeyinde bir korumadır. Kullanıcı bildirim erişimini sistem ayarlarında ayrıca onaylar.
+
+Bildirim dinleyicileri akıllı saat, bildirim yönetimi, otomasyon ve erişilebilirlik gibi meşru özelliklerde kullanılabilir. Bildirim metinleri kişisel bilgi ve tek kullanımlık doğrulama kodları içerebileceğinden gizlilik açısından hassastır. Çeri değerlendirmesinde hizmetin varlığı tek başına zararlı hükmü değildir; hizmetin uygulama amacıyla uyumu, talep ettiği kapsam ve diğer göstergeler incelenmelidir.
+
+5. SMS VE ÖNYÜKLEME ALICISI BİRLİKTE BULUNDUĞUNDA
+
+RECEIVE_BOOT_COMPLETED, cihaz yeniden başlatıldıktan sonra planlanmış veya sürekli bir işlevi yeniden kurmak için meşru uygulamalarca kullanılabilir. SMS izinleri de SMS istemcileri ve mesajlaşma uygulamalarında meşru olabilir. Bu yeteneklerin aynı APK'de bulunması tek başına HIGH veya kesin zararlı hükmü değildir.
+
+Mevcut Çeri AppRiskPolicy içinde RECEIVE_BOOT_COMPLETED tek başına puanlanan bir yüksek risk sinyali değildir. SMS ve önyükleme örüntüsü, uygulamanın temel işlevi, izin gerekçesi ve diğer bağımsız göstergelerle birlikte incelenir. Çeri'nin YARA-X korelasyon öz-testindeki Android yetenek kombinasyon kuralları review seviyesinde kalmalıdır; EICAR öz-test göstergesi test seviyesindedir.
+
+6. ÇERİ 1.4.4 ADAYINDAKİ RİSK POLİTİKASI
+
+PR #21 dalındaki mevcut AppRiskPolicy şu beyan edilmiş göstergeleri puanlar:
+- SMS okuma/alma/gönderme yeteneği: 3 puan.
+- Arama kayıtlarına erişim: 2 puan.
+- Başka uygulama paketi yükleme isteği: 2 puan.
+- SYSTEM_ALERT_WINDOW ekran üstü pencere izni: 2 puan.
+- AccessibilityService tanımı: 3 puan.
+- Debuggable işareti: 3 puan.
+- Test-only işareti: 2 puan.
+- Eski hedef API seviyesi (1–27): 2 puan.
+- Beş veya daha fazla dışa açık ve izin koruması olmayan bileşen: 1 puan.
+- Kişiler, mikrofon, kamera veya konum izinleri: her kategori için 1 puan.
+
+HIGH sınıfı yalnızca puanın en az 6, sinyal sayısının en az 2 olması ve ayrıca yüksek güvenli kombinasyon koşulunun sağlanmasıyla verilir. Bu kombinasyon; AccessibilityService ile SMS/arama kaydı/overlay/paket yükleme yeteneklerinden en az birinin birlikte bulunması, debug veya test-only bağlamında bu yüksek etkili yeteneklerden birinin bulunması ya da SMS + arama kaydı + overlay, SMS + paket yükleme + overlay veya arama kaydı + paket yükleme + overlay kombinasyonlarından biridir.
+
+En az 5 puan ve en az 2 sinyal olup yüksek güvenli kombinasyon bulunmuyorsa sonuç REVIEW olur. Diğer durumlar bu politika açısından CLEAR kalır. CLEAR, uygulamanın mutlak güvenli olduğu garantisi değildir. Puanlama yalnızca teknik inceleme önceliğini belirler; doğrulanmış tehdit kararı değildir.
+
+Birbirine bağlı izinler veya aynı kaynaktan türeyen birden fazla gösterge bağımsız kanıt gibi sayılmamalıdır. Tek bir izin, tek bir hizmet, önyükleme alıcısı, YARA eşleşmesi veya exported bileşen sayısı tek başına zararlı yazılım hükmü vermek için yeterli değildir.
+
+KAYNAKLAR
+https://developer.android.com/reference/android/accessibilityservice/AccessibilityService
+https://developer.android.com/reference/android/Manifest.permission#SYSTEM_ALERT_WINDOW
+https://developer.android.com/guide/topics/permissions/overview
+https://developer.android.com/reference/android/service/notification/NotificationListenerService
+https://developer.android.com/reference/android/Manifest.permission#BIND_NOTIFICATION_LISTENER_SERVICE
+Çeri uygulama politikası: CepKalkanAndroid PR #21, AppRiskPolicy.kt ve YaraNativeEngine.kt.
