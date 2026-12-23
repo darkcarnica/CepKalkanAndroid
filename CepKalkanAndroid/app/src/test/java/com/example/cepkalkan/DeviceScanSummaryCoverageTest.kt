@@ -8,6 +8,10 @@ class DeviceScanSummaryCoverageTest {
     private fun summary(
         readErrors: Int = 0,
         directoryAccessErrors: Int = 0,
+        accessDeniedErrors: Int = 0,
+        ioReadErrors: Int = 0,
+        changedFileErrors: Int = 0,
+        otherReadErrors: Int = 0,
         storageInventoryComplete: Boolean = true
     ) = DeviceScanSummary(
         mode = DeviceScanMode.DEEP,
@@ -34,7 +38,11 @@ class DeviceScanSummaryCoverageTest {
         storageVolumes = listOf("Dahili depolama"),
         cancelled = false,
         findings = emptyList(),
-        directoryAccessErrors = directoryAccessErrors
+        directoryAccessErrors = directoryAccessErrors,
+        accessDeniedErrors = accessDeniedErrors,
+        ioReadErrors = ioReadErrors,
+        changedFileErrors = changedFileErrors,
+        otherReadErrors = otherReadErrors
     )
 
     @Test
@@ -44,7 +52,7 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(result.isPartial)
         assertTrue(result.storageInventoryComplete)
         assertFalse(result.report().contains("KAPSAM UYARISI: Android'in erişime açtığı dosya ağacının tamamı dolaşılamadı."))
-        assertTrue(result.report().contains("Dosya/metadata okuma hatası: 3"))
+        assertTrue(result.report().contains("Toplam dosya/metadata hatası: 3"))
         assertTrue(result.report().contains("Klasör dolaşımı/erişim hatası: 0"))
     }
 
@@ -56,4 +64,21 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(result.report().contains("Klasör dolaşımı/erişim hatası: 2"))
         assertTrue(result.report().contains("KAPSAM UYARISI: Android'in erişime açtığı dosya ağacının tamamı dolaşılamadı."))
     }
+    @Test
+    fun reportSeparatesReadFailureCategories() {
+        val result = summary(
+            readErrors = 5,
+            accessDeniedErrors = 1,
+            ioReadErrors = 2,
+            changedFileErrors = 1,
+            otherReadErrors = 1
+        )
+
+        val report = result.report()
+        assertTrue(report.contains("İzin reddi: 1"))
+        assertTrue(report.contains("G/Ç (I/O) hatası: 2"))
+        assertTrue(report.contains("Tarama sırasında değişen dosya: 1"))
+        assertTrue(report.contains("Diğer sınıflandırılmış okuma hatası: 1"))
+    }
+
 }
