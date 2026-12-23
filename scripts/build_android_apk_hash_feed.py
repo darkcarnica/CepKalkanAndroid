@@ -130,7 +130,7 @@ def render_feed(hashes: set[str], generated_at: dt.datetime) -> str:
         *sorted(hashes),
         "",
     ]
-    return "\\n".join(body)
+    return "\n".join(body)
 
 
 def main() -> int:
