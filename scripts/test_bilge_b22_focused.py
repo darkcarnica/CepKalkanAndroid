@@ -47,8 +47,10 @@ def main() -> int:
             "reranker_status": health.get("reranker_status"),
         },
     )
-    if health.get("status") != "ok":
-        raise RuntimeError(f"Staging health status ok değil: {health.get('status')!r}")
+    if health.get("status") not in ("ok", "needs_model_load"):
+        raise RuntimeError(f"Staging health status kullanılabilir değil: {health.get('status')!r}")
+    if health.get("model_loaded") is not True:
+        print("Bilge modeli henüz yüklü değil; ilk B22 sorgusu soğuk başlangıç süresi içerebilir.")
 
     all_results = []
     responses = []
