@@ -25,8 +25,8 @@ jobs:
       - name: Validate Staging credentials are configured
         shell: bash
         env:
-          HF_STAGING_READ_TOKEN: \${{ secrets.HF_STAGING_READ_TOKEN }}
-          CERI_STAGING_API_KEY: \${{ secrets.CERI_STAGING_API_KEY }}
+          HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
         run: |
           set -euo pipefail
           test -n "$HF_STAGING_READ_TOKEN" || { echo "::error::Add repository secret HF_STAGING_READ_TOKEN."; exit 1; }
@@ -34,8 +34,8 @@ jobs:
       - name: Run Bilge Staging quality suite
         shell: bash
         env:
-          HF_STAGING_READ_TOKEN: \${{ secrets.HF_STAGING_READ_TOKEN }}
-          CERI_STAGING_API_KEY: \${{ secrets.CERI_STAGING_API_KEY }}
+          HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
           PYTHONIOENCODING: utf-8
           BILGE_REPORT_PATH: bilge-staging-quality-report.json
         run: python3 -X utf8 scripts/test_bilge_staging_quality.py
