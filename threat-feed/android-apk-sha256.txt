@@ -2,7 +2,7 @@
 # Source: MalwareBazaar Community API (abuse.ch)
 # Scope: exact file_type=apk records first seen within the last 14 days
 # API query: get_file_type; maximum 1,000 source records
-# Generated: 2026-12-23T14:48:56Z
+# Generated: 2026-12-23T14:49:12Z
 # SHA-256 count: 100
 003d69cf5e5f7495d44a6ca1bb103d185b949da3a3caa2100b959a83099845b5
 024025bc9af3c85ed3791084780780585d828ad033fe2c38c4a6088ee8a2f034
