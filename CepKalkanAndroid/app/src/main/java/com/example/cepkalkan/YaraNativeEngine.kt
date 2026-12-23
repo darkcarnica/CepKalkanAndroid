@@ -242,7 +242,9 @@ internal object YaraNativeEngine {
         var bytes: Long = 0L,
         var scannedEntries: Int = 0,
         var unreadableEntries: Int = 0,
+        var unsupportedEntries: Int = 0,
         var oversizedEntries: Int = 0,
+        var depthLimitedEntries: Int = 0,
         var depthLimitReached: Boolean = false,
         var expandedLimitReached: Boolean = false,
         var temporaryStorageLimitReached: Boolean = false,
@@ -503,7 +505,7 @@ internal object YaraNativeEngine {
         if (depth > MAX_ARCHIVE_DEPTH) {
             budget.depthLimitReached = true
             budget.limited = true
-            budget.unreadableEntries++
+            budget.depthLimitedEntries++
             return null
         }
         try {
@@ -582,7 +584,7 @@ internal object YaraNativeEngine {
                         if (temp.extension.lowercase() in unsupportedArchiveExtensions) {
                             // Detect what is visible in the packed container, but do not call it fully inspected.
                             budget.limited = true
-                            budget.unreadableEntries++
+                            budget.unsupportedEntries++
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
@@ -599,7 +601,7 @@ internal object YaraNativeEngine {
                             } else {
                                 budget.depthLimitReached = true
                                 budget.limited = true
-                                budget.unreadableEntries++
+                                budget.depthLimitedEntries++
                             }
                         } else {
                             budget.bytes += written
@@ -625,8 +627,14 @@ internal object YaraNativeEngine {
         if (budget.unreadableEntries > 0) {
             reasons += "${budget.unreadableEntries} şifreli/bozuk/okunamayan arşiv girdisi açılamadı"
         }
+        if (budget.unsupportedEntries > 0) {
+            reasons += "${budget.unsupportedEntries} desteklenmeyen arşiv biçimli girdi yalnızca ham bayt düzeyinde incelendi"
+        }
         if (budget.oversizedEntries > 0) {
             reasons += "${budget.oversizedEntries} girdi tekil güvenli açma sınırını aştı"
+        }
+        if (budget.depthLimitedEntries > 0) {
+            reasons += "${budget.depthLimitedEntries} iç içe arşiv girdisi derinlik sınırı nedeniyle açılamadı"
         }
         if (budget.expandedLimitReached) {
             reasons += "toplam genişletilmiş veri sınırına ulaşıldı"
