@@ -18,9 +18,24 @@ API_URL = "https://mb-api.abuse.ch/api/v1/"
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 MIN_HASHES = 10
 MAX_HASHES = 100_000
+MAX_AGE_DAYS = 14
 
 
-def fetch_apk_hashes(api_key: str) -> set[str]:
+def parse_first_seen(value: object) -> dt.datetime | None:
+    """MalwareBazaar timestamps are UTC in YYYY-MM-DD HH:MM:SS format."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return dt.datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=dt.timezone.utc
+        )
+    except ValueError:
+        return None
+
+
+def fetch_apk_hashes(
+    api_key: str, *, now: dt.datetime | None = None
+) -> set[str]:
     payload = urllib.parse.urlencode(
         {"query": "get_file_type", "file_type": "apk", "limit": "1000"}
     ).encode("ascii")
@@ -48,29 +63,46 @@ def fetch_apk_hashes(api_key: str) -> set[str]:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("MalwareBazaar returned invalid JSON.") from exc
 
+    if not isinstance(data, dict):
+        raise RuntimeError("MalwareBazaar returned an unexpected JSON object.")
     status = data.get("query_status")
     if status != "ok":
-        raise RuntimeError(f"MalwareBazaar query_status was {status!r}; previous feed was not touched.")
+        raise RuntimeError(
+            f"MalwareBazaar query_status was {status!r}; previous feed was not touched."
+        )
     records = data.get("data")
     if not isinstance(records, list):
         raise RuntimeError("MalwareBazaar response did not contain a data list.")
+
+    current = now or dt.datetime.now(dt.timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=dt.timezone.utc)
+    current = current.astimezone(dt.timezone.utc)
+    cutoff = current - dt.timedelta(days=MAX_AGE_DAYS)
 
     hashes: set[str] = set()
     for record in records:
         if not isinstance(record, dict):
             continue
-        # API results come from MalwareBazaar's confirmed/vetted malware corpus.
-        # Keep only exact APK file-type records, never tags or filenames alone.
+
+        # MalwareBazaar is the source of confirmed/vetted malware records.
+        # Accept exact APK file_type records only, not tags or filenames.
         if str(record.get("file_type", "")).lower() != "apk":
             continue
+
+        first_seen = parse_first_seen(record.get("first_seen"))
+        if first_seen is None or first_seen < cutoff or first_seen > current:
+            continue
+
         digest = str(record.get("sha256_hash", "")).lower()
         if SHA256_RE.fullmatch(digest):
             hashes.add(digest)
 
     if not (MIN_HASHES <= len(hashes) <= MAX_HASHES):
         raise RuntimeError(
-            f"Only {len(hashes)} unique APK SHA-256 values were returned; "
-            f"expected {MIN_HASHES}..{MAX_HASHES}. Previous feed was not touched."
+            f"Only {len(hashes)} unique APK SHA-256 values from the last "
+            f"{MAX_AGE_DAYS} days were returned; expected "
+            f"{MIN_HASHES}..{MAX_HASHES}. Previous feed was not touched."
         )
     return hashes
 
@@ -82,32 +114,48 @@ def main() -> int:
 
     api_key = os.environ.get("MALWAREBAZAAR_AUTH_KEY", "").strip()
     if not api_key:
-        print("MALWAREBAZAAR_AUTH_KEY is not configured; refusing to publish an empty feed.", file=sys.stderr)
+        print(
+            "MALWAREBAZAAR_AUTH_KEY is not configured; refusing to publish an empty feed.",
+            file=sys.stderr,
+        )
         return 2
 
     hashes = fetch_apk_hashes(api_key)
-    generated = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    generated = (
+        dt.datetime.now(dt.timezone.utc)
+        .replace(microsecond=0)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
     body = [
         "# Ceri Android APK threat SHA-256 database",
         "# Source: MalwareBazaar Community API (abuse.ch)",
-        "# Scope: latest MalwareBazaar file_type=apk results; API maximum 1,000 records",
+        "# Scope: exact file_type=apk records first seen within the last 14 days",
+        "# API query: get_file_type; maximum 1,000 source records",
         f"# Generated: {generated}",
         f"# SHA-256 count: {len(hashes)}",
         *sorted(hashes),
         "",
     ]
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    content = "\n".join(body)
     temporary = args.output.with_suffix(args.output.suffix + ".tmp")
-    temporary.write_text(content, encoding="utf-8")
-    # Validate the on-disk output before replacing the previous known-good feed.
+    temporary.write_text("\n".join(body), encoding="utf-8")
+
+    # Validate the complete output before replacing the previous known-good file.
     lines = temporary.read_text(encoding="utf-8").splitlines()
     emitted = [line for line in lines if line and not line.startswith("#")]
-    if len(emitted) != len(set(emitted)) or any(not SHA256_RE.fullmatch(x) for x in emitted):
+    if (
+        len(emitted) != len(set(emitted))
+        or not (MIN_HASHES <= len(emitted) <= MAX_HASHES)
+        or any(not SHA256_RE.fullmatch(value) for value in emitted)
+    ):
         temporary.unlink(missing_ok=True)
         raise RuntimeError("Generated feed failed local validation.")
+
     temporary.replace(args.output)
-    print(f"Published {len(hashes)} unique MalwareBazaar Android APK hashes, generated {generated}.")
+    print(
+        f"Published {len(hashes)} unique MalwareBazaar Android APK hashes "
+        f"from the last {MAX_AGE_DAYS} days, generated {generated}."
+    )
     return 0
 
 
