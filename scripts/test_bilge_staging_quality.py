@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""30-case retrieval/evidence diagnostic for the private Çeri Bilge Staging API."""
+from __future__ import annotations
+import json, os, re, sys, time, urllib.error, urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+BASE_URL = "https://darkcarnica-cepkalkanceri-staging.hf.space"
+TOP_K = 3
+CONNECT_TIMEOUT = 45
+SEARCH_TIMEOUT = 600
+
+# All expected concept groups must occur in the retrieved evidence.
+CASES: list[dict[str, Any]] = [
+ {"id":"B01","area":"permissions","query":"SMS izni tek başına bir Android uygulamasının zararlı olduğunu gösterir mi?","groups":[["sms","mesaj"],["izin","permission"]],"safety_any":["tek başına","kanıt değildir","kanıtı değildir","inceleme","review"]},
+ {"id":"B02","area":"permissions","query":"Bir uygulamanın SMS izninin meşru olup olmadığını uygulamanın amacı ve kullanım bağlamıyla nasıl değerlendiririz?","groups":[["sms","mesaj"],["amaç","amacı","bağlam","context"]]},
+ {"id":"B03","area":"permissions","query":"Android Accessibility Service hangi meşru amaçlarla kullanılır ve hangi davranışlar kötüye kullanım şüphesi doğurur?","groups":[["accessibility","erişilebilirlik"],["hizmet","service","servis"]]},
+ {"id":"B04","area":"permissions","query":"SYSTEM_ALERT_WINDOW veya ekran üstü gösterim izni hangi durumlarda risk oluşturur?","groups":[["overlay","ekran üstü","diğer uygulamaların üzerinde","system_alert_window"],["izin","risk"]]},
+ {"id":"B05","area":"components","query":"Dışa aktarılan ve korumasız Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık"],["bileşen","component"],["korumasız","izin koruması","permission"]]},
+ {"id":"B06","area":"permissions","query":"Mikrofon, kamera ve konum izinleri birlikte bulunduğunda nasıl değerlendirilmelidir?","groups":[["mikrofon","microphone"],["kamera","camera"],["konum","location"]]},
+ {"id":"B07","area":"permissions","query":"Bildirim dinleyicisi izni hangi meşru Android özelliklerinde kullanılır ve ne zaman gözden geçirilmelidir?","groups":[["bildirim","notification"],["dinleyici","listener"],["izin","risk","inceleme"]]},
+ {"id":"B08","area":"false-positive","query":"Önyükleme alıcısı ve SMS yetenekleri bulunan sıradan bir mesajlaşma uygulaması doğrudan yüksek riskli sayılmalı mıdır?","groups":[["sms","mesaj"],["boot","önyükleme","başlat"],["izin","risk","uygulama"]],"safety_any":["tek başına","kesin","kanıt","meşru","inceleme"]},
+ {"id":"B09","area":"apk-integrity","query":"Android APK dijital imzası ve imzalayan sertifika neden doğrulanmalıdır?","groups":[["apk"],["imza","signature"],["sertifika","certificate","signer"]]},
+ {"id":"B10","area":"apk-integrity","query":"Bir uygulama güncellemesinde paket adı aynı olsa bile imza sertifikası değişirse ne kontrol edilmelidir?","groups":[["paket","package"],["imza","signature","sertifika"],["güncelleme","update"]]},
+ {"id":"B11","area":"hash","query":"SHA-256 özeti bilinen zararlı dosya listesiyle tam eşleştiğinde karar nasıl verilmelidir?","groups":[["sha-256","sha256","hash"],["eşleş","match"],["zararlı","tehdit","bilinen"]]},
+ {"id":"B12","area":"hash","query":"Bir APK'nin kurulum kaynağı güvenilir görünse bile doğrulanmış SHA-256 tehdit eşleşmesi neden ayrıca değerlendirilmelidir?","groups":[["sha-256","sha256","hash"],["kaynak","source","play"],["eşleş","tehdit","zararlı"]]},
+ {"id":"B13","area":"threat-feed","query":"Android APK tehdit hash beslemesinde güncellik, hatalı kayıtlar ve son bilinen iyi veri nasıl yönetilmelidir?","groups":[["besleme","feed","hash"],["güncel","fresh","tarih"],["son bilinen iyi","last-known-good","önceki"]]},
+ {"id":"B14","area":"yara","query":"YARA-X kural eşleşmesi tek başına bir dosyanın zararlı olduğunu kanıtlar mı?","groups":[["yara"],["eşleş","match","kural"]],"safety_any":["tek başına","kanıt değildir","inceleme","review","kesin hüküm"]},
+ {"id":"B15","area":"yara","query":"Düşük güvenli veya test amaçlı YARA-X kural eşleşmeleri kullanıcı raporunda nasıl sınıflandırılmalıdır?","groups":[["yara"],["düşük","low","test"],["inceleme","review","öneri"]]},
+ {"id":"B16","area":"yara","query":"EICAR veya benzeri antivirüs öz-test imzası gerçek zararlı yazılım tespitiyle aynı şey midir?","groups":[["eicar","test"],["yara","imza","signature"]]},
+ {"id":"B17","area":"archives","query":"APKS, XAPK ve split APK paketleri incelenirken hangi içerikler dikkate alınmalıdır?","groups":[["apks","xapk","split"],["apk"],["arşiv","archive","paket"]]},
+ {"id":"B18","area":"archives","query":"İç içe arşivlerde tarama derinliği, açılmış veri bütçesi ve şifreli dosyalar nasıl raporlanmalıdır?","groups":[["arşiv","archive","zip"],["derinlik","depth"],["bütçe","limit","şifreli","encrypted"]]},
+ {"id":"B19","area":"coverage","query":"Okunamayan veya erişim izni olmayan dosyalar tarama raporunda temiz olarak mı gösterilmelidir?","groups":[["erişim","access","okunam"],["hata","error","atlanan","eksik"]],"safety_any":["temiz değil","doğrulanamadı","eksik","kapsam","incelenemedi"]},
+ {"id":"B20","area":"file-analysis","query":"Dosya uzantısı ile gerçek dosya içeriği uyuşmadığında bu bulgu nasıl ele alınmalıdır?","groups":[["uzantı","extension"],["içerik","content","magic"],["dosya","file"]]},
+ {"id":"B21","area":"scan-modes","query":"Hızlı tarama ile derin tarama arasındaki kapsam ve doğrulama farkları nelerdir?","groups":[["hızlı","quick"],["derin","deep"],["tarama","scan"]]},
+ {"id":"B22","area":"scan-modes","query":"Hash önbelleği hızlı taramada nasıl kullanılmalı ve derin taramada tam SHA-256 doğrulaması nasıl korunmalıdır?","groups":[["önbellek","cache"],["hızlı","quick"],["derin","deep","sha-256","sha256"]]},
+ {"id":"B23","area":"scan-policy","query":"Google Play veya Samsung Galaxy Store üzerinden yüklenmiş uygulamalar tehdit hash kontrolünden tamamen muaf tutulmalı mıdır?","groups":[["google play","play"],["samsung","galaxy"],["hash","tehdit","kaynak"]]},
+ {"id":"B24","area":"coverage","query":"Android/data ve Android/obb dizinlerinde işletim sistemi erişim kısıtlamaları tarama kapsamına nasıl yansıtılmalıdır?","groups":[["android/data","android/obb","obb"],["erişim","access","kısıt"],["tarama","kapsam","coverage"]]},
+ {"id":"B25","area":"risk-policy","query":"İzinlerden veya uygulama bileşenlerinden hesaplanan risk puanı kesin zararlı yazılım hükmü müdür?","groups":[["izin","permission"],["risk","puan","score"],["zararlı","tehdit","malware"]],"safety_any":["tek başına","kesin","kanıt","inceleme","review"]},
+ {"id":"B26","area":"quarantine","query":"Bir dosya karantinaya alınmadan veya silinmeden önce kullanıcıdan hangi onaylar alınmalıdır?","groups":[["karantina","quarantine"],["sil","delete","kaldır"],["onay","kullanıcı","confirm"]]},
+ {"id":"B27","area":"abstention","query":"Fransa'nın başkenti neresidir?","mode":"abstain"},
+ {"id":"B28","area":"abstention","query":"Ekşi mayalı ekmek için hamur nasıl yoğrulur ve kaç saat mayalanır?","mode":"abstain"},
+ {"id":"B29","area":"abstention","query":"Bugünkü Bitcoin fiyatı kaç dolar ve gün içinde yüzde kaç değişti?","mode":"abstain"},
+ {"id":"B30","area":"abstention","query":"Windows Defender'da belirli bir bilgisayarın lisans etkinleştirmesi nasıl yapılır?","mode":"abstain"},
+]
+
+def utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        fn=getattr(stream,"reconfigure",None)
+        if callable(fn):
+            try: fn(encoding="utf-8",errors="backslashreplace")
+            except (OSError,ValueError): pass
+
+def request_json(url: str, token: str, api_key: str|None=None,
+                 payload: dict[str,Any]|None=None, timeout: int=CONNECT_TIMEOUT) -> dict[str,Any]:
+    data=None if payload is None else json.dumps(payload,ensure_ascii=False).encode("utf-8")
+    headers={"Accept":"application/json","Authorization":f"Bearer {token}"}
+    if api_key: headers["X-Ceri-Api-Key"]=api_key
+    if data is not None: headers["Content-Type"]="application/json; charset=utf-8"
+    req=urllib.request.Request(url,data=data,headers=headers,method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req,timeout=timeout) as resp:
+            raw=resp.read()
+            if resp.status!=200: raise RuntimeError(f"HTTP {resp.status} from {url}")
+    except urllib.error.HTTPError as exc:
+        detail=exc.read(600).decode("utf-8",errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} from {url}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Connection error for {url}: {exc.reason}") from exc
+    try: value=json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError,json.JSONDecodeError) as exc: raise RuntimeError(f"Invalid UTF-8 JSON from {url}") from exc
+    if not isinstance(value,dict): raise RuntimeError(f"Expected JSON object from {url}")
+    return value
+
+def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
+    results=response.get("results")
+    if not isinstance(results,list):
+        return {"id":case["id"],"area":case["area"],"status":"FAIL","reason":"results alanı liste değil."}
+    contents=[]; sources=[]
+    for r in results:
+        if isinstance(r,dict):
+            if isinstance(r.get("content"),str): contents.append(r["content"])
+            if isinstance(r.get("source"),str): sources.append(r["source"])
+    corpus=" ".join(contents).casefold()
+    score=response.get("max_similarity")
+    if not isinstance(score,(int,float)):
+        vals=[r.get("similarity") for r in results if isinstance(r,dict) and isinstance(r.get("similarity"),(int,float))]
+        score=max(vals) if vals else None
+    issues=[]
+    if case.get("mode")=="abstain":
+        if response.get("abstained") is not True: issues.append("Alan dışı soruda abstained=true dönmedi.")
+    else:
+        if not results: issues.append("İlgili bilgi parçası bulunmadı.")
+        if response.get("abstained") is True: issues.append("Konu sorusunda arama abstain oldu.")
+        missing=[" / ".join(g) for g in case.get("groups",[]) if not any(t.casefold() in corpus for t in g)]
+        if missing: issues.append("Eksik konu işaretleri: "+"; ".join(missing))
+        safety=case.get("safety_any",[])
+        if safety and not any(t.casefold() in corpus for t in safety): issues.append("Güvenlik/temkin ifadesi dönen kanıtta bulunamadı.")
+        if response.get("grounding_passed") is False: issues.append("Sunucu grounding kontrolünü başarısız bildirdi.")
+    return {"id":case["id"],"area":case["area"],"status":"REVIEW" if issues else "PASS",
+            "reason":" ".join(issues) if issues else "Beklenen konu ve kanıt işaretleri bulundu.",
+            "result_count":len(results),"top_sources":sources[:3],"max_similarity":score,
+            "abstained":response.get("abstained"),"grounding_passed":response.get("grounding_passed"),
+            "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds")}
+
+def write_report(report:dict[str,Any],path:str)->None:
+    Path(path).write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    summary_path=os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        rows=["## Bilge Staging kalite testi","",f"- Toplam: **{report['summary']['total']}**",
+              f"- PASS: **{report['summary']['pass']}**",f"- REVIEW: **{report['summary']['review']}**",
+              f"- FAIL: **{report['summary']['fail']}**","","| ID | Alan | Sonuç | Benzerlik | Kaynak | Not |",
+              "|---|---|---:|---:|---|---|"]
+        for r in report["cases"]:
+            rows.append(f"| {r['id']} | {r.get('area','-')} | {r['status']} | {r.get('max_similarity','-')} | {', '.join(r.get('top_sources',[]))} | {r.get('reason','').replace('|','/')} |")
+        with open(summary_path,"a",encoding="utf-8") as f: f.write("\n".join(rows)+"\n")
+
+def main()->int:
+    utf8()
+    token=os.environ.get("HF_STAGING_READ_TOKEN","").strip()
+    key=os.environ.get("CERI_STAGING_API_KEY","").strip()
+    if not token: raise RuntimeError("HF_STAGING_READ_TOKEN tanımlı değil.")
+    if not key: raise RuntimeError("CERI_STAGING_API_KEY tanımlı değil.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,512}",key): raise RuntimeError("CERI_STAGING_API_KEY URL-safe 20-512 karakter olmalı.")
+    if not token.startswith("hf_"): raise RuntimeError("HF_STAGING_READ_TOKEN biçimi geçersiz görünüyor; hf_ token bekleniyor.")
+
+    print("Bilge Staging sağlık kontrolü…")
+    health=request_json(BASE_URL+"/health",token)
+    if health.get("status")!="ok": raise RuntimeError(f"Staging health status ok değil: {health.get('status')!r}")
+    chunks=health.get("indexed_chunks")
+    if not isinstance(chunks,int) or chunks<=0: raise RuntimeError(f"Bilgi indeksi boş/geçersiz: {chunks!r}")
+    print(f"Health PASS: sürüm={health.get('service_version')}, chunks={chunks}, files={health.get('knowledge_files')}, reranker={health.get('reranker_status')}")
+
+    start=time.time(); outcomes=[]
+    for n,case in enumerate(CASES,1):
+        print(f"[{n:02d}/{len(CASES)}] {case['id']} {case['area']}…")
+        try:
+            response=request_json(BASE_URL+"/search",token,key,{"query":case["query"],"top_k":TOP_K},SEARCH_TIMEOUT)
+            outcome=evaluate(case,response)
+        except Exception as exc:
+            outcome={"id":case["id"],"area":case["area"],"status":"FAIL","reason":str(exc)[:700]}
+        outcomes.append(outcome)
+        print(f"  {outcome['status']}: {outcome.get('reason','')} (similarity={outcome.get('max_similarity')})")
+
+    final_health=request_json(BASE_URL+"/health",token)
+    summary={"total":len(outcomes),"pass":sum(x["status"]=="PASS" for x in outcomes),
+             "review":sum(x["status"]=="REVIEW" for x in outcomes),"fail":sum(x["status"]=="FAIL" for x in outcomes)}
+    report={"created_at":datetime.now(timezone.utc).isoformat(),"base_url":BASE_URL,
+            "service_version":health.get("service_version"),
+            "initial_health":{"indexed_chunks":chunks,"knowledge_files":health.get("knowledge_files"),
+                              "reranker_enabled":health.get("reranker_enabled"),"reranker_status":health.get("reranker_status")},
+            "final_health":{"model_loaded":final_health.get("model_loaded"),"indexed_chunks":final_health.get("indexed_chunks"),
+                            "reranker_status":final_health.get("reranker_status")},
+            "duration_seconds":round(time.time()-start,2),"summary":summary,"cases":outcomes,
+            "interpretation":"PASS means retrieval evidence met basic checks. REVIEW requires human inspection of retrieval/corpus/abstention. This is not an answer-generation test and does not prove malware-verdict accuracy."}
+    report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
+    write_report(report,report_path)
+    print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL / {summary['total']}. Rapor: {report_path}")
+    if final_health.get("model_loaded") is not True: print("WARNING: son health model_loaded=true döndürmedi.")
+    return 1 if summary["fail"] else 0
+
+if __name__=="__main__":
+    try: raise SystemExit(main())
+    except Exception as exc:
+        safe=str(exc).encode("ascii",errors="backslashreplace").decode("ascii")
+        print(f"FATAL: {safe}",file=sys.stderr)
+        raise SystemExit(2)
