@@ -19,6 +19,8 @@ SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 MIN_HASHES = 10
 MAX_HASHES = 100_000
 MAX_AGE_DAYS = 14
+SOURCE_MARKER = "# Source: MalwareBazaar Community API (abuse.ch)"
+SCOPE_MARKER = "# Scope: exact file_type=apk records first seen within the last 14 days"
 
 
 def parse_first_seen(value: object) -> dt.datetime | None:
@@ -107,6 +109,30 @@ def fetch_apk_hashes(
     return hashes
 
 
+def render_feed(hashes: set[str], generated_at: dt.datetime) -> str:
+    """Render the exact metadata contract consumed by ThreatHashStore."""
+    if generated_at.tzinfo is None:
+        generated_at = generated_at.replace(tzinfo=dt.timezone.utc)
+    generated_at = generated_at.astimezone(dt.timezone.utc).replace(microsecond=0)
+    if not (MIN_HASHES <= len(hashes) <= MAX_HASHES):
+        raise ValueError("APK feed hash count is outside the accepted range.")
+    if any(not SHA256_RE.fullmatch(value) for value in hashes):
+        raise ValueError("APK feed contains an invalid SHA-256 value.")
+
+    generated = generated_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    body = [
+        "# Ceri Android APK threat SHA-256 database",
+        SOURCE_MARKER,
+        SCOPE_MARKER,
+        "# API query: get_file_type; maximum 1,000 source records",
+        f"# Generated: {generated}",
+        f"# SHA-256 count: {len(hashes)}",
+        *sorted(hashes),
+        "",
+    ]
+    return "\\n".join(body)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
@@ -121,24 +147,11 @@ def main() -> int:
         return 2
 
     hashes = fetch_apk_hashes(api_key)
-    generated = (
-        dt.datetime.now(dt.timezone.utc)
-        .replace(microsecond=0)
-        .strftime("%Y-%m-%dT%H:%M:%SZ")
-    )
-    body = [
-        "# Ceri Android APK threat SHA-256 database",
-        "# Source: MalwareBazaar Community API (abuse.ch)",
-        "# Scope: exact file_type=apk records first seen within the last 14 days",
-        "# API query: get_file_type; maximum 1,000 source records",
-        f"# Generated: {generated}",
-        f"# SHA-256 count: {len(hashes)}",
-        *sorted(hashes),
-        "",
-    ]
+    generated_at = dt.datetime.now(dt.timezone.utc)
+    body = render_feed(hashes, generated_at)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix(args.output.suffix + ".tmp")
-    temporary.write_text("\n".join(body), encoding="utf-8")
+    temporary.write_text(body, encoding="utf-8")
 
     # Validate the complete output before replacing the previous known-good file.
     lines = temporary.read_text(encoding="utf-8").splitlines()
