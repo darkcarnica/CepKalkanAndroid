@@ -14,6 +14,7 @@ import android.system.OsConstants
 import android.system.StructStat
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
@@ -96,6 +97,10 @@ data class DeviceScanSummary(
     val lowResourceProfile: Boolean = false,
     val yaraCoverageIncompleteCount: Int = 0,
     val directoryAccessErrors: Int = 0,
+    val accessDeniedErrors: Int = 0,
+    val ioReadErrors: Int = 0,
+    val changedFileErrors: Int = 0,
+    val otherReadErrors: Int = 0,
     val confirmedThreats: List<ConfirmedThreatFile> = emptyList()
 ) {
     val isPartial: Boolean
@@ -116,7 +121,11 @@ data class DeviceScanSummary(
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("YARA-X tarama hatası: $yaraScanErrors")
-        appendLine("Dosya/metadata okuma hatası: $readErrors")
+        appendLine("Toplam dosya/metadata hatası: $readErrors")
+        appendLine("İzin reddi: $accessDeniedErrors")
+        appendLine("G/Ç (I/O) hatası: $ioReadErrors")
+        appendLine("Tarama sırasında değişen dosya: $changedFileErrors")
+        appendLine("Diğer sınıflandırılmış okuma hatası: $otherReadErrors")
         appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
         if (findings.size >= MAX_FINDINGS) appendLine("Not: Ayrıntı listesi ilk $MAX_FINDINGS bulguyla sınırlandırıldı; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
@@ -284,10 +293,28 @@ object DeviceStorageScanner {
         var storageInventoryComplete = false
         var directoryTraversalIncomplete = false
         var directoryAccessErrors = 0
+        var accessDeniedErrors = 0
+        var ioReadErrors = 0
+        var changedFileErrors = 0
+        var otherReadErrors = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
+        }
+        fun recordReadError(error: Throwable? = null, fileChanged: Boolean = false) {
+            readErrors++
+            if (fileChanged) {
+                changedFileErrors++
+                return
+            }
+            var cause = error
+            while (cause?.cause != null && cause.cause !== cause) cause = cause.cause
+            when (cause) {
+                is SecurityException -> accessDeniedErrors++
+                is IOException -> ioReadErrors++
+                else -> otherReadErrors++
+            }
         }
         fun recordYaraResult(file: File, result: YaraScanResult, containerHash: String? = null, installedPackageName: String? = null) {
             if (result.coverageIncomplete) yaraCoverageIncompleteCount++
@@ -552,7 +579,7 @@ object DeviceStorageScanner {
                 val outcome = pending.future.get()
                 if (!outcome.complete) {
                     if (isCancelled()) cancelled = true else {
-                        readErrors++
+                        recordReadError()
                             }
                     return
                 }
@@ -561,7 +588,7 @@ object DeviceStorageScanner {
                     fileFingerprint(Os.stat(pending.file.absolutePath))
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
-                    readErrors++
+                    recordReadError()
                         addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
@@ -588,11 +615,11 @@ object DeviceStorageScanner {
                     pending.installedPackageName
                 )
             } catch (error: SecurityException) {
-                readErrors++
+                recordReadError(error)
                 addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
             } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
-                    readErrors++
+                    recordReadError()
                         addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
@@ -632,7 +659,7 @@ object DeviceStorageScanner {
                 val header = try {
                     readHeader(file)
                 } catch (_: Exception) {
-                    readErrors++
+                    recordReadError()
                         return
                 }
                 if (!ScanPolicy.requiresFullHashFromHeader(header)) {
@@ -654,7 +681,7 @@ object DeviceStorageScanner {
                     fileFingerprint(Os.stat(file.absolutePath))
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
-                    readErrors++
+                    recordReadError()
                         addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
@@ -685,7 +712,7 @@ object DeviceStorageScanner {
                 // oldest item applies back-pressure and avoids an unbounded file queue.
                 drainPendingHashes()
             } catch (_: Exception) {
-                readErrors++
+                recordReadError()
             }
         }
 
@@ -693,7 +720,7 @@ object DeviceStorageScanner {
         val applications = try {
             context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         } catch (e: Exception) {
-            readErrors++
+            recordReadError(e)
             addFinding("Yüklü uygulama listesi okunamadı: ${e.javaClass.simpleName}")
             emptyList()
         }
@@ -731,7 +758,7 @@ object DeviceStorageScanner {
                 val apk = File(path)
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat == null) {
-                    readErrors++
+                    recordReadError()
                         addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
                 } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
@@ -746,7 +773,7 @@ object DeviceStorageScanner {
                         installedPackageName = app.packageName
                     )
                 } else {
-                    readErrors++
+                    recordReadError()
                         addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
                 }
                 publish()
@@ -777,7 +804,7 @@ object DeviceStorageScanner {
                 // All queued directories are canonicalized at enqueue time.
                 val canonical = dir
                 if (!isInsideStorageRoots(canonical.path, roots)) {
-                    readErrors++
+                    recordReadError()
                     directoryAccessErrors++
                     directoryTraversalIncomplete = true
                     addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
@@ -786,7 +813,7 @@ object DeviceStorageScanner {
                 if (!visitedDirectories.add(canonical.path)) continue
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) {
-                    readErrors++
+                    recordReadError()
                     directoryAccessErrors++
                     directoryTraversalIncomplete = true
                     addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
@@ -802,7 +829,7 @@ object DeviceStorageScanner {
                     val childStat = try {
                         Os.lstat(child.absolutePath)
                     } catch (error: Exception) {
-                        readErrors++
+                        recordReadError(error)
                         directoryAccessErrors++
                         directoryTraversalIncomplete = true
                         addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
@@ -816,13 +843,13 @@ object DeviceStorageScanner {
                         safeChild = try {
                             child.canonicalFile
                         } catch (_: Exception) {
-                            readErrors++
+                            recordReadError()
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             continue
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
-                            readErrors++
+                            recordReadError()
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
@@ -831,7 +858,7 @@ object DeviceStorageScanner {
                         effectiveStat = try {
                             Os.stat(safeChild.absolutePath)
                         } catch (_: Exception) {
-                            readErrors++
+                            recordReadError()
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             continue
@@ -841,7 +868,7 @@ object DeviceStorageScanner {
                         effectiveStat = childStat
                     }
                     if (!isInsideStorageRoots(safeChild.path, roots)) {
-                        readErrors++
+                        recordReadError()
                         directoryAccessErrors++
                         directoryTraversalIncomplete = true
                         addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
@@ -907,6 +934,10 @@ object DeviceStorageScanner {
             lowResourceProfile = lowResourceDevice,
             yaraCoverageIncompleteCount = yaraCoverageIncompleteCount,
             directoryAccessErrors = directoryAccessErrors,
+            accessDeniedErrors = accessDeniedErrors,
+            ioReadErrors = ioReadErrors,
+            changedFileErrors = changedFileErrors,
+            otherReadErrors = otherReadErrors,
             confirmedThreats = confirmedThreats.toList()
         )
     }
