@@ -34,6 +34,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Validate quality test Python syntax
+        run: python3 -m py_compile scripts/test_bilge_staging_quality.py
       - name: Validate Staging credentials are configured
         shell: bash
         env:
