@@ -3,7 +3,12 @@ import json
 import unittest
 from unittest.mock import patch
 
-from scripts.build_android_apk_hash_feed import fetch_apk_hashes
+from scripts.build_android_apk_hash_feed import (
+    SCOPE_MARKER,
+    SOURCE_MARKER,
+    fetch_apk_hashes,
+    render_feed,
+)
 
 
 class MalwareBazaarFeedTest(unittest.TestCase):
@@ -71,6 +76,20 @@ class MalwareBazaarFeedTest(unittest.TestCase):
         self.assertNotIn("e" * 64, hashes)
         self.assertNotIn("f" * 64, hashes)
         self.assertEqual(len(hashes), 11)
+
+    def test_rendered_feed_uses_exact_android_importer_scope_contract(self):
+        hashes = {f"{index:064x}" for index in range(1, 11)}
+        rendered = render_feed(hashes, self.NOW)
+        lines = set(rendered.splitlines())
+
+        self.assertIn(SOURCE_MARKER, lines)
+        self.assertIn(SCOPE_MARKER, lines)
+        self.assertIn(
+            "# Scope: exact file_type=apk records first seen within the last 14 days",
+            lines,
+        )
+        self.assertIn("# SHA-256 count: 10", lines)
+        self.assertEqual(10, sum(1 for line in rendered.splitlines() if len(line) == 64))
 
     def test_non_ok_query_status_fails_closed(self):
         with patch(
