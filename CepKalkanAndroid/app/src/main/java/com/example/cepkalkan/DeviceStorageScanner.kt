@@ -778,7 +778,7 @@ object DeviceStorageScanner {
                 val canonical = dir
                 if (!isInsideStorageRoots(canonical.path, roots)) {
                     readErrors++
-                        directoryAccessErrors++
+                    directoryAccessErrors++
                     directoryTraversalIncomplete = true
                     addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
                     continue
@@ -823,7 +823,7 @@ object DeviceStorageScanner {
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
                             readErrors++
-                                        directoryAccessErrors++
+                            directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
                             continue
