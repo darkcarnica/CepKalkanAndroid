@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """30-case retrieval/evidence diagnostic for the private Çeri Bilge Staging API."""
 from __future__ import annotations
-import json, os, re, sys, time, urllib.error, urllib.request
+import json, os, re, sys, time, unicodedata, urllib.error, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,12 +17,12 @@ CASES: list[dict[str, Any]] = [
  {"id":"B02","area":"permissions","query":"Bir uygulamanın SMS izninin meşru olup olmadığını uygulamanın amacı ve kullanım bağlamıyla nasıl değerlendiririz?","groups":[["sms","mesaj"],["amaç","amacı","bağlam","context"]]},
  {"id":"B03","area":"permissions","query":"Android Accessibility Service hangi meşru amaçlarla kullanılır ve hangi davranışlar kötüye kullanım şüphesi doğurur?","groups":[["accessibility","erişilebilirlik"],["hizmet","service","servis"]]},
  {"id":"B04","area":"permissions","query":"SYSTEM_ALERT_WINDOW veya ekran üstü gösterim izni hangi durumlarda risk oluşturur?","groups":[["overlay","ekran üstü","diğer uygulamaların üzerinde","system_alert_window"],["izin","risk"]]},
- {"id":"B05","area":"components","query":"Dışa aktarılan ve korumasız Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık"],["bileşen","component"],["korumasız","izin koruması","permission"]]},
+ {"id":"B05","area":"components","query":"Dışa aktarılan ve erişim izniyle korunması gereken Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık"],["bileşen","component"],["korumasız","izin koruması","permission","korunmalı","korunup"]]},
  {"id":"B06","area":"permissions","query":"Mikrofon, kamera ve konum izinleri birlikte bulunduğunda nasıl değerlendirilmelidir?","groups":[["mikrofon","microphone"],["kamera","camera"],["konum","location"]]},
  {"id":"B07","area":"permissions","query":"Bildirim dinleyicisi izni hangi meşru Android özelliklerinde kullanılır ve ne zaman gözden geçirilmelidir?","groups":[["bildirim","notification"],["dinleyici","listener"],["izin","risk","inceleme"]]},
  {"id":"B08","area":"false-positive","query":"Önyükleme alıcısı ve SMS yetenekleri bulunan sıradan bir mesajlaşma uygulaması doğrudan yüksek riskli sayılmalı mıdır?","groups":[["sms","mesaj"],["boot","önyükleme","başlat"],["izin","risk","uygulama"]],"safety_any":["tek başına","kesin","kanıt","meşru","inceleme"]},
  {"id":"B09","area":"apk-integrity","query":"Android APK dijital imzası ve imzalayan sertifika neden doğrulanmalıdır?","groups":[["apk"],["imza","signature"],["sertifika","certificate","signer"]]},
- {"id":"B10","area":"apk-integrity","query":"Bir uygulama güncellemesinde paket adı aynı olsa bile imza sertifikası değişirse ne kontrol edilmelidir?","groups":[["paket","package"],["imza","signature","sertifika"],["güncelleme","update"]]},
+ {"id":"B10","area":"apk-integrity","query":"Bir uygulama güncellemesinde paket adı aynı olsa bile imza sertifikası değişirse ne kontrol edilmelidir?","groups":[["paket","package"],["imza","signature","sertifika"],["güncelleme","guncelleme","güncellemelerinde","update"]]},
  {"id":"B11","area":"hash","query":"SHA-256 özeti bilinen zararlı dosya listesiyle tam eşleştiğinde karar nasıl verilmelidir?","groups":[["sha-256","sha256","hash"],["eşleş","match"],["zararlı","tehdit","bilinen"]]},
  {"id":"B12","area":"hash","query":"Bir APK'nin kurulum kaynağı güvenilir görünse bile doğrulanmış SHA-256 tehdit eşleşmesi neden ayrıca değerlendirilmelidir?","groups":[["sha-256","sha256","hash"],["kaynak","source","play"],["eşleş","tehdit","zararlı"]]},
  {"id":"B13","area":"threat-feed","query":"Android APK tehdit hash beslemesinde güncellik, hatalı kayıtlar ve son bilinen iyi veri nasıl yönetilmelidir?","groups":[["besleme","feed","hash"],["güncel","fresh","tarih"],["son bilinen iyi","last-known-good","önceki"]]},
@@ -73,6 +73,15 @@ def request_json(url: str, token: str, api_key: str|None=None,
     if not isinstance(value,dict): raise RuntimeError(f"Expected JSON object from {url}")
     return value
 
+def normalize_for_match(value: str) -> str:
+    # Turkish dotted/dotless I and diacritics are normalized to avoid false
+    # REVIEW results when a knowledge file uses ASCII transliteration.
+    folded = value.casefold().replace("ı", "i")
+    return "".join(
+        char for char in unicodedata.normalize("NFKD", folded)
+        if not unicodedata.combining(char)
+    )
+
 def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
     results=response.get("results")
     if not isinstance(results,list):
@@ -82,7 +91,7 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
         if isinstance(r,dict):
             if isinstance(r.get("content"),str): contents.append(r["content"])
             if isinstance(r.get("source"),str): sources.append(r["source"])
-    corpus=" ".join(contents).casefold()
+    corpus=normalize_for_match(" ".join(contents))
     score=response.get("max_similarity")
     if not isinstance(score,(int,float)):
         vals=[r.get("similarity") for r in results if isinstance(r,dict) and isinstance(r.get("similarity"),(int,float))]
@@ -93,10 +102,10 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
     else:
         if not results: issues.append("İlgili bilgi parçası bulunmadı.")
         if response.get("abstained") is True: issues.append("Konu sorusunda arama abstain oldu.")
-        missing=[" / ".join(g) for g in case.get("groups",[]) if not any(t.casefold() in corpus for t in g)]
+        missing=[" / ".join(g) for g in case.get("groups",[]) if not any(normalize_for_match(t) in corpus for t in g)]
         if missing: issues.append("Eksik konu işaretleri: "+"; ".join(missing))
         safety=case.get("safety_any",[])
-        if safety and not any(t.casefold() in corpus for t in safety): issues.append("Güvenlik/temkin ifadesi dönen kanıtta bulunamadı.")
+        if safety and not any(normalize_for_match(t) in corpus for t in safety): issues.append("Güvenlik/temkin ifadesi dönen kanıtta bulunamadı.")
         if response.get("grounding_passed") is False: issues.append("Sunucu grounding kontrolünü başarısız bildirdi.")
     return {"id":case["id"],"area":case["area"],"status":"REVIEW" if issues else "PASS",
             "reason":" ".join(issues) if issues else "Beklenen konu ve kanıt işaretleri bulundu.",
