@@ -1,0 +1,31 @@
+ÇERİ BİLGE — ANDROID/DATA VE ANDROID/OBB ERİŞİM KISITLARI
+Konu: Android ortak depolama tarama kapsamı ve Storage Access Framework (SAF).
+Uygulama bağlamı: Çeri 1.4.4, Android API 26–37.
+
+ANDROID/DATA VE ANDROID/OBB NEDİR?
+Android/data ve Android/obb, Android'in uygulama-özel harici depolama alanlarıyla ilişkili dizinlerdir. Bu dizinlerde başka uygulamalara ait veriler veya OBB genişletme dosyaları bulunabilir. Bir antivirüs uygulaması, yalnızca dosya yolunu bilerek bu alanlardaki bütün dosyaları okuyabildiğini varsaymamalıdır.
+
+ANDROID 11 / API 30 VE SONRASI — SAF KISITLAMASI
+Android 11 (API 30) ve sonraki sürümlerde Storage Access Framework belge seçicisi, Android/data/ ve alt dizinleri ile Android/obb/ ve alt dizinlerini kullanıcıya seçtirerek erişim izni vermek için kullanılamaz. Bu kısıtlama ACTION_OPEN_DOCUMENT ve ACTION_OPEN_DOCUMENT_TREE tabanlı seçim akışlarını etkiler. Uygulamanın target SDK seviyesi ve Android sürümü davranışın hangi SAF kısıtlamalarını etkinleştirdiğini etkileyebilir; uygulama her sürümde aynı izin davranışını varsaymamalıdır.
+
+MANAGE_EXTERNAL_STORAGE / TÜM DOSYALARA ERİŞİM
+"All files access" (MANAGE_EXTERNAL_STORAGE) izni de Android/data ve Android/obb altındaki diğer uygulama verilerine sınırsız erişim garantisi değildir. Bu izin, uygulamanın Android'in özel olarak koruduğu uygulama-özel dizin sınırlarını yok sayabileceği anlamına gelmez.
+
+ÇERİ TARAMA RAPORUNDA DOĞRU DAVRANIŞ
+- Çeri yalnızca gerçekten açabildiği ve okuyabildiği dosyaları taranmış olarak saymalıdır.
+- Android/data veya Android/obb altında erişim engeliyle karşılaşılan dosyalar SHA-256 veya YARA-X ile doğrulanmış gibi gösterilmemelidir.
+- Erişilemeyen öğeler "temiz" olarak sınıflandırılmamalı; kapsam/erişim uyarısı olarak raporlanmalıdır.
+- Bir veya daha fazla korumalı öğe nedeniyle klasör ağacı tamamlanamadıysa tarama kapsamı kısmi olarak belirtilmelidir.
+- Erişim engeli tek başına zararlı yazılım kanıtı değildir; dosya yalnızca doğrulanamamıştır.
+- Android 8 / API 26 gibi daha eski sürümlere Android 11 / API 30 SAF kısıtlamaları otomatik olarak genellenmemelidir. Gerçek davranış işletim sistemi sürümü, target SDK, izinler ve dosya sağlayıcısına göre değerlendirilmelidir.
+
+ÇERİ İÇİN KARAR İLKESİ
+"Android/data ve Android/obb tamamen tarandı" ifadesi, her iki dizindeki bütün dosyaların gerçekten okunup kontrol edildiği doğrulanmadıkça kullanılmamalıdır. Doğru ifade: "Android'in erişime açtığı ortak depolama ve APK kaynakları tarandı; korunan veya erişilemeyen alanlar kapsam dışında/kısmi olarak raporlandı."
+
+RESMİ KAYNAKLAR
+Android Developers — Storage updates in Android 11:
+https://developer.android.com/about/versions/11/privacy/storage
+Android Developers — Access documents and other files from shared storage:
+https://developer.android.com/training/data-storage/shared/documents-files
+Android Open Source Project — Scoped storage:
+https://source.android.com/docs/core/storage/scoped
