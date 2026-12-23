@@ -787,7 +787,9 @@ object DeviceStorageScanner {
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) {
                     readErrors++
-                        addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
+                    directoryAccessErrors++
+                    directoryTraversalIncomplete = true
+                    addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
                     continue
                 }
 
@@ -801,7 +803,7 @@ object DeviceStorageScanner {
                         Os.lstat(child.absolutePath)
                     } catch (error: Exception) {
                         readErrors++
-                                directoryAccessErrors++
+                        directoryAccessErrors++
                         directoryTraversalIncomplete = true
                         addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
                         continue
@@ -815,7 +817,9 @@ object DeviceStorageScanner {
                             child.canonicalFile
                         } catch (_: Exception) {
                             readErrors++
-                                        continue
+                            directoryAccessErrors++
+                            directoryTraversalIncomplete = true
+                            continue
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
                             readErrors++
@@ -828,7 +832,9 @@ object DeviceStorageScanner {
                             Os.stat(safeChild.absolutePath)
                         } catch (_: Exception) {
                             readErrors++
-                                        continue
+                            directoryAccessErrors++
+                            directoryTraversalIncomplete = true
+                            continue
                         }
                     } else {
                         safeChild = child
@@ -836,7 +842,9 @@ object DeviceStorageScanner {
                     }
                     if (!isInsideStorageRoots(safeChild.path, roots)) {
                         readErrors++
-                                addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
+                        directoryAccessErrors++
+                        directoryTraversalIncomplete = true
+                        addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
                         continue
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
