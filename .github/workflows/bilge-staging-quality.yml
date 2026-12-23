@@ -1,0 +1,49 @@
+name: Bilge Staging 30-Case Quality Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bilge-staging-quality
+  cancel-in-progress: false
+
+jobs:
+  staging-quality:
+    name: Run 30 retrieval and safety-evidence cases
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate Staging credentials are configured
+        shell: bash
+        env:
+          HF_STAGING_READ_TOKEN: \${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: \${{ secrets.CERI_STAGING_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$HF_STAGING_READ_TOKEN" || { echo "::error::Add repository secret HF_STAGING_READ_TOKEN."; exit 1; }
+          test -n "$CERI_STAGING_API_KEY" || { echo "::error::Add repository secret CERI_STAGING_API_KEY."; exit 1; }
+      - name: Run Bilge Staging quality suite
+        shell: bash
+        env:
+          HF_STAGING_READ_TOKEN: \${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: \${{ secrets.CERI_STAGING_API_KEY }}
+          PYTHONIOENCODING: utf-8
+          BILGE_REPORT_PATH: bilge-staging-quality-report.json
+        run: python3 -X utf8 scripts/test_bilge_staging_quality.py
+      - name: Upload quality report
+        if: always() && hashFiles('bilge-staging-quality-report.json') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: bilge-staging-quality-report
+          path: bilge-staging-quality-report.json
+          if-no-files-found: error
+          retention-days: 30
