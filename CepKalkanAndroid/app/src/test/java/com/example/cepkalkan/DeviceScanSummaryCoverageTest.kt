@@ -15,7 +15,13 @@ class DeviceScanSummaryCoverageTest {
         storageInventoryComplete: Boolean = true,
         installedApkPathsDiscovered: Int = 0,
         installedApkSourceErrors: Int = 0,
-        installedApkSplitEnumerationErrors: Int = 0
+        installedApkSplitEnumerationErrors: Int = 0,
+        preinstalledSystemApks: Int = 0,
+        systemApksSkippedQuick: Int = 0,
+        storeInstalledAppsSkipped: Int = 0,
+        preinstalledSystemApksHashed: Int = 0,
+        storeInstalledAppsHashed: Int = 0,
+        verifiedSamsungUpdatedApksHashed: Int = 0
     ) = DeviceScanSummary(
         mode = DeviceScanMode.DEEP,
         filesSeen = 10,
@@ -48,7 +54,13 @@ class DeviceScanSummaryCoverageTest {
         otherReadErrors = otherReadErrors,
         installedApkPathsDiscovered = installedApkPathsDiscovered,
         installedApkSourceErrors = installedApkSourceErrors,
-        installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors
+        installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
+        preinstalledSystemApks = preinstalledSystemApks,
+        systemApksSkippedQuick = systemApksSkippedQuick,
+        storeInstalledAppsSkipped = storeInstalledAppsSkipped,
+        preinstalledSystemApksHashed = preinstalledSystemApksHashed,
+        storeInstalledAppsHashed = storeInstalledAppsHashed,
+        verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed
     )
 
     @Test
@@ -101,6 +113,27 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("Eksik/okunamayan kurulu APK ana kaynağı: 2"))
         assertTrue(report.contains("Split APK listesi alınamayan uygulama: 1"))
         assertTrue(result.isPartial)
+    }
+
+    @Test
+    fun installedApkSkipPolicyAndCoverageAreExplicit() {
+        val result = summary(
+            preinstalledSystemApks = 42,
+            systemApksSkippedQuick = 42,
+            storeInstalledAppsSkipped = 12,
+            preinstalledSystemApksHashed = 30,
+            storeInstalledAppsHashed = 18,
+            verifiedSamsungUpdatedApksHashed = 4
+        )
+
+        val report = result.report()
+        assertTrue(report.contains("Sistem APK kaynağı/split toplamı: 42"))
+        assertTrue(report.contains("Hızlı modda atlanan sistem APK kaynağı/split: 42"))
+        assertTrue(report.contains("Hızlı modda güvenilir mağaza kaynağı nedeniyle atlanan uygulama: 12"))
+        assertTrue(report.contains("SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: 30"))
+        assertTrue(report.contains("SHA-256 kontrol edilen mağaza kaynaklı APK/split: 18"))
+        assertTrue(report.contains("Doğrulanmış Samsung güncellemesi APK kaynak/split kontrolü: 4"))
+        assertTrue(report.contains("temiz garantisi değildir"))
     }
 
 }
