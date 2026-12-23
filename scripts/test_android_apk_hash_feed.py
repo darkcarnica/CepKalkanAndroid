@@ -1,6 +1,11 @@
+import contextlib
 import datetime as dt
+import io
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts.build_android_apk_hash_feed import (
@@ -8,6 +13,7 @@ from scripts.build_android_apk_hash_feed import (
     SOURCE_MARKER,
     fetch_apk_hashes,
     render_feed,
+    main as build_main,
 )
 
 
@@ -90,6 +96,28 @@ class MalwareBazaarFeedTest(unittest.TestCase):
         )
         self.assertIn("# SHA-256 count: 10", lines)
         self.assertEqual(10, sum(1 for line in rendered.splitlines() if len(line) == 64))
+
+    def test_cli_builds_valid_feed_and_reports_generated_timestamp(self):
+        hashes = {f"{index:064x}" for index in range(1, 11)}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "android-apk-sha256.txt"
+            stdout = io.StringIO()
+            with (
+                patch.dict(os.environ, {"MALWAREBAZAAR_AUTH_KEY": "test-key"}),
+                patch("sys.argv", ["build_android_apk_hash_feed.py", "--output", str(output)]),
+                patch("scripts.build_android_apk_hash_feed.fetch_apk_hashes", return_value=hashes),
+                contextlib.redirect_stdout(stdout),
+            ):
+                result = build_main()
+
+            self.assertEqual(0, result)
+            self.assertTrue(output.is_file())
+            lines = set(output.read_text(encoding="utf-8").splitlines())
+            self.assertIn(SOURCE_MARKER, lines)
+            self.assertIn(SCOPE_MARKER, lines)
+            self.assertIn("# SHA-256 count: 10", lines)
+            self.assertIn("generated ", stdout.getvalue())
+            self.assertEqual(10, sum(1 for line in lines if len(line) == 64))
 
     def test_non_ok_query_status_fails_closed(self):
         with patch(
