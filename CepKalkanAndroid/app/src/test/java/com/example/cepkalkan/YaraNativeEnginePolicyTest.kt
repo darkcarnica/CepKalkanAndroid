@@ -68,8 +68,9 @@ class YaraNativeEnginePolicyTest {
         )
 
         val report = YaraNativeEngine.archiveCoverageNote("sample.apks", budget)
+            ?: error("Expected incomplete archive coverage report")
 
-        assertTrue(report!!.contains("2 şifreli/bozuk/okunamayan arşiv girdisi"))
+        assertTrue(report.contains("2 şifreli/bozuk/okunamayan arşiv girdisi"))
         assertTrue(report.contains("3 desteklenmeyen arşiv biçimli girdi yalnızca ham bayt düzeyinde incelendi"))
         assertTrue(report.contains("1 girdi tekil güvenli açma sınırını aştı"))
         assertTrue(report.contains("2 iç içe arşiv girdisi derinlik sınırı nedeniyle açılamadı"))
