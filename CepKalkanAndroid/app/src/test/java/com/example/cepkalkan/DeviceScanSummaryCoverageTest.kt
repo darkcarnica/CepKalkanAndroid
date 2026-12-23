@@ -128,7 +128,7 @@ class DeviceScanSummaryCoverageTest {
 
         val report = result.report()
         assertTrue(report.contains("Sistem APK kaynağı/split toplamı: 42"))
-        assertTrue(report.contains("Hızlı modda atlanan sistem APK kaynağı/split: 42"))
+        assertTrue(report.contains("Hızlı modda atlanan önceden yüklenmiş sistem uygulaması (paket): 42"))
         assertTrue(report.contains("Hızlı modda güvenilir mağaza kaynağı nedeniyle atlanan uygulama: 12"))
         assertTrue(report.contains("SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: 30"))
         assertTrue(report.contains("SHA-256 kontrol edilen mağaza kaynaklı APK/split: 18"))
