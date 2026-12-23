@@ -118,7 +118,7 @@ data class DeviceScanSummary(
         appendLine("SHA-256 doğrulanan depolama dosyası: $filesHashed")
         appendLine("SHA-256 doğrulanan kurulu APK kaynağı/split: $appsHashed")
         appendLine("Sistem APK kaynağı/split toplamı: $preinstalledSystemApks")
-        appendLine("Hızlı modda atlanan sistem APK kaynağı/split: $systemApksSkippedQuick")
+        appendLine("Hızlı modda atlanan önceden yüklenmiş sistem uygulaması (paket): $systemApksSkippedQuick")
         appendLine("Hızlı modda güvenilir mağaza kaynağı nedeniyle atlanan uygulama: $storeInstalledAppsSkipped")
         appendLine("SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
         appendLine("SHA-256 kontrol edilen mağaza kaynaklı APK/split: $storeInstalledAppsHashed")
@@ -776,7 +776,7 @@ object DeviceStorageScanner {
             installedApkPathsDiscovered += apkPaths.distinct().size
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             if (preinstalledSystemApp) {
-                preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
+                preinstalledSystemApks += apkPaths.size
             }
             val installer = AppPackageOriginPolicy.installSource(
                 context.packageManager, app.packageName
