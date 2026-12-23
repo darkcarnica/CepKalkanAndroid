@@ -756,8 +756,7 @@ object DeviceStorageScanner {
             val apkPaths = ArrayList<String>()
             val baseApkPath = try {
                 app.sourceDir?.takeIf { it.isNotBlank() }
-            } catch (error: Exception) {
-                addFinding("APK KAYNAK BİLGİSİ OKUNAMADI: ${app.packageName} — ana APK yolu alınamadı (${error.javaClass.simpleName}).")
+            } catch (_: Exception) {
                 null
             }
             if (baseApkPath != null) {
