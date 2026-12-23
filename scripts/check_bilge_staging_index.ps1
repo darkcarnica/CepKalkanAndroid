@@ -52,7 +52,7 @@ try {
     Show-Health -Health $healthBefore -Label "ARAMA ONCESI HEALTH"
 
     $payload = [ordered]@{
-        query = "Çeri arşiv taramasında desteklenen arşiv biçimleri, iç içe arşiv derinliği ve toplam açılmış veri sınırı nedir?"
+        query = "Çeri YARA-X motoru ZIP tabanlı APK APKS XAPK JAR ZIP AAR AAB kapsayıcılarını açıp tarar mı? İç içe arşiv derinliği en fazla 4 seviyedir ve toplam açılan veri bütçesi 4 GiB midir?"
         top_k = 5
         allow_same_source = $true
     }
@@ -60,7 +60,7 @@ try {
     $json = ConvertTo-Json -InputObject $payload -Compress
     $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 
-    Write-Host "UTF-8 JSON baytlariyla tek kontrollu arama gonderiliyor..."
+    Write-Host "UTF-8 JSON baytlariyla, yeni belgeyle dogrudan terim eslesmesi yapan kontrollu arama gonderiliyor..."
     $searchResult = Invoke-RestMethod -Uri "$BaseUrl/search" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 600
 
     Write-Host ""
