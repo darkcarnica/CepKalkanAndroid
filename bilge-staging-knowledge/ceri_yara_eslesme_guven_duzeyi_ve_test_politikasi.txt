@@ -1,0 +1,41 @@
+ÇERİ YARA / YARA-X EŞLEŞMESİ, GÜVEN DÜZEYİ VE TEST POLİTİKASI
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 mevcut YARA-X politikası.
+
+1. YARA EŞLEŞMESİNİN ANLAMI
+
+YARA veya YARA-X kuralı, dosya içindeki metin, bayt dizisi, düzenli ifade, modül verisi veya başka koşulların sağlanıp sağlanmadığını kontrol eder. Bir kural eşleşmesi, tanımlanan örüntünün taranan veride bulunduğunu gösterir. Tek başına kesin zararlı yazılım sınıflandırması değildir.
+
+Kural çok genel ortak metin veya kod arıyor olabilir; meşru yazılım da aynı örüntüyü içerebilir. Bu nedenle yanlış pozitif mümkündür. Tersine, yeni veya değiştirilmiş tehditler mevcut kurallarla eşleşmeyebilir. Hiçbir YARA kuralının eşleşmemesi dosyanın güvenli olduğunu kanıtlamaz.
+
+Eşleşme görüldüğünde kural adı, açıklaması, kaynağı, sürümü, güncelliği, metadata severity değeri, eşleşen örüntü ve dosyanın bağlamı incelenmelidir. Dosyanın SHA-256 özeti, dijital imzası, paket adı, kurulum kaynağı, izinleri, davranışı ve diğer bağımsız kanıtlar ayrı ayrı değerlendirilmelidir.
+
+2. REVIEW, TEST VE HIGH/CRITICAL AYRIMI
+
+Mevcut Çeri YARA-X sonuçlarında kural metadata içindeki ceri_severity seviyesi kullanılır; metadata seviyesi yoksa varsayılan değer review olur. Ceri_EICAR_Test_Signature adlı zararsız öz-test göstergesi özel olarak test seviyesinde sınıflandırılır.
+
+Çeri'nin 1.4.4 PR #21 YARA motoru öz-testinde 16 Android yetenek-korelasyon kuralının tamamı review seviyesinde kalmalıdır. EICAR öz-test işareti test seviyesinde kalmalıdır. Bu test, kural motorunun beklenen sınıflandırmayı yaptığını kontrol eder; gerçek zararlı yazılım tespit başarısını ölçmez.
+
+SMS, boot persistence, notification listener, accessibility, overlay, dinamik kod, cihaz yöneticisi, dosya şifreleme veya ağ kabiliyeti içeren korelasyon kuralı eşleşmeleri tek başına bilinen tehdit değildir. Bu örüntüler kullanıcıya review/inceleme gerektiren bulgu olarak açıklanır. Birden fazla bağımsız ve güçlü gösterge olmadan high/critical hükmü verilmemelidir.
+
+3. DÜŞÜK GÜVENLİ VE TEKRAR EDEN EŞLEŞMELER
+
+Düşük güvenli review veya test eşleşmeleri dosya içinde yaygın bir örüntüye dayanabilir. Çeri, APK'nin paket adı, güncel imza sertifikası kümesi ve SHA-256 değeri kurulu APK kaynak/split dosyasıyla birebir eşleştiğini doğruladığı bazı durumlarda yinelenen düşük güvenli review/test eşleşmelerini rapor dışı bırakabilir. High/critical seviyeli eşleşmeler bu bastırma işleminde korunur.
+
+Bu yinelenen bulguların rapor dışı bırakılması uygulamanın güvenli olduğu garantisi değildir. APK risk değerlendirmesi ve doğrulanmış tehdit hash kontrolü devam eder.
+
+4. YARA TARAMASINDA KAPSAM
+
+YARA motorunun başlatılamaması, tarama hatası, desteklenmeyen arşiv, şifreli/bozuk girdi, arşiv açma sınırına ulaşılması veya düşük kaynak profili nedeniyle büyük dosyada YARA'nın atlanması kısmi kapsam olarak işaretlenir. Bu içerikler YARA açısından temiz kabul edilmez.
+
+YARA kapsamının kısmi olması SHA-256 sonucuyla aynı şey değildir. Derin taramada erişilebilir dosyaların SHA-256 kontrolü ayrı yürütülür. YARA-X bir dosya içeriğini inceleyemediyse bu durum raporda ayrıca gösterilmelidir.
+
+5. KULLANICIYA GÖSTERİM VE İŞLEM GÜVENLİĞİ
+
+Kullanıcıya kural adı, neden eşleştiği, önem seviyesi, dosya kimliği ve diğer kanıtlarla ilişkisi açıklanmalıdır. "YARA eşleşti" ifadesi "dosya kesin zararlı" olarak çevrilmemelidir. "Eşleşme yok" da "dosya kesin temiz" anlamına gelmez.
+
+YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz. Kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır. Gerçek tehdit kararı için doğrulanmış SHA-256 eşleşmesi ve diğer bağımsız bulgular ayrı ele alınır.
+
+KAYNAKLAR
+https://virustotal.github.io/yara-x/docs/writing_rules/anatomy-of-a-rule/
+https://virustotal.github.io/yara-x/docs/cli/commands/
+Çeri uygulama politikası: CepKalkanAndroid PR #21, YaraNativeEngine.kt, AppRiskPolicy.kt ve DeviceStorageScanner.kt.
