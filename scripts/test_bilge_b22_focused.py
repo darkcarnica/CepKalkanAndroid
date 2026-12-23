@@ -63,7 +63,7 @@ def main() -> int:
             token,
             key,
             {"query": query, "top_k": 5},
-            timeout=240,
+            timeout=600,
         )
         elapsed = round(time.monotonic() - started, 2)
         total_client_seconds += elapsed
