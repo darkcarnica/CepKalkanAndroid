@@ -600,10 +600,15 @@ object DeviceStorageScanner {
                     return
                 }
                 val hash = outcome.hash ?: return
-                val afterFingerprint = try {
-                    fileFingerprint(Os.stat(pending.file.absolutePath))
-                } catch (_: Exception) { null }
-                if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
+                val afterStat = try {
+                    Os.stat(pending.file.absolutePath)
+                } catch (error: Exception) {
+                    recordReadError(error)
+                    addFinding("APK/DOSYA METADATA DOĞRULANAMADI: ${pending.file.name.take(120)} — hash sonrası dosya metadata bilgisi okunamadı.")
+                    return
+                }
+                val afterFingerprint = fileFingerprint(afterStat)
+                if (pending.beforeFingerprint != afterFingerprint) {
                     recordReadError(fileChanged = true)
                     addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
                     return
@@ -674,9 +679,9 @@ object DeviceStorageScanner {
             if (!ScanPolicy.shouldHash(mode, ext)) {
                 val header = try {
                     readHeader(file)
-                } catch (_: Exception) {
-                    recordReadError()
-                        return
+                } catch (error: Exception) {
+                    recordReadError(error)
+                    return
                 }
                 if (!ScanPolicy.requiresFullHashFromHeader(header)) {
                     filesSkippedQuick++
@@ -693,10 +698,15 @@ object DeviceStorageScanner {
                 val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
                     YaraNativeEngine.scanFile(context, file, oldHash, lowResourceMode = lowResourceDevice, installedPackageName = installedPackageName, knownHashes = knownHashes)
                 } else null
-                val afterFingerprint = try {
-                    fileFingerprint(Os.stat(file.absolutePath))
-                } catch (_: Exception) { null }
-                if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
+                val afterStat = try {
+                    Os.stat(file.absolutePath)
+                } catch (error: Exception) {
+                    recordReadError(error)
+                    addFinding("DOSYA METADATA DOĞRULANAMADI: ${file.name.take(120)} — önbellek kontrolü sırasında metadata okunamadı.")
+                    return
+                }
+                val afterFingerprint = fileFingerprint(afterStat)
+                if (beforeFingerprint != afterFingerprint) {
                     recordReadError(fileChanged = true)
                     addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
                     return
@@ -727,8 +737,8 @@ object DeviceStorageScanner {
                 // Keep no more than the selected worker count in flight; waiting on the
                 // oldest item applies back-pressure and avoids an unbounded file queue.
                 drainPendingHashes()
-            } catch (_: Exception) {
-                recordReadError()
+            } catch (error: Exception) {
+                recordReadError(error)
             }
         }
 
@@ -790,10 +800,16 @@ object DeviceStorageScanner {
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
-                val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
+                var apkStatError: Exception? = null
+                val apkStat = try {
+                    Os.stat(apk.absolutePath)
+                } catch (error: Exception) {
+                    apkStatError = error
+                    null
+                }
                 if (apkStat == null) {
                     installedApkSourceErrors++
-                    recordReadError()
+                    recordReadError(apkStatError)
                     addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
                 } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
@@ -847,9 +863,15 @@ object DeviceStorageScanner {
                     continue
                 }
                 if (!visitedDirectories.add(canonical.path)) continue
-                val children = try { canonical.listFiles() } catch (_: Exception) { null }
+                var directoryListError: Exception? = null
+                val children = try {
+                    canonical.listFiles()
+                } catch (error: Exception) {
+                    directoryListError = error
+                    null
+                }
                 if (children == null) {
-                    recordReadError()
+                    recordReadError(directoryListError)
                     directoryAccessErrors++
                     directoryTraversalIncomplete = true
                     addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
@@ -878,8 +900,8 @@ object DeviceStorageScanner {
                     if (isSymlink) {
                         safeChild = try {
                             child.canonicalFile
-                        } catch (_: Exception) {
-                            recordReadError()
+                        } catch (error: Exception) {
+                            recordReadError(error)
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             continue
@@ -893,8 +915,8 @@ object DeviceStorageScanner {
                         }
                         effectiveStat = try {
                             Os.stat(safeChild.absolutePath)
-                        } catch (_: Exception) {
-                            recordReadError()
+                        } catch (error: Exception) {
+                            recordReadError(error)
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
                             continue
