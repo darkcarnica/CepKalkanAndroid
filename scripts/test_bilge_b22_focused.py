@@ -25,7 +25,7 @@ QUERIES = [
         "CHANGE_READ_DEEP",
         "Çeri DeviceStorageScanner dosyayı hash hesaplarken başlangıç ve bitiş parmak izlerini karşılaştırır mı? Dosya tarama sırasında değişirse hash önbelleğe yazılır mı ve güvenilir hüküm verilir mi? Dosya okunamazsa nasıl raporlanır? DEEP taramada shouldUseHashCache neden false olur ve SHA-256 nasıl hesaplanır?",
     ),
-)
+]
 
 
 def main() -> int:
