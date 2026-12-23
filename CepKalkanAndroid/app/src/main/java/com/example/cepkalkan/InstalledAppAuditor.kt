@@ -37,13 +37,25 @@ internal data class InstalledAppAuditReport(
     val preinstalledSystemApps: Int = 0,
     val storeInstalledAppsSkipped: Int = 0,
     val samsungUpdatedAppsSkipped: Int = 0,
-    val cancelled: Boolean = false
+    val cancelled: Boolean = false,
+    val visibleAppsCount: Int = totalApps,
+    val ownPackageSkipped: Int = 0,
+    val unclassifiedPackages: Int = 0,
+    val inventoryComplete: Boolean = true
 ) {
     fun toReport(): String = buildString {
         appendLine("ÇERİ · YÜKLÜ UYGULAMA DENETİMİ")
         appendLine(if (cancelled) "Uygulama denetimi tamamlanmadı." else "Görünür yüklü uygulama envanteri denetlendi.")
-        appendLine("İncelenen kullanıcı uygulaması: $totalApps")
+        appendLine("Android tarafından listelenen uygulama paketi: $visibleAppsCount")
+        appendLine("Çeri uygulaması olarak atlanan: $ownPackageSkipped")
+        appendLine("Önceden yüklenmiş sistem uygulaması olarak atlanan: $preinstalledSystemApps")
+        appendLine("Güvenilir mağaza kaynağı nedeniyle atlanan: $storeInstalledAppsSkipped")
+        appendLine("Doğrulanmış Samsung güncellemesi nedeniyle atlanan: $samsungUpdatedAppsSkipped")
+        appendLine("Denetim için uygun kullanıcı uygulaması: $totalApps")
+        appendLine("Denetlenen uygulama: ${highRiskCount + reviewCount + clearCount}")
+        if (unclassifiedPackages > 0) appendLine("Paket adı çözümlenemediği için sınıflandırılamayan: $unclassifiedPackages")
         if (errorCount > 0) appendLine("Denetim hatası: $errorCount")
+        if (!inventoryComplete) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı veya eksik; bu denetim temiz kabul edilmemelidir.")
         if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
         appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
         appendLine("Doğrulanmış tehdit kararı yalnızca güvenilir tehdit listesindeki tam SHA-256 eşleşmesiyle verilir. İzin/yapılandırma puanı ve YARA inceleme sinyali tek başına tehdit hükmü değildir.")
@@ -70,8 +82,24 @@ internal object InstalledAppAuditor {
     fun audit(context: Context, isCancelled: () -> Boolean = { false }): InstalledAppAuditReport {
         val started = SystemClock.elapsedRealtime()
         val packageManager = context.packageManager
-        val packages = installedPackages(packageManager)
+        val packages = try {
+            installedPackages(packageManager)
+        } catch (_: Exception) {
+            return InstalledAppAuditReport(
+                totalApps = 0,
+                highRiskCount = 0,
+                reviewCount = 0,
+                clearCount = 0,
+                errorCount = 1,
+                elapsedMillis = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L),
+                findings = emptyList(),
+                visibleAppsCount = 0,
+                inventoryComplete = false
+            )
+        }
         var errors = 0
+        var ownPackageSkipped = 0
+        var unclassifiedPackages = 0
         var inspectedCount = 0
         var clearCount = 0
         var highCount = 0
@@ -88,8 +116,14 @@ internal object InstalledAppAuditor {
                 cancelled = true
                 return@forEach
             }
-            val packageName = info.packageName ?: return@forEach
-            if (packageName == context.packageName) return@forEach
+            val packageName = info.packageName ?: run {
+                unclassifiedPackages++
+                return@forEach
+            }
+            if (packageName == context.packageName) {
+                ownPackageSkipped++
+                return@forEach
+            }
             try {
                 val appInfo = info.applicationInfo ?: run {
                     errors++
@@ -194,7 +228,11 @@ internal object InstalledAppAuditor {
             preinstalledSystemApps = preinstalledSystemApps,
             storeInstalledAppsSkipped = storeInstalledAppsSkipped,
             samsungUpdatedAppsSkipped = samsungUpdatedAppsSkipped,
-            cancelled = cancelled
+            cancelled = cancelled,
+            visibleAppsCount = packages.size,
+            ownPackageSkipped = ownPackageSkipped,
+            unclassifiedPackages = unclassifiedPackages,
+            inventoryComplete = true
         )
     }
 
