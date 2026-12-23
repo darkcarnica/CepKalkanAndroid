@@ -142,9 +142,15 @@ def main()->int:
             outcome={"id":case["id"],"area":case["area"],"status":"FAIL","reason":str(exc)[:700]}
         outcomes.append(outcome)
         print(f"  {outcome['status']}: {outcome.get('reason','')} (similarity={outcome.get('max_similarity')})")
+        # A 401 is a credential/configuration failure, not a retrieval miss.
+        # Stop immediately instead of sending the same invalid key 30 times.
+        if outcome["status"] == "FAIL" and "HTTP 401" in outcome.get("reason", ""):
+            print("AUTH STOP: Staging rejected CERI_STAGING_API_KEY; remaining cases skipped.")
+            break
 
     final_health=request_json(BASE_URL+"/health",token)
-    summary={"total":len(outcomes),"pass":sum(x["status"]=="PASS" for x in outcomes),
+    summary={"total":len(CASES),"attempted":len(outcomes),"skipped":len(CASES)-len(outcomes),
+             "pass":sum(x["status"]=="PASS" for x in outcomes),
              "review":sum(x["status"]=="REVIEW" for x in outcomes),"fail":sum(x["status"]=="FAIL" for x in outcomes)}
     report={"created_at":datetime.now(timezone.utc).isoformat(),"base_url":BASE_URL,
             "service_version":health.get("service_version"),
@@ -156,7 +162,7 @@ def main()->int:
             "interpretation":"PASS means retrieval evidence met basic checks. REVIEW requires human inspection of retrieval/corpus/abstention. This is not an answer-generation test and does not prove malware-verdict accuracy."}
     report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
     write_report(report,report_path)
-    print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL / {summary['total']}. Rapor: {report_path}")
+    print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL, {summary['skipped']} SKIPPED / {summary['total']} planned. Rapor: {report_path}")
     if final_health.get("model_loaded") is not True: print("WARNING: son health model_loaded=true döndürmedi.")
     return 1 if summary["fail"] else 0
 
