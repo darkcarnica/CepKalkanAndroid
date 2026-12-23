@@ -1,0 +1,43 @@
+ÇERİ TEHDİT HASH BESLEMESİ VE KAYIT DOĞRULAMA
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 mevcut tehdit veritabanı davranışı.
+
+1. SHA-256 VE TEHDİT KAYNAĞI TÜRLERİ
+
+SHA-256 özeti bir dosyanın içerik kimliğini karşılaştırır. Bilinen tehdit kararı için yalnızca güvenilir, güncel ve uygun kapsamdaki SHA-256 kayıtları kullanılmalıdır. Hash eşleşmesi, karşılaştırılan tam dosya içeriğinin aynı özete sahip olduğunu gösterir; eşleşmeyen veya listede bulunmayan dosyanın temiz olduğunu kanıtlamaz.
+
+Çeri mevcut kodu manuel içe aktarılan SHA-256 kayıtlarını, genel IOC hash listesini ve doğrulanmış Android APK hash listesini birbirinden ayırır. Bu kaynakların amacı ve güven düzeyi aynı değildir.
+
+2. OTOMATİK DOĞRULANMIŞ TEHDİT KARARINDA KULLANILAN KAYITLAR
+
+Mevcut ThreatHashStore politikası uyarınca:
+- Kullanıcının elle içe aktardığı doğrulanmış SHA-256 listesi tehdit kontrolünde kullanılabilir.
+- Sunucu tarafında APK kapsamı doğrulanarak üretilen ayrı MalwareBazaar Android APK SHA-256 listesi tehdit kontrolünde kullanılabilir.
+- Genel IOC hash beslemesi bilgi göstergesi olarak tutulur; tek başına otomatik doğrulanmış zararlı yazılım hükmü oluşturmak için kullanılmaz.
+
+Genel IOC listesinde alan adı, farklı dosya türleri veya farklı amaçlarla toplanmış göstergeler bulunabilir. Bu nedenle bu listeyi Android APK'lerine özel doğrulanmış tehdit verisi gibi yorumlamak doğru değildir.
+
+3. MALWAREBAZAAR ANDROID APK BESLEMESİ
+
+Mevcut Android APK beslemesi MalwareBazaar Community API (abuse.ch) kaynağından, file_type=apk kapsamındaki en yeni kayıtlar kullanılarak sunucu tarafında normalize edilir. API sorgusu en fazla 1.000 son kayıt döndürebilir; bu, tüm tarihsel zararlı APK veritabanı değildir.
+
+Üretilen dosya kaynak adını, kapsamı, üretim zamanını ve SHA-256 kayıt sayısını belirtmelidir. Uygulama dosyasında yalnızca 64 karakterlik hexadecimal SHA-256 satırları kabul edilir. Feed Auth-Key yalnızca sunucu/GitHub Actions secret ortamında kalır; Android APK içine konulmaz.
+
+Mevcut Çeri kodu Android APK beslemesi için 2 MiB boyut sınırı, en az 10 benzersiz SHA-256 kaydı ve en fazla 100.000 kayıt kontrolü uygular. Üretim zamanı UTC olarak tam biçimde ayrıştırılır; tarih gelecekte olamaz ve besleme 14 günden eski olamaz. Eski liste yeterli sayıda kayıt içeriyorsa yeni listenin kayıt sayısı eski listenin dörtte birinden küçük olduğunda olası kaynak hatası kabul edilir ve önceki liste korunur.
+
+4. GENEL IOC BESLEMESİ
+
+Genel IOC beslemesi için mevcut kod UTF-8 boyut sınırı, üretim zamanı, 14 günlük güncellik sınırı, geçerli hash uzunlukları ve benzersiz SHA-256 sayısı kontrolleri uygular. MD5 ve SHA-1 satırları bu akışta SHA-256 tehdit eşleşmesi olarak kullanılmaz. Genel IOC kayıtları otomatik doğrulanmış Android APK tehdit kararı için kullanılmaz.
+
+5. SON BİLİNEN İYİ VERİ (LAST-KNOWN-GOOD)
+
+Çevrimiçi besleme indirme veya doğrulama sırasında hata oluşursa mevcut sağlıklı liste korunmalıdır. Boş, çok küçük, geçersiz satırlı, tarihi hatalı, eski veya kapsamı yanlış bir yeni besleme önceki geçerli verinin üzerine yazmamalıdır.
+
+Çeri ThreatHashStore dosyayı atomik değiştirme yaklaşımı kullanır. Önceki veri, yeni liste tüm kontrolleri geçmeden değiştirilmez. Olası kaynak arızası, API değişikliği veya eksik cevap durumunda son bilinen iyi veri korunur. İndirme başarısızlığı "tehdit bulunmadı" anlamına gelmez; veri güncellemesi başarısız/ertelenmiş olarak raporlanmalıdır.
+
+6. TEHDİT KARARI VE KANIT
+
+Tam SHA-256 eşleşmesi, kullanılan kaynağın adı, kapsamı, üretim tarihi ve eşleşen dosya kimliğiyle birlikte raporlanmalıdır. Yalnızca genel IOC kaydı, eski feed, bilinmeyen hash, eksik feed veya kaynak adı belirsizliği doğrulanmış tehdit hükmü için yeterli değildir. Bir YARA eşleşmesi ve izin göstergeleri ayrı kanıt türleridir; hash kaydıyla karıştırılmamalıdır.
+
+KAYNAKLAR
+https://bazaar.abuse.ch/api/
+Çeri uygulama politikası: CepKalkanAndroid PR #21, AndroidApkThreatFeedUpdater.kt, ThreatFeedUpdater.kt ve FileSafety.kt (ThreatHashStore).
