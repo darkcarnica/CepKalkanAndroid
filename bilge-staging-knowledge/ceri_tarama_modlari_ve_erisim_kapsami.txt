@@ -1,0 +1,52 @@
+ÇERİ HIZLI / DERİN TARAMA, KAYNAK POLİTİKASI VE ERİŞİM KAPSAMI
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 mevcut kod davranışı. Bu belge her Android sürümü ve üretici cihazında bütün dosyalara erişilebildiği iddiasını içermez.
+
+1. HIZLI TARAMA (QUICK)
+
+Hızlı tarama rutin kontrol için riskli ve çalıştırılabilir olabilecek dosyalara öncelik verir. Mevcut ScanPolicy öncelikli klasörleri Download, Documents ve Android/media olarak tanımlar; DCIM, Pictures, Movies, Music, Podcasts, Recordings ve thumbnail klasörlerini rutin hızlı dizin dolaşımından çıkarır. APK, APKS, XAPK, DEX, JAR, script, yürütülebilir dosya, arşiv ve belge biçimleri gibi seçilmiş uzantılar önceliklidir.
+
+Hızlı taramada bilinen biçimlerde dosya başlığı da kontrol edilir. Seçilmiş dosyalarda kalıcı SQLite SHA-256 önbelleği kullanılabilir. Önbellek kaydı dosya yolu ve dosya parmak iziyle eşleştirilir; önbellek sonucu kullanılmadan önce dosyanın parmak izinin değişmediği kontrol edilir. Parmak izi değişmiş veya okunamamışsa güvenilir sonuç verilmez.
+
+Hızlı mod bütün sıradan fotoğraf, video, müzik ve diğer dosyaların tam içerik hash/YARA analizini yaptığını iddia etmez. Raporda hızlı modda tam içerik kontrolü yapılmayan dosya sayısı gösterilebilir.
+
+2. DERİN TARAMA (DEEP)
+
+Derin tarama, Android'in uygulamaya erişime açtığı ortak depolama ağacındaki erişilebilir dosyaları dolaşmayı ve her erişilebilir dosyanın SHA-256 değerini yeniden hesaplamayı hedefler. Derin taramada kalıcı hash önbelleği kullanılmaz; önceki SHA-256 sonucu yeni tam okumanın yerine geçmez. Bu nedenle derin tarama daha uzun sürebilir.
+
+Derin taramada sabit bir uygulama süresi sınırı yoktur. Kullanıcı taramayı durdurmadığı sürece erişilebilir dosyalar tamamlanana veya işletim sistemi/erişim sınırları nedeniyle kapsam tamamlanamayıncaya kadar devam eder. YARA-X yalnızca desteklenen aday içeriklerde çalışır; SHA-256 ve YARA-X kapsamları aynı değildir.
+
+3. GOOGLE PLAY VE SAMSUNG GALAXY STORE KAYNAĞI
+
+Kurulum kaynağına göre hızlı ve derin mod davranışları farklıdır:
+- Hızlı modda fabrika/system uygulamalarının kurulu APK kaynakları ve doğrulanmış Google Play / Samsung Galaxy Store kurulum kaynaklı uygulama APK kaynakları atlanabilir.
+- Derin modda sistem ve güvenilir mağaza kaynaklı APK kaynakları için HASH_AND_YARA politikası uygulanır. Yani bu kaynaklar derin taramada otomatik olarak bütün tehdit hash kontrollerinden muaf değildir.
+- Paket manifesti/izin yetenek analizi ile dosyanın hash/YARA analizi ayrı işlemlerdir. Split APK dosyalarında hash/YARA yapılabilir; paket düzeyindeki yetenek analizi yalnızca uygun base APK koşulunda yapılır.
+
+Yüklü uygulama izin denetimi ayrı bir iş akışıdır. Mevcut InstalledAppAuditor, fabrika sistem uygulamalarını ve güvenilir mağaza yükleyicilerinden gelen uygulamaları izin/risk denetimi kapsamından çıkarır. Samsung Update Center üzerinden güncellenmiş Samsung uygulamalarının atlanması için yalnızca yükleyici adı yeterli değildir; uygulama ve yükleyici imza parmak izlerinin sabitlenmiş Samsung imzasıyla eşleşmesi gerekir.
+
+Bu ayrım önemlidir: Bir uygulamanın mağazadan kurulmuş olması, her tarama türünde ve her kanıt türünde evrensel muafiyet anlamına gelmez. Tam SHA-256 tehdit eşleşmesi ile izin/manifest denetimi farklı kontrol katmanlarıdır.
+
+4. ANDROID/DATA, ANDROID/OBB VE ÖZEL UYGULAMA VERİLERİ
+
+Android sürümü, target API, dosya seçici, depolama izinleri ve üretici kısıtları uygulamanın erişebildiği alanı etkiler. Android 11 / API 30 ve üstünde Storage Access Framework üzerinden Android/data ve Android/obb altındaki dosya/dizinleri seçmeye ilişkin kısıtlamalar vardır. Başka uygulamaların dahili özel veri sandbox alanları normal bir uygulama tarafından serbestçe okunamaz.
+
+Çeri yalnızca Android'in uygulamaya açtığı dahili/harici ortak depolama yollarını ve erişilebilir kurulu APK kaynaklarını inceleyebilir. Erişilemeyen özel alanların tarandığı iddia edilmemelidir. Bir klasör veya dosya işletim sistemi tarafından engellendiği için okunamıyorsa bu temiz sonuç değildir; kapsam eksik olarak bildirilir.
+
+5. UZANTI VE GERÇEK DOSYA İÇERİĞİ
+
+Dosya uzantısı bir sınıflandırma ipucudur, tek başına tehdit kanıtı değildir. Çeri hızlı modda seçilmiş uzantılara ek olarak bazı tanınmış dosya başlıklarını kontrol eder. Uzantı ile dosya imzası/başlığı uyuşmuyorsa inceleme yapılmalıdır. Tanınmayan başlık veya desteklenmeyen biçim dosyanın temiz olduğunu göstermez.
+
+6. TARAMA KAPSAMI VE HATA RAPORLAMASI
+
+Çeri raporunda şu durumlar ayrı anlaşılmalıdır:
+- Okuma/erişim hatası: bir dosyanın içeriği okunamadı veya APK kaynağına erişilemedi.
+- Depolama envanteri tamamlanamadı: Android'in uygulamaya açtığı dosya ağacının tamamı dolaşılamadı.
+- YARA-X kapsamı eksik: bazı aday dosyalar veya arşiv girdileri YARA-X ile bütünüyle incelenemedi.
+- Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: hızlı modun tasarım gereği kapsam dışına aldığı öğe.
+
+Okuma/erişim hataları, eksik envanter veya YARA-X kapsam eksikliği olan tarama "tamamen temiz" sayılmamalıdır. Atlanan veya erişilemeyen dosyalar temiz olarak sınıflandırılmaz. Kullanıcıya tarama türü, SHA-256 ile doğrulanan öğe sayısı, hata sayısı ve kısmi kapsam gerekçesi gösterilmelidir.
+
+KAYNAKLAR
+https://developer.android.com/about/versions/11/privacy/storage
+https://developer.android.com/training/data-storage/shared/documents-files
+Çeri uygulama politikası: CepKalkanAndroid PR #21, ScanPolicy.kt, ScanHashCache.kt, InstalledApkScanPolicy.kt, AppPackageOriginPolicy.kt, InstalledAppAuditor.kt ve DeviceStorageScanner.kt.
