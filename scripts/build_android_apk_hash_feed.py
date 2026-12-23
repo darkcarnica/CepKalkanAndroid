@@ -167,7 +167,8 @@ def main() -> int:
     temporary.replace(args.output)
     print(
         f"Published {len(hashes)} unique MalwareBazaar Android APK hashes "
-        f"from the last {MAX_AGE_DAYS} days, generated {generated}."
+        f"from the last {MAX_AGE_DAYS} days, generated "
+        f"{generated_at.astimezone(dt.timezone.utc).replace(microsecond=0).strftime('%Y-%m-%dT%H:%M:%SZ')}."
     )
     return 0
 
