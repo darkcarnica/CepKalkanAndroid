@@ -47,4 +47,4 @@ The Staging key file is separate from Production hf_space_client_key.txt.
 
 After the two repository secrets are configured, open Actions → Bilge Staging 30-Case Quality Test → Run workflow and select branch fix/low-ram-scan-stability. The JSON report is uploaded as bilge-staging-quality-report.
 
-FAIL means an API, authentication, or response-contract error. REVIEW is non-fatal during initial calibration and exposes missing topics, weak retrieval, missing safety caveats, or failure to abstain on unrelated questions. Do not change Production based on this run alone.
+FAIL means an API, authentication, or response-contract error. REVIEW is non-fatal during initial calibration and exposes missing topics, weak retrieval, missing safety caveats, or failure to abstain on unrelated questions. Temporary DNS/network failures are retried up to three times; if connectivity remains unavailable, the current and remaining cases are marked SKIPPED (not FAIL), and a partial JSON report is still written. Exit code 2 means the suite was interrupted by network availability and is incomplete. Do not change Production based on this run alone.
