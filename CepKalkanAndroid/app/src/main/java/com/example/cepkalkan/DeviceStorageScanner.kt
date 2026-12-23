@@ -596,7 +596,7 @@ object DeviceStorageScanner {
                 if (!outcome.complete) {
                     if (isCancelled()) cancelled = true else {
                         recordReadError()
-                            }
+                    }
                     return
                 }
                 val hash = outcome.hash ?: return
@@ -754,16 +754,18 @@ object DeviceStorageScanner {
         for (app in applications) {
             if (isCancelled()) { cancelled = true; break }
             val apkPaths = ArrayList<String>()
+            var baseApkPathError: Exception? = null
             val baseApkPath = try {
                 app.sourceDir?.takeIf { it.isNotBlank() }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                baseApkPathError = error
                 null
             }
             if (baseApkPath != null) {
                 apkPaths.add(baseApkPath)
             } else {
                 installedApkSourceErrors++
-                recordReadError()
+                recordReadError(baseApkPathError)
                 addFinding("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
             }
             try {
