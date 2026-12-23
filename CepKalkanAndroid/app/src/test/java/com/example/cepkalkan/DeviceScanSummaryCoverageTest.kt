@@ -12,7 +12,10 @@ class DeviceScanSummaryCoverageTest {
         ioReadErrors: Int = 0,
         changedFileErrors: Int = 0,
         otherReadErrors: Int = 0,
-        storageInventoryComplete: Boolean = true
+        storageInventoryComplete: Boolean = true,
+        installedApkPathsDiscovered: Int = 0,
+        installedApkSourceErrors: Int = 0,
+        installedApkSplitEnumerationErrors: Int = 0
     ) = DeviceScanSummary(
         mode = DeviceScanMode.DEEP,
         filesSeen = 10,
@@ -42,7 +45,10 @@ class DeviceScanSummaryCoverageTest {
         accessDeniedErrors = accessDeniedErrors,
         ioReadErrors = ioReadErrors,
         changedFileErrors = changedFileErrors,
-        otherReadErrors = otherReadErrors
+        otherReadErrors = otherReadErrors,
+        installedApkPathsDiscovered = installedApkPathsDiscovered,
+        installedApkSourceErrors = installedApkSourceErrors,
+        installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors
     )
 
     @Test
@@ -79,6 +85,22 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("G/Ç (I/O) hatası: 2"))
         assertTrue(report.contains("Tarama sırasında değişen dosya: 1"))
         assertTrue(report.contains("Diğer sınıflandırılmış okuma hatası: 1"))
+    }
+
+    @Test
+    fun installedApkSourceAndSplitCoverageIsVisibleInReport() {
+        val result = summary(
+            readErrors = 3,
+            installedApkPathsDiscovered = 481,
+            installedApkSourceErrors = 2,
+            installedApkSplitEnumerationErrors = 1
+        )
+
+        val report = result.report()
+        assertTrue(report.contains("Keşfedilen kurulu APK kaynak/split yolu: 481"))
+        assertTrue(report.contains("Eksik/okunamayan kurulu APK ana kaynağı: 2"))
+        assertTrue(report.contains("Split APK listesi alınamayan uygulama: 1"))
+        assertTrue(result.isPartial)
     }
 
 }
