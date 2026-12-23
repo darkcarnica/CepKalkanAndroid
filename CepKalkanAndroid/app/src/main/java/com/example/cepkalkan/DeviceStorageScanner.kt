@@ -95,10 +95,12 @@ data class DeviceScanSummary(
     val verifiedSamsungUpdatedApksHashed: Int = 0,
     val lowResourceProfile: Boolean = false,
     val yaraCoverageIncompleteCount: Int = 0,
+    val directoryAccessErrors: Int = 0,
     val confirmedThreats: List<ConfirmedThreatFile> = emptyList()
 ) {
     val isPartial: Boolean
-        get() = cancelled || !storageInventoryComplete || yaraCoverageIncompleteCount > 0
+        get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
+            yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0
 
     fun report(): String = buildString {
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Tarama tamamlandı; kapsamın bir bölümü doğrulanamadı" else "Erişilebilir depolama taraması tamamlandı")
@@ -114,7 +116,9 @@ data class DeviceScanSummary(
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("YARA-X tarama hatası: $yaraScanErrors")
-        appendLine("Okuma/erişim hatası: $readErrors")
+        appendLine("Dosya/metadata okuma hatası: $readErrors")
+        appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
+        if (findings.size >= MAX_FINDINGS) appendLine("Not: Ayrıntı listesi ilk $MAX_FINDINGS bulguyla sınırlandırıldı; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
             appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
@@ -278,7 +282,8 @@ object DeviceStorageScanner {
         var lastTuningAt = startedAt
         var cancelled = false
         var storageInventoryComplete = false
-        var inventoryHadErrors = false
+        var directoryTraversalIncomplete = false
+        var directoryAccessErrors = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
@@ -548,8 +553,7 @@ object DeviceStorageScanner {
                 if (!outcome.complete) {
                     if (isCancelled()) cancelled = true else {
                         readErrors++
-                        inventoryHadErrors = true
-                    }
+                            }
                     return
                 }
                 val hash = outcome.hash ?: return
@@ -558,8 +562,7 @@ object DeviceStorageScanner {
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
+                        addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
                 cache.put(pending.pathKey, afterFingerprint, hash)
@@ -586,13 +589,11 @@ object DeviceStorageScanner {
                 )
             } catch (error: SecurityException) {
                 readErrors++
-                inventoryHadErrors = true
                 addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
             } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
+                        addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
         }
@@ -632,8 +633,7 @@ object DeviceStorageScanner {
                     readHeader(file)
                 } catch (_: Exception) {
                     readErrors++
-                    inventoryHadErrors = true
-                    return
+                        return
                 }
                 if (!ScanPolicy.requiresFullHashFromHeader(header)) {
                     filesSkippedQuick++
@@ -655,8 +655,7 @@ object DeviceStorageScanner {
                 } catch (_: Exception) { null }
                 if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
+                        addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
                 cacheHits++
@@ -687,7 +686,6 @@ object DeviceStorageScanner {
                 drainPendingHashes()
             } catch (_: Exception) {
                 readErrors++
-                inventoryHadErrors = true
             }
         }
 
@@ -696,7 +694,6 @@ object DeviceStorageScanner {
             context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         } catch (e: Exception) {
             readErrors++
-            inventoryHadErrors = true
             addFinding("Yüklü uygulama listesi okunamadı: ${e.javaClass.simpleName}")
             emptyList()
         }
@@ -735,8 +732,7 @@ object DeviceStorageScanner {
                 val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
                 if (apkStat == null) {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
+                        addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
                 } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
                         apk, true, apkStat,
@@ -751,8 +747,7 @@ object DeviceStorageScanner {
                     )
                 } else {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
+                        addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
                 }
                 publish()
             }
@@ -783,7 +778,8 @@ object DeviceStorageScanner {
                 val canonical = dir
                 if (!isInsideStorageRoots(canonical.path, roots)) {
                     readErrors++
-                    inventoryHadErrors = true
+                        directoryAccessErrors++
+                    directoryTraversalIncomplete = true
                     addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
                     continue
                 }
@@ -791,8 +787,7 @@ object DeviceStorageScanner {
                 val children = try { canonical.listFiles() } catch (_: Exception) { null }
                 if (children == null) {
                     readErrors++
-                    inventoryHadErrors = true
-                    addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
+                        addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
                     continue
                 }
 
@@ -806,7 +801,8 @@ object DeviceStorageScanner {
                         Os.lstat(child.absolutePath)
                     } catch (error: Exception) {
                         readErrors++
-                        inventoryHadErrors = true
+                                directoryAccessErrors++
+                        directoryTraversalIncomplete = true
                         addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
                         continue
                     }
@@ -819,12 +815,12 @@ object DeviceStorageScanner {
                             child.canonicalFile
                         } catch (_: Exception) {
                             readErrors++
-                            inventoryHadErrors = true
-                            continue
+                                        continue
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
                             readErrors++
-                            inventoryHadErrors = true
+                                        directoryAccessErrors++
+                            directoryTraversalIncomplete = true
                             addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
                             continue
                         }
@@ -832,8 +828,7 @@ object DeviceStorageScanner {
                             Os.stat(safeChild.absolutePath)
                         } catch (_: Exception) {
                             readErrors++
-                            inventoryHadErrors = true
-                            continue
+                                        continue
                         }
                     } else {
                         safeChild = child
@@ -841,8 +836,7 @@ object DeviceStorageScanner {
                     }
                     if (!isInsideStorageRoots(safeChild.path, roots)) {
                         readErrors++
-                        inventoryHadErrors = true
-                        addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
+                                addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
                         continue
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
@@ -858,7 +852,8 @@ object DeviceStorageScanner {
                 }
                 if (cancelled) break
             }
-            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !inventoryHadErrors
+            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() &&
+                !cancelled && !directoryTraversalIncomplete
         }
 
         drainPendingHashes(force = true)
@@ -903,6 +898,7 @@ object DeviceStorageScanner {
             verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed,
             lowResourceProfile = lowResourceDevice,
             yaraCoverageIncompleteCount = yaraCoverageIncompleteCount,
+            directoryAccessErrors = directoryAccessErrors,
             confirmedThreats = confirmedThreats.toList()
         )
     }
