@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+private const val DEVICE_SCAN_MAX_FINDINGS = 150
+
 enum class DeviceScanStage { COUNTING, SCANNING }
 
 data class DeviceScanProgress(
@@ -140,7 +142,7 @@ data class DeviceScanSummary(
         appendLine("Tarama sırasında değişen dosya: $changedFileErrors")
         appendLine("Diğer sınıflandırılmış okuma hatası: $otherReadErrors")
         appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
-        if (findings.size >= MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
+        if (findings.size >= DEVICE_SCAN_MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $DEVICE_SCAN_MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
             appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
@@ -177,7 +179,7 @@ data class DeviceScanSummary(
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
     private const val HEADER_BUFFER_SIZE = 16
-    private const val MAX_FINDINGS = 150
+    private const val MAX_FINDINGS = DEVICE_SCAN_MAX_FINDINGS
 
 
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
