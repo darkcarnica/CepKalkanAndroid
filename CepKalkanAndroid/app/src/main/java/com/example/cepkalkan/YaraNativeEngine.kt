@@ -236,13 +236,16 @@ internal object YaraNativeEngine {
         }
     }
 
-    private data class ArchiveBudget(
+    internal data class ArchiveBudget(
         var entries: Int = 0,
         var expandedBytes: Long = 0L,
         var bytes: Long = 0L,
         var scannedEntries: Int = 0,
         var unreadableEntries: Int = 0,
         var oversizedEntries: Int = 0,
+        var depthLimitReached: Boolean = false,
+        var expandedLimitReached: Boolean = false,
+        var temporaryStorageLimitReached: Boolean = false,
         var limited: Boolean = false
     )
 
@@ -302,7 +305,7 @@ internal object YaraNativeEngine {
                 } else null
                 val extension = file.extension.lowercase()
                 val coverageNote = when {
-                    extension in archiveExtensions -> archiveCoverageNote(file, archiveBudget, lowResourceMode)
+                    extension in archiveExtensions -> archiveCoverageNote(file.name, archiveBudget)
                     extension in unsupportedArchiveExtensions -> "YARA-X KISMİ KAPSAM: .${extension} kapsayıcısının ham baytları incelendi; iç girdiler bu biçim için açılamadı."
                     else -> null
                 }
@@ -498,6 +501,7 @@ internal object YaraNativeEngine {
         tempDir: File
     ): String? {
         if (depth > MAX_ARCHIVE_DEPTH) {
+            budget.depthLimitReached = true
             budget.limited = true
             budget.unreadableEntries++
             return null
@@ -509,6 +513,7 @@ internal object YaraNativeEngine {
                     val entry = iterator.nextElement()
                     if (entry.isDirectory || !shouldScanArchiveEntry(entry)) continue
                     if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
+                        budget.expandedLimitReached = true
                         budget.limited = true
                         break
                     }
@@ -518,6 +523,7 @@ internal object YaraNativeEngine {
                     val diskBudget = (availableBytes - (32L * 1024L * 1024L)).coerceAtLeast(0L)
                     val remaining = minOf(MAX_ARCHIVE_EXPANDED_BYTES - budget.expandedBytes, diskBudget)
                     if (remaining <= 0L) {
+                        budget.temporaryStorageLimitReached = true
                         budget.limited = true
                         break
                     }
@@ -591,6 +597,7 @@ internal object YaraNativeEngine {
                                 )
                                 if (nestedError != null) budget.unreadableEntries++
                             } else {
+                                budget.depthLimitReached = true
                                 budget.limited = true
                                 budget.unreadableEntries++
                             }
@@ -613,20 +620,25 @@ internal object YaraNativeEngine {
         return null
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun archiveCoverageNote(file: File, budget: ArchiveBudget, lowResourceMode: Boolean): String? {
+    internal fun archiveCoverageNote(fileName: String, budget: ArchiveBudget): String? {
         val reasons = mutableListOf<String>()
         if (budget.unreadableEntries > 0) {
-            reasons += "${budget.unreadableEntries} şifreli/bozuk/okunamayan arşiv girdisi incelenemedi"
+            reasons += "${budget.unreadableEntries} şifreli/bozuk/okunamayan arşiv girdisi açılamadı"
         }
         if (budget.oversizedEntries > 0) {
-            reasons += "${budget.oversizedEntries} girdi güvenli açma sınırına takıldı"
+            reasons += "${budget.oversizedEntries} girdi tekil güvenli açma sınırını aştı"
         }
-        if (budget.limited) {
-            reasons += "arşiv genişletme veya iç içe arşiv derinliği güvenlik sınırına ulaştı"
+        if (budget.expandedLimitReached) {
+            reasons += "toplam genişletilmiş veri sınırına ulaşıldı"
+        }
+        if (budget.temporaryStorageLimitReached) {
+            reasons += "geçici depolama alanı güvenlik payı nedeniyle yetersiz kaldı"
+        }
+        if (budget.depthLimitReached) {
+            reasons += "iç içe arşiv derinliği sınırına ulaşıldı"
         }
         if (reasons.isEmpty()) return null
-        return "YARA-X KISMİ KAPSAM: ${file.name} için ${budget.scannedEntries} içerik girdisi, " +
+        return "YARA-X KISMİ KAPSAM: $fileName için ${budget.scannedEntries} içerik girdisi, " +
             "${budget.bytes / (1024L * 1024L)} MB veri incelendi; " + reasons.joinToString("; ") +
             ". Atlanan girdiler temiz kabul edilmedi."
     }
