@@ -30,7 +30,7 @@ def main() -> int:
         BASE_URL + "/search",
         token,
         key,
-        {"query": "Android/data Android/obb API 30 Storage Access Framework ACTION_OPEN_DOCUMENT_TREE MANAGE_EXTERNAL_STORAGE: which Android directories cannot be selected, and how must inaccessible files be reported?", "top_k": 5},
+        {"query": case["query"], "top_k": 5},
         600,
     )
 
