@@ -9,6 +9,7 @@ import android.app.ActivityManager
 import android.os.Build
 import android.os.storage.StorageManager
 import android.os.SystemClock
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructStat
@@ -26,6 +27,15 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 private const val DEVICE_SCAN_MAX_FINDINGS = 150
+
+private fun formatScanBytes(bytes: Long): String {
+    val safeBytes = bytes.coerceAtLeast(0L)
+    return when {
+        safeBytes < 1024L -> "$safeBytes bayt"
+        safeBytes < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", safeBytes / 1024.0)
+        else -> String.format(Locale.ROOT, "%.2f MB", safeBytes / (1024.0 * 1024.0))
+    }
+}
 
 enum class DeviceScanStage { COUNTING, SCANNING }
 
@@ -131,9 +141,10 @@ data class DeviceScanSummary(
         appendLine("Eksik/okunamayan kurulu APK ana kaynağı: $installedApkSourceErrors")
         appendLine("Split APK listesi alınamayan uygulama: $installedApkSplitEnumerationErrors")
         appendLine("Toplam SHA-256 doğrulaması: ${filesHashed + appsHashed}")
-        appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
+        appendLine("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): $cacheHits")
         appendLine("Keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
-        appendLine("Bu taramada okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
+        appendLine("Bu taramada SHA-256/başlık kontrolü için okunan veri: ${formatScanBytes(contentBytesRead)}")
+        appendLine("Not: YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir.")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
         appendLine("YARA-X tarama hatası: $yaraScanErrors")
@@ -337,9 +348,21 @@ object DeviceStorageScanner {
             while (cause?.cause != null && cause.cause !== cause) cause = cause.cause
             when (cause) {
                 is SecurityException -> accessDeniedErrors++
+                is ErrnoException -> when (cause.errno) {
+                    OsConstants.EACCES, OsConstants.EPERM -> accessDeniedErrors++
+                    OsConstants.EIO -> ioReadErrors++
+                    OsConstants.ENOENT, OsConstants.ENOTDIR -> changedFileErrors++
+                    else -> otherReadErrors++
+                }
                 is IOException -> ioReadErrors++
                 else -> otherReadErrors++
             }
+        }
+        fun isTransientMissingEntryError(error: Throwable?): Boolean {
+            var cause = error
+            while (cause?.cause != null && cause.cause !== cause) cause = cause.cause
+            return cause is ErrnoException &&
+                (cause.errno == OsConstants.ENOENT || cause.errno == OsConstants.ENOTDIR)
         }
         fun recordYaraResult(file: File, result: YaraScanResult, containerHash: String? = null, installedPackageName: String? = null) {
             if (result.coverageIncomplete) yaraCoverageIncompleteCount++
@@ -674,12 +697,9 @@ object DeviceStorageScanner {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
             countDiscovered(initialStat.st_size)
-            // Factory-installed Android/vendor APKs are classified separately. QUICK mode
-            // avoids re-reading these large, OS-managed packages on every routine scan.
-            if (preinstalledSystemApk && mode == DeviceScanMode.QUICK) {
-                systemApksSkippedQuick++
-                return
-            }
+            // Factory-installed and trusted-store APKs still receive SHA-256 + YARA-X
+            // checks in QUICK mode. Their package permission/capability analysis remains
+            // excluded by InstalledApkScanPolicy to avoid noisy system-app findings.
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
@@ -881,10 +901,22 @@ object DeviceStorageScanner {
                     null
                 }
                 if (children == null) {
-                    recordReadError(directoryListError)
-                    directoryAccessErrors++
-                    directoryTraversalIncomplete = true
-                    addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)}.")
+                    val listingFailure = directoryListError
+                        ?: runCatching { Os.stat(canonical.absolutePath) }.exceptionOrNull()
+                        ?: if (!canonical.canRead()) {
+                            SecurityException("Klasör okunabilir değil.")
+                        } else {
+                            IOException("listFiles() okunabilir klasör için null döndürdü.")
+                        }
+                    if (isTransientMissingEntryError(listingFailure)) {
+                        recordReadError(listingFailure, fileChanged = true)
+                        addFinding("KLASÖR TARAMA SIRASINDA KAYBOLDU: ${canonical.name.take(120)} — envanter ilerlerken silinmiş veya taşınmış.")
+                    } else {
+                        recordReadError(listingFailure)
+                        directoryAccessErrors++
+                        directoryTraversalIncomplete = true
+                        addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)} (${listingFailure.javaClass.simpleName}).")
+                    }
                     continue
                 }
 
@@ -897,10 +929,15 @@ object DeviceStorageScanner {
                     val childStat = try {
                         Os.lstat(child.absolutePath)
                     } catch (error: Exception) {
-                        recordReadError(error)
-                        directoryAccessErrors++
-                        directoryTraversalIncomplete = true
-                        addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
+                        if (isTransientMissingEntryError(error)) {
+                            recordReadError(error, fileChanged = true)
+                            addFinding("GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)} — klasör listelendikten sonra silinmiş veya taşınmış.")
+                        } else {
+                            recordReadError(error)
+                            directoryAccessErrors++
+                            directoryTraversalIncomplete = true
+                            addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
+                        }
                         continue
                     }
                     val childType = childStat.st_mode.toInt() and OsConstants.S_IFMT
@@ -926,9 +963,14 @@ object DeviceStorageScanner {
                         effectiveStat = try {
                             Os.stat(safeChild.absolutePath)
                         } catch (error: Exception) {
-                            recordReadError(error)
-                            directoryAccessErrors++
-                            directoryTraversalIncomplete = true
+                            if (isTransientMissingEntryError(error)) {
+                                recordReadError(error, fileChanged = true)
+                                addFinding("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)}.")
+                            } else {
+                                recordReadError(error)
+                                directoryAccessErrors++
+                                directoryTraversalIncomplete = true
+                            }
                             continue
                         }
                     } else {
