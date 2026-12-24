@@ -136,4 +136,13 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("temiz garantisi değildir"))
     }
 
+    @Test
+    fun partialScanDoesNotPresentNoKnownMatchAsAnUnqualifiedCleanResult() {
+        val report = summary(readErrors = 1).report()
+
+        assertTrue(report.contains("KAPSAM SINIRLI"))
+        assertTrue(report.contains("kısmi analizli içerik temiz kabul edilmedi"))
+        assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
+    }
+
 }
