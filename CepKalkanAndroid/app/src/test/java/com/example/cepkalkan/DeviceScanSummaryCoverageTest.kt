@@ -7,6 +7,8 @@ import org.junit.Test
 class DeviceScanSummaryCoverageTest {
     private fun summary(
         readErrors: Int = 0,
+        contentBytesRead: Long = 1024,
+        cacheHits: Int = 0,
         directoryAccessErrors: Int = 0,
         accessDeniedErrors: Int = 0,
         ioReadErrors: Int = 0,
@@ -29,7 +31,7 @@ class DeviceScanSummaryCoverageTest {
         filesSkippedQuick = 0,
         appsSeen = 0,
         appsHashed = 0,
-        cacheHits = 0,
+        cacheHits = cacheHits,
         matches = 0,
         apkThreats = 0,
         apkSuspicious = 0,
@@ -40,7 +42,7 @@ class DeviceScanSummaryCoverageTest {
         yaraRuleMatches = 0,
         yaraScanErrors = 0,
         readErrors = readErrors,
-        contentBytesRead = 1024,
+        contentBytesRead = contentBytesRead,
         discoveredBytes = 1024,
         elapsedMillis = 1000,
         storageInventoryComplete = storageInventoryComplete,
@@ -160,6 +162,33 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("APK içeriği/hash kontrolü atlanan uygulama paketleri temiz kabul edilmedi"))
         assertTrue(report.contains("KAPSAM SINIRLI"))
         assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
+    }
+
+    @Test
+    fun quickScanUsesCachedSystemAndStoreApkHashesWithoutSkippingThem() {
+        val result = summary(
+            preinstalledSystemApks = 263,
+            systemApksSkippedQuick = 0,
+            storeInstalledAppsSkipped = 0,
+            preinstalledSystemApksHashed = 263,
+            storeInstalledAppsHashed = 91,
+            verifiedSamsungUpdatedApksHashed = 8
+        ).copy(mode = DeviceScanMode.QUICK)
+
+        val report = result.report()
+        assertTrue(report.contains("SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: 263"))
+        assertTrue(report.contains("SHA-256 kontrol edilen mağaza kaynaklı APK/split: 91"))
+        assertTrue(report.contains("Doğrulanmış Samsung güncellemesi APK kaynak/split kontrolü: 8"))
+        assertFalse(report.contains("Hızlı modda APK içeriği/hash kontrolü atlanan uygulama paketleri temiz kabul edilmedi"))
+    }
+
+    @Test
+    fun subMegabyteReadCountersAreNotRoundedDownToZeroMegabytes() {
+        val report = summary(contentBytesRead = 245_760L, cacheHits = 78).report()
+
+        assertTrue(report.contains("Bu taramada SHA-256/başlık kontrolü için okunan veri: 240.0 KB"))
+        assertTrue(report.contains("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): 78"))
+        assertTrue(report.contains("YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir"))
     }
 
 }
