@@ -452,7 +452,7 @@ class ScanForegroundService : Service() {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RUNNING, false) &&
                 serviceInstanceActive
 
-        fun readUiState(context: Context): ScanServiceUiState {
+        internal fun readUiState(context: Context): ScanServiceUiState {
             val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val storedRunning = preferences.getBoolean(KEY_RUNNING, false)
             val running = storedRunning && serviceInstanceActive
@@ -476,7 +476,7 @@ class ScanForegroundService : Service() {
             )
         }
 
-        fun consumeCompletedResult(context: Context): CompletedScanResult? {
+        internal fun consumeCompletedResult(context: Context): CompletedScanResult? {
             val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (!preferences.getBoolean(KEY_COMPLETION_PENDING, false)) return null
             val mode = runCatching {
