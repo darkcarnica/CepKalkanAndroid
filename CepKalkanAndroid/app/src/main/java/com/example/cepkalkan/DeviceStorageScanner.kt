@@ -248,7 +248,8 @@ object DeviceStorageScanner {
         val knownHashes = ThreatHashStore.loadForThreatDetection(context.filesDir)
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
-        val quickExcludedDirectories = linkedSetOf<String>()
+        var quickExcludedDirectoryCount = 0
+        val quickExcludedDirectoryExamples = linkedSetOf<String>()
         val findings = mutableListOf<String>()
 
         val filesSeen = AtomicInteger(0)
@@ -1022,7 +1023,10 @@ object DeviceStorageScanner {
                         if (ScanPolicy.shouldDescendInto(mode, safeChild.name)) {
                             directories.addLast(safeChild)
                         } else if (mode == DeviceScanMode.QUICK) {
-                            quickExcludedDirectories.add(safeChild.absolutePath)
+                            quickExcludedDirectoryCount++
+                            if (quickExcludedDirectoryExamples.size < 16) {
+                                quickExcludedDirectoryExamples.add(safeChild.absolutePath)
+                            }
                         }
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
@@ -1033,7 +1037,7 @@ object DeviceStorageScanner {
                 if (cancelled) break
             }
             storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() &&
-                !cancelled && !directoryTraversalIncomplete && quickExcludedDirectories.isEmpty()
+                !cancelled && !directoryTraversalIncomplete && quickExcludedDirectoryCount == 0
         }
 
         drainPendingHashes(force = true)
@@ -1083,8 +1087,8 @@ object DeviceStorageScanner {
             ioReadErrors = ioReadErrors,
             changedFileErrors = changedFileErrors,
             otherReadErrors = otherReadErrors,
-            quickExcludedDirectoryCount = quickExcludedDirectories.size,
-            quickExcludedDirectoryExamples = quickExcludedDirectories.toList(),
+            quickExcludedDirectoryCount = quickExcludedDirectoryCount,
+            quickExcludedDirectoryExamples = quickExcludedDirectoryExamples.toList(),
             installedApkPathsDiscovered = installedApkPathsDiscovered,
             installedApkSourceErrors = installedApkSourceErrors,
             installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
