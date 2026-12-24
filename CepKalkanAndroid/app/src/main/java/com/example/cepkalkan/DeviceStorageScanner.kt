@@ -113,6 +113,8 @@ data class DeviceScanSummary(
     val ioReadErrors: Int = 0,
     val changedFileErrors: Int = 0,
     val otherReadErrors: Int = 0,
+    val quickExcludedDirectoryCount: Int = 0,
+    val quickExcludedDirectoryExamples: List<String> = emptyList(),
     val installedApkPathsDiscovered: Int = 0,
     val installedApkSourceErrors: Int = 0,
     val installedApkSplitEnumerationErrors: Int = 0,
@@ -121,11 +123,13 @@ data class DeviceScanSummary(
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
             yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0 ||
-            filesSkippedQuick > 0 || systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0
+            filesSkippedQuick > 0 || systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0 ||
+            quickExcludedDirectoryCount > 0
 
     fun report(): String = buildString {
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Tarama tamamlandı; kapsamın bir bölümü doğrulanamadı" else "Erişilebilir depolama taraması tamamlandı")
         appendLine("Tarama türü: " + if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN")
+        appendLine("Not: Dosya ve veri sayaçları bu modda gerçekten dolaşılan depolama kapsamını gösterir.")
         appendLine("Yüklü uygulama: $appsSeen")
         appendLine("Depolamada bulunan dosya: $filesSeen")
         appendLine("SHA-256 doğrulanan depolama dosyası: $filesHashed")
@@ -142,7 +146,7 @@ data class DeviceScanSummary(
         appendLine("Split APK listesi alınamayan uygulama: $installedApkSplitEnumerationErrors")
         appendLine("Toplam SHA-256 doğrulaması: ${filesHashed + appsHashed}")
         appendLine("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): $cacheHits")
-        appendLine("Keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
+        appendLine("Tarama kapsamında keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
         appendLine("Bu taramada SHA-256/başlık kontrolü için okunan veri: ${formatScanBytes(contentBytesRead)}")
         appendLine("Not: YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir.")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
@@ -156,6 +160,11 @@ data class DeviceScanSummary(
         appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
         if (findings.size >= DEVICE_SCAN_MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $DEVICE_SCAN_MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
+        if (mode == DeviceScanMode.QUICK && quickExcludedDirectoryCount > 0) {
+            appendLine("Hızlı modda alt içeriği dolaşılmayan medya klasörü: $quickExcludedDirectoryCount")
+            appendLine("KAPSAM UYARISI: Hızlı mod medya klasörlerinin altındaki dosyaları saymadı veya incelemedi; tam depolama kapsamı için DERİN tarama gerekir.")
+            quickExcludedDirectoryExamples.take(8).forEach { appendLine("Hızlı modda atlanan klasör: $it") }
+        }
         if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
             appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
             appendLine("KAPSAM UYARISI: Hızlı modda içerik kontrolü atlanan dosyalar temiz kabul edilmedi.")
@@ -239,6 +248,7 @@ object DeviceStorageScanner {
         val knownHashes = ThreatHashStore.loadForThreatDetection(context.filesDir)
         val cache = ScanHashCache(context)
         val visitedDirectories = HashSet<String>()
+        val quickExcludedDirectories = linkedSetOf<String>()
         val findings = mutableListOf<String>()
 
         val filesSeen = AtomicInteger(0)
@@ -1009,7 +1019,11 @@ object DeviceStorageScanner {
                     if (entryType == OsConstants.S_IFDIR) {
                         // Do not apply app-defined exclusions such as Android/data or Android/obb.
                         // Try every Android-visible directory; permission-denied areas mark the scan partial.
-                        if (ScanPolicy.shouldDescendInto(mode, safeChild.name)) directories.addLast(safeChild)
+                        if (ScanPolicy.shouldDescendInto(mode, safeChild.name)) {
+                            directories.addLast(safeChild)
+                        } else if (mode == DeviceScanMode.QUICK) {
+                            quickExcludedDirectories.add(safeChild.absolutePath)
+                        }
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)
@@ -1019,7 +1033,7 @@ object DeviceStorageScanner {
                 if (cancelled) break
             }
             storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() &&
-                !cancelled && !directoryTraversalIncomplete
+                !cancelled && !directoryTraversalIncomplete && quickExcludedDirectories.isEmpty()
         }
 
         drainPendingHashes(force = true)
@@ -1069,6 +1083,8 @@ object DeviceStorageScanner {
             ioReadErrors = ioReadErrors,
             changedFileErrors = changedFileErrors,
             otherReadErrors = otherReadErrors,
+            quickExcludedDirectoryCount = quickExcludedDirectories.size,
+            quickExcludedDirectoryExamples = quickExcludedDirectories.toList(),
             installedApkPathsDiscovered = installedApkPathsDiscovered,
             installedApkSourceErrors = installedApkSourceErrors,
             installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
