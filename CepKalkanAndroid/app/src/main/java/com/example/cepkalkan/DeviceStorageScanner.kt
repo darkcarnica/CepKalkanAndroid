@@ -963,9 +963,15 @@ object DeviceStorageScanner {
                         safeChild = try {
                             child.canonicalFile
                         } catch (error: Exception) {
-                            recordReadError(error)
-                            directoryAccessErrors++
-                            directoryTraversalIncomplete = true
+                            if (isTransientMissingEntryError(error)) {
+                                recordReadError(error, fileChanged = true)
+                                addFinding("GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)} — bağlantı çözülürken hedef ortadan kalktı.")
+                            } else {
+                                recordReadError(error)
+                                directoryAccessErrors++
+                                directoryTraversalIncomplete = true
+                                addFinding("BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ: ${child.name.take(120)} (${error.javaClass.simpleName}).")
+                            }
                             continue
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
