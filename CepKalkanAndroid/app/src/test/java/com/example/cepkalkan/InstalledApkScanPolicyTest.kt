@@ -5,9 +5,9 @@ import org.junit.Test
 
 class InstalledApkScanPolicyTest {
     @Test
-    fun quickScanSkipsLargeFactorySystemApkSources() {
+    fun quickScanChecksFactorySystemApkHashesWithoutPermissionAnalysis() {
         assertEquals(
-            InstalledApkScanAction.SKIP,
+            InstalledApkScanAction.HASH_AND_YARA,
             InstalledApkScanPolicy.action(
                 DeviceScanMode.QUICK,
                 preinstalledSystemApp = true,
@@ -31,9 +31,9 @@ class InstalledApkScanPolicyTest {
     }
 
     @Test
-    fun quickScanKeepsStoreAppSkipForPerformance() {
+    fun quickScanChecksTrustedStoreApkHashesWithoutPermissionAnalysis() {
         assertEquals(
-            InstalledApkScanAction.SKIP,
+            InstalledApkScanAction.HASH_AND_YARA,
             InstalledApkScanPolicy.action(
                 DeviceScanMode.QUICK,
                 preinstalledSystemApp = false,
