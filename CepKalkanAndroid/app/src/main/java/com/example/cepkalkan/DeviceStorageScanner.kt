@@ -110,7 +110,8 @@ data class DeviceScanSummary(
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
-            yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0
+            yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0 ||
+            filesSkippedQuick > 0 || systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0
 
     fun report(): String = buildString {
         appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Tarama tamamlandı; kapsamın bir bölümü doğrulanamadı" else "Erişilebilir depolama taraması tamamlandı")
@@ -146,6 +147,10 @@ data class DeviceScanSummary(
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
             appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
+            appendLine("KAPSAM UYARISI: Hızlı modda içerik kontrolü atlanan dosyalar temiz kabul edilmedi.")
+        }
+        if (mode == DeviceScanMode.QUICK && (systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0)) {
+            appendLine("KAPSAM UYARISI: Hızlı modda APK içeriği/hash kontrolü atlanan uygulama paketleri temiz kabul edilmedi.")
         }
         if (yaraCoverageIncompleteCount > 0) {
             appendLine("KAPSAM UYARISI: $yaraCoverageIncompleteCount dosya/arşiv YARA-X tarafından bütünüyle incelenemedi. Bu öğeler temiz kabul edilmedi.")
