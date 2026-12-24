@@ -60,11 +60,12 @@ class InstalledAppAuditReportTest {
         ).toReport()
 
         assertTrue(report.contains("Android tarafından listelenen uygulama paketi: 482"))
-        assertTrue(report.contains("Önceden yüklenmiş sistem uygulaması olarak atlanan: 435"))
-        assertTrue(report.contains("Güvenilir mağaza kaynağı nedeniyle atlanan: 40"))
-        assertTrue(report.contains("Doğrulanmış Samsung güncellemesi nedeniyle atlanan: 2"))
+        assertTrue(report.contains("İzin denetiminden atlanan önceden yüklenmiş sistem uygulaması: 435"))
+        assertTrue(report.contains("İzin denetiminden atlanan güvenilir mağaza kaynaklı uygulama: 40"))
+        assertTrue(report.contains("İzin denetiminden atlanan doğrulanmış Samsung güncellemesi: 2"))
         assertTrue(report.contains("Denetim için uygun kullanıcı uygulaması: 4"))
         assertTrue(report.contains("Denetlenen uygulama: 4"))
+        assertTrue(report.contains("sistem ve mağaza kaynaklı APK'lar cihaz taramasında ayrıca SHA-256 + YARA-X kontrolünden geçer"))
     }
 
     @Test
