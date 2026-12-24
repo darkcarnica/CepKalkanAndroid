@@ -64,7 +64,7 @@ internal data class InstalledAppAuditReport(
         appendLine("Denetlenen uygulama: ${highRiskCount + reviewCount + clearCount}")
         if (unclassifiedPackages > 0) appendLine("Paket adı çözümlenemediği için sınıflandırılamayan: $unclassifiedPackages")
         if (errorCount > 0) appendLine("Denetim hatası: $errorCount")
-        if (!inventoryComplete || unclassifiedPackages > 0) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı, eksik veya bazı paketler sınıflandırılamadı; bu denetim temiz kabul edilmemelidir.")
+        if (!inventoryComplete || unclassifiedPackages > 0 || errorCount > 0) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı, eksik, bazı paketler sınıflandırılamadı veya paket denetiminde hata oluştu; bu denetim temiz kabul edilmemelidir.")
         if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
         appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
         appendLine("Doğrulanmış tehdit kararı yalnızca güvenilir tehdit listesindeki tam SHA-256 eşleşmesiyle verilir. İzin/yapılandırma puanı ve YARA inceleme sinyali tek başına tehdit hükmü değildir.")
