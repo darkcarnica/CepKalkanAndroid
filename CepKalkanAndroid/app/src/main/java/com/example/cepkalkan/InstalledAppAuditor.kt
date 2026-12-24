@@ -57,9 +57,9 @@ internal data class InstalledAppAuditReport(
         )
         appendLine("Android tarafından listelenen uygulama paketi: $visibleAppsCount")
         appendLine("Çeri uygulaması olarak atlanan: $ownPackageSkipped")
-        appendLine("Önceden yüklenmiş sistem uygulaması olarak atlanan: $preinstalledSystemApps")
-        appendLine("Güvenilir mağaza kaynağı nedeniyle atlanan: $storeInstalledAppsSkipped")
-        appendLine("Doğrulanmış Samsung güncellemesi nedeniyle atlanan: $samsungUpdatedAppsSkipped")
+        appendLine("İzin denetiminden atlanan önceden yüklenmiş sistem uygulaması: $preinstalledSystemApps")
+        appendLine("İzin denetiminden atlanan güvenilir mağaza kaynaklı uygulama: $storeInstalledAppsSkipped")
+        appendLine("İzin denetiminden atlanan doğrulanmış Samsung güncellemesi: $samsungUpdatedAppsSkipped")
         appendLine("Denetim için uygun kullanıcı uygulaması: $totalApps")
         appendLine("Denetlenen uygulama: ${highRiskCount + reviewCount + clearCount}")
         if (unclassifiedPackages > 0) appendLine("Paket adı çözümlenemediği için sınıflandırılamayan: $unclassifiedPackages")
@@ -67,6 +67,7 @@ internal data class InstalledAppAuditReport(
         if (!inventoryComplete || unclassifiedPackages > 0 || errorCount > 0) appendLine("KAPSAM UYARISI: Uygulama envanteri alınamadı, eksik, bazı paketler sınıflandırılamadı veya paket denetiminde hata oluştu; bu denetim temiz kabul edilmemelidir.")
         if (cancelled) appendLine("Denetim kısmidir; sonuç temiz olarak değerlendirilmemelidir.")
         appendLine("İzin ve paket yapılandırması sinyalleri tek başına zararlı yazılım kanıtı değildir. Temiz uygulamalar ve olağan hassas izinler ana raporda listelenmez.")
+        appendLine("Bu bölüm yalnızca izin/yapılandırma risk denetimidir; sistem ve mağaza kaynaklı APK'lar cihaz taramasında ayrıca SHA-256 + YARA-X kontrolünden geçer.")
         appendLine("Doğrulanmış tehdit kararı yalnızca güvenilir tehdit listesindeki tam SHA-256 eşleşmesiyle verilir. İzin/yapılandırma puanı ve YARA inceleme sinyali tek başına tehdit hükmü değildir.")
     }
 }
