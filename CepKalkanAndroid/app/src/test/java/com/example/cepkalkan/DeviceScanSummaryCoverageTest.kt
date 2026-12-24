@@ -9,6 +9,7 @@ class DeviceScanSummaryCoverageTest {
         readErrors: Int = 0,
         contentBytesRead: Long = 1024,
         cacheHits: Int = 0,
+        findings: List<String> = emptyList(),
         directoryAccessErrors: Int = 0,
         accessDeniedErrors: Int = 0,
         ioReadErrors: Int = 0,
@@ -48,7 +49,7 @@ class DeviceScanSummaryCoverageTest {
         storageInventoryComplete = storageInventoryComplete,
         storageVolumes = listOf("Dahili depolama"),
         cancelled = false,
-        findings = emptyList(),
+        findings = findings,
         directoryAccessErrors = directoryAccessErrors,
         accessDeniedErrors = accessDeniedErrors,
         ioReadErrors = ioReadErrors,
@@ -189,6 +190,23 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("Bu taramada SHA-256/başlık kontrolü için okunan veri: 240.0 KB"))
         assertTrue(report.contains("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): 78"))
         assertTrue(report.contains("YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir"))
+    }
+
+    @Test
+    fun scanReportIncludesActionableDetailsForYaraAndDirectoryCoverageGaps() {
+        val report = summary(
+            readErrors = 1,
+            directoryAccessErrors = 1,
+            storageInventoryComplete = false,
+            findings = listOf(
+                "YARA-X KAPSAM NOTU: archive.zip — 2 şifreli/bozuk/okunamayan arşiv girdisi açılamadı.",
+                "ERİŞİM HATASI: Android/media/example metadata okunamadı (ErrnoException)."
+            )
+        ).report()
+
+        assertTrue(report.contains("KAPSAM TANILAMA AYRINTILARI"))
+        assertTrue(report.contains("archive.zip"))
+        assertTrue(report.contains("Android/media/example"))
     }
 
 }
