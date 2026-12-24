@@ -145,4 +145,21 @@ class DeviceScanSummaryCoverageTest {
         assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
     }
 
+    @Test
+    fun quickScanSkippedFilesAndPackagesAreNotReportedAsClean() {
+        val result = summary().copy(
+            mode = DeviceScanMode.QUICK,
+            filesSkippedQuick = 7,
+            systemApksSkippedQuick = 2,
+            storeInstalledAppsSkipped = 1
+        )
+
+        assertTrue(result.isPartial)
+        val report = result.report()
+        assertTrue(report.contains("içerik kontrolü atlanan dosyalar temiz kabul edilmedi"))
+        assertTrue(report.contains("APK içeriği/hash kontrolü atlanan uygulama paketleri temiz kabul edilmedi"))
+        assertTrue(report.contains("KAPSAM SINIRLI"))
+        assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
+    }
+
 }
