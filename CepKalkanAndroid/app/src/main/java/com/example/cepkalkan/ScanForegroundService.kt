@@ -185,17 +185,19 @@ class ScanForegroundService : Service() {
         )
 
         if (threats.isNotEmpty()) {
-            ThreatAlertOverlay.showConfirmedThreat(
-                applicationContext,
-                "Çeri: doğrulanmış tehdit bulundu",
-                threats.size.toString() + " doğrulanmış SHA-256 tehdit eşleşmesi bulundu. Ayrıntıları ve karantina seçeneklerini incele."
-            )
+            runCatching {
+                ThreatAlertOverlay.showConfirmedThreat(
+                    applicationContext,
+                    "Çeri: doğrulanmış tehdit bulundu",
+                    threats.size.toString() + " doğrulanmış SHA-256 tehdit eşleşmesi bulundu. Ayrıntıları ve karantina seçeneklerini incele."
+                )
+            }
         }
 
         completed = true
         running = false
-        notifyCompletion(summary, userCancelled, partial, threats.size)
         sendBroadcast(Intent(ACTION_COMPLETED).setPackage(packageName))
+        runCatching { notifyCompletion(summary, userCancelled, partial, threats.size) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -211,7 +213,7 @@ class ScanForegroundService : Service() {
         if (now - lastNotificationAt >= NOTIFICATION_UPDATE_INTERVAL_MS) {
             lastNotificationAt = now
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PROGRESS, text).apply()
-            updateForegroundText(text)
+            runCatching { updateForegroundText(text) }
         }
 
         sendBroadcast(
