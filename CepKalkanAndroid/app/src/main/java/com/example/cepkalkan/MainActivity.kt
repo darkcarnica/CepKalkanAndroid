@@ -30,6 +30,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -764,12 +765,12 @@ class MainActivity : Activity() {
                 addAction(ScanForegroundService.ACTION_PHASE)
                 addAction(ScanForegroundService.ACTION_COMPLETED)
             }
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(scanStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                registerReceiver(scanStatusReceiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                this,
+                scanStatusReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             scanStatusReceiverRegistered = true
         }
     }
