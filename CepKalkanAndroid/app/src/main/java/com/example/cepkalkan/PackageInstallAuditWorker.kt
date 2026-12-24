@@ -70,33 +70,39 @@ class PackageInstallAuditWorker(context: Context, parameters: WorkerParameters) 
 
     @Suppress("DEPRECATION")
     private fun notifyConfirmedThreat(packageName: String, label: String, fileName: String, hash: String) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Doğrulanmış tehdit uyarıları", NotificationManager.IMPORTANCE_HIGH)
+        val canNotify = Build.VERSION.SDK_INT < 33 ||
+            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (canNotify) {
+            val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "Doğrulanmış tehdit uyarıları", NotificationManager.IMPORTANCE_HIGH)
+                )
+            }
+            val openApp = PendingIntent.getActivity(
+                applicationContext, packageName.hashCode(),
+                Intent(applicationContext, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+            )
+            val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, CHANNEL_ID)
+            else Notification.Builder(applicationContext)
+            manager.notify(
+                packageName.hashCode(),
+                builder.setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle("Çeri: doğrulanmış zararlı uygulama")
+                    .setContentText("$label · $fileName")
+                    .setStyle(Notification.BigTextStyle().bigText(
+                        "Paket: $packageName\nSHA-256: $hash\nBu hash doğrulanmış Android APK tehdit listesiyle eşleşti. Çeri'yi açıp tam tarama ve kaldırma onayını tamamla."
+                    ))
+                    .setContentIntent(openApp)
+                    .setAutoCancel(true)
+                    .build()
             )
         }
-        val openApp = PendingIntent.getActivity(
-            applicationContext, packageName.hashCode(),
-            Intent(applicationContext, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-        )
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, CHANNEL_ID)
-        else Notification.Builder(applicationContext)
-        manager.notify(
-            packageName.hashCode(),
-            builder.setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Çeri: doğrulanmış zararlı uygulama")
-                .setContentText("$label · $fileName")
-                .setStyle(Notification.BigTextStyle().bigText(
-                    "Paket: $packageName\nSHA-256: $hash\nBu hash doğrulanmış Android APK tehdit listesiyle eşleşti. Çeri'yi açıp tam tarama ve kaldırma onayını tamamla."
-                ))
-                .setContentIntent(openApp)
-                .setAutoCancel(true)
-                .build()
+        ThreatAlertOverlay.showConfirmedThreat(
+            applicationContext,
+            "Çeri: doğrulanmış zararlı uygulama",
+            "$label · $fileName\nSHA-256: $hash"
         )
     }
 

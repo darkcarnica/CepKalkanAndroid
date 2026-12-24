@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -74,6 +77,63 @@ class MainActivity : Activity() {
     private lateinit var bilgeModelButton: Button
     @Volatile private var cancelRequested = false
     private var isScanning = false
+    private var scanStatusReceiverRegistered = false
+    private var pendingThreatOverlayEnable = false
+    private var pendingScanStart: Pair<DeviceScanMode, Boolean>? = null
+    private val scanStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            intent ?: return
+            when (intent.action) {
+                ScanForegroundService.ACTION_PROGRESS -> {
+                    val mode = runCatching {
+                        DeviceScanMode.valueOf(intent.getStringExtra(ScanForegroundService.EXTRA_MODE) ?: DeviceScanMode.QUICK.name)
+                    }.getOrDefault(DeviceScanMode.QUICK)
+                    activeScanMode = mode
+                    if (!isScanning) {
+                        showScanRunningUi(mode, intent.getStringExtra(ScanForegroundService.EXTRA_PROGRESS_TEXT).orEmpty(), false)
+                    }
+                    val stage = runCatching {
+                        DeviceScanStage.valueOf(intent.getStringExtra(ScanForegroundService.EXTRA_STAGE) ?: DeviceScanStage.SCANNING.name)
+                    }.getOrDefault(DeviceScanStage.SCANNING)
+                    updateProgress(
+                        DeviceScanProgress(
+                            stage = stage,
+                            filesDone = intent.getIntExtra("filesDone", 0),
+                            totalFiles = 0,
+                            bytesDone = intent.getLongExtra("bytesDone", 0L),
+                            totalBytes = 0L,
+                            percent = null,
+                            bytesPerSecond = intent.getLongExtra("bytesPerSecond", 0L),
+                            filesPerSecond = intent.getLongExtra("filesPerSecond", 0L),
+                            cpuPercentTotal = intent.getIntExtra("cpuPercentTotal", 0),
+                            cpuPercentOneCore = intent.getIntExtra("cpuPercentOneCore", 0),
+                            memoryPssMb = intent.getIntExtra("memoryPssMb", 0),
+                            memoryPercentRam = intent.getIntExtra("memoryPercentRam", 0),
+                            cpuCores = intent.getIntExtra("cpuCores", 1).coerceAtLeast(1),
+                            etaMillis = null,
+                            elapsedMillis = intent.getLongExtra("elapsedMillis", 0L),
+                            appsDone = 0,
+                            appsTotal = 0,
+                            workerCount = intent.getIntExtra("workerCount", 1),
+                            hashBufferMb = intent.getIntExtra("hashBufferMb", 2),
+                            memoryBudgetPercent = intent.getIntExtra("memoryBudgetPercent", ScanTuning.MEMORY_BUDGET_PERCENT)
+                        )
+                    )
+                }
+                ScanForegroundService.ACTION_PHASE -> {
+                    val message = intent.getStringExtra(ScanForegroundService.EXTRA_PROGRESS_TEXT).orEmpty()
+                    if (message.isNotBlank()) {
+                        isScanning = true
+                        status.text = message
+                        progressDetails.text = message
+                    }
+                }
+                ScanForegroundService.ACTION_COMPLETED -> {
+                    ScanForegroundService.consumeCompletedResult(this@MainActivity)?.let(::applyCompletedScan)
+                }
+            }
+        }
+    }
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
@@ -347,7 +407,7 @@ class MainActivity : Activity() {
             background = rounded(Color.rgb(86, 38, 52), 13, Color.rgb(143, 66, 80))
             visibility = View.GONE
             setOnClickListener {
-                cancelRequested = true
+                ScanForegroundService.requestStop(this@MainActivity)
                 text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
                 isEnabled = false
                 status.text = "Tarama güvenli şekilde durduruluyor…"
@@ -595,6 +655,9 @@ class MainActivity : Activity() {
         addAction(advancedTools, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(advancedTools, "SHA-256 tehdit listesi", "Yerel imza listesini içe aktar") { chooseHashList() }
         addAction(advancedTools, "Karantina kayıtları", "Ayrılmış dosyaları geri yükle veya yönet") { showQuarantine() }
+        addAction(advancedTools, "Doğrulanmış tehdit üst uyarısı", "Yalnızca kesin SHA-256 eşleşmelerinde · İsteğe bağlı") {
+            configureThreatOverlay()
+        }
         addAction(advancedTools, "Otomatik tarama", "Açılışta ve 12 saatlik arka plan kontrolü") {
             toggleAutomaticScans()
         }
@@ -693,12 +756,39 @@ class MainActivity : Activity() {
     private fun formatLastScan(timestamp: Long): String =
         java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(timestamp))
 
+    override fun onStart() {
+        super.onStart()
+        if (!scanStatusReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ScanForegroundService.ACTION_PROGRESS)
+                addAction(ScanForegroundService.ACTION_PHASE)
+                addAction(ScanForegroundService.ACTION_COMPLETED)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(scanStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(scanStatusReceiver, filter)
+            }
+            scanStatusReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (scanStatusReceiverRegistered) {
+            runCatching { unregisterReceiver(scanStatusReceiver) }
+            scanStatusReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshProtectionBadges()
         if (::databaseStatusText.isInitialized) {
             databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
         }
+        if (::status.isInitialized) restoreScanSession()
     }
 
     private fun refreshProtectionBadges() {
@@ -749,6 +839,52 @@ class MainActivity : Activity() {
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
     }
 
+    private fun configureThreatOverlay() {
+        val systemPermissionGranted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        if (ThreatAlertOverlay.isEnabled(this) && systemPermissionGranted) {
+            AlertDialog.Builder(this)
+                .setTitle("Üst katman tehdit uyarısı")
+                .setMessage("Çeri şu anda yalnızca doğrulanmış SHA-256 tehdit eşleşmelerinde diğer uygulamaların üzerinde uyarı gösterebilir. Bu özelliği kapatmak ister misin?")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Kapat") { _, _ ->
+                    ThreatAlertOverlay.setEnabled(this, false)
+                    Toast.makeText(this, "Üst katman uyarısı kapatıldı.", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+            return
+        }
+        if (!systemPermissionGranted) {
+            ThreatAlertOverlay.setEnabled(this, false)
+        }
+        if (systemPermissionGranted) {
+            ThreatAlertOverlay.setEnabled(this, true)
+            Toast.makeText(this, "Doğrulanmış tehdit üst uyarısı açıldı.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Diğer uygulamaların üzerinde uyarı")
+            .setMessage(
+                "Android, diğer uygulamaların üzerinde pencere göstermek için özel izin ister. " +
+                    "Çeri bu özelliği yalnızca doğrulanmış SHA-256 tehdit eşleşmesinde kullanır; " +
+                    "YARA inceleme bulguları veya sıradan izin riskleri için üst pencere açmaz. " +
+                    "İzin vermezsen normal bildirimler çalışmaya devam eder."
+            )
+            .setNegativeButton("Şimdi değil", null)
+            .setPositiveButton("Android ayarlarını aç") { _, _ ->
+                pendingThreatOverlayEnable = true
+                runCatching {
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                        REQ_OVERLAY
+                    )
+                }.onFailure {
+                    pendingThreatOverlayEnable = false
+                    details.text = "Android üst katman izin ekranı açılamadı: " + (it.message ?: it.javaClass.simpleName)
+                }
+            }
+            .show()
+    }
+
     private fun showAccessExplanation() {
         val message = if (Build.VERSION.SDK_INT >= 30) {
             "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin, bağlı SD kartın erişilebilir dosyalarını da taramamızı sağlar; Android/data ve diğer uygulamaların özel verilerine erişim vermez. İzin ekranında Çeri için erişimi aç."
@@ -789,6 +925,17 @@ class MainActivity : Activity() {
     @Deprecated("Activity result compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_OVERLAY) {
+            val granted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+            if (pendingThreatOverlayEnable && granted) {
+                ThreatAlertOverlay.setEnabled(this, true)
+                Toast.makeText(this, "Doğrulanmış tehdit üst uyarısı açıldı.", Toast.LENGTH_LONG).show()
+            } else if (pendingThreatOverlayEnable) {
+                Toast.makeText(this, "Üst katman izni verilmedi; tehditler normal bildirimle gösterilir.", Toast.LENGTH_LONG).show()
+            }
+            pendingThreatOverlayEnable = false
+            return
+        }
         if (requestCode == REQ_STORAGE) {
             if (hasStorageAccess()) {
                 if (pendingAutoScanEnable) {
@@ -889,7 +1036,15 @@ class MainActivity : Activity() {
             if (pendingDownloadProtectionStart) {
                 pendingDownloadProtectionStart = false
                 if (granted) startDownloadProtectionService()
-                else details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
+                else details.text = "Bildirim izni verilmedi; indirme koruması için durum bildirimleri görünmeyebilir."
+            }
+            val pendingScan = pendingScanStart
+            if (pendingScan != null) {
+                pendingScanStart = null
+                if (!granted) {
+                    Toast.makeText(this, "Bildirim izni verilmedi. Tarama yine de sürer; ilerleme bildirimi görünmeyebilir.", Toast.LENGTH_LONG).show()
+                }
+                startScan(pendingScan.first, pendingScan.second, requestNotificationPermission = false)
             }
             return
         }
@@ -986,11 +1141,6 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleAutomaticScans() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
-        }
         val request = PeriodicWorkRequestBuilder<FolderScanWorker>(12, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -1356,12 +1506,12 @@ class MainActivity : Activity() {
                 }
             }
             CeriTaskIntent.STOP_SCAN -> {
-                if (isScanning) {
-                    cancelRequested = true
+                if (isScanning || ScanForegroundService.isRunning(this)) {
+                    ScanForegroundService.requestStop(this)
                     cancelButton.text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
                     cancelButton.isEnabled = false
                     status.text = "Tarama güvenli şekilde durduruluyor…"
-                    details.text = "Durdurma isteği tarama motoruna iletildi."
+                    details.text = "Durdurma isteği arka plan tarama servisine iletildi."
                 } else {
                     details.text = "Şu anda çalışan bir tarama yok."
                 }
@@ -1413,13 +1563,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startScan(mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK, includeAppAudit: Boolean = false) {
-        if (isScanning) return
-        if (!hasStorageAccess()) { showAccessExplanation(); return }
+    private fun showScanRunningUi(mode: DeviceScanMode, progressText: String, includeAppAudit: Boolean) {
         isScanning = true
         activeScanMode = mode
-        cancelRequested = false
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scanButton.isEnabled = false
         scanModeButton.isEnabled = false
         scanButton.text = if (includeAppAudit) "AKILLI TARAMA SÜRÜYOR…" else if (mode == DeviceScanMode.DEEP) "DERİN TARAMA SÜRÜYOR…" else "HIZLI TARAMA SÜRÜYOR…"
@@ -1427,105 +1573,126 @@ class MainActivity : Activity() {
         cancelButton.isEnabled = true
         cancelButton.text = "TARAMAYI DURDUR"
         progressBar.visibility = View.VISIBLE
-        progressBar.isIndeterminate = false
-        progressBar.progress = 0
-        progressDetails.text = if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
-        status.text = if (includeAppAudit) "Akıllı tarama başlatılıyor…" else if (mode == DeviceScanMode.DEEP) "Derin tarama başlatılıyor…" else "Hızlı tarama başlatılıyor…"
+        progressBar.isIndeterminate = true
+        progressDetails.text = progressText.ifBlank {
+            if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
+        }
+        status.text = if (includeAppAudit) "Akıllı tarama devam ediyor…" else if (mode == DeviceScanMode.DEEP) "Derin tarama devam ediyor…" else "Hızlı tarama devam ediyor…"
         protectionStatusLabel.text = "TARAMA DEVAM EDİYOR"
-        protectionStatusSub.text = if (includeAppAudit) "Dosyalar ve görünür uygulamalar denetleniyor." else "Depolama dosyaları denetleniyor."
-        details.text = if (mode == DeviceScanMode.DEEP) "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak." else "Tüm dosyalar listelenecek; uygulama paketleri, çalıştırılabilir dosyalar, arşivler ve belgeler tam içerik kontrolünden geçecek."
-        executor.execute {
-            if (ScanTuning.isLowResourceDevice(this@MainActivity)) {
-                runCatching {
-                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                }
-            }
-            val result = try {
-                DeviceStorageScanner.scan(this, { cancelRequested }, mode) { p ->
-                    runOnUiThread { updateProgress(p) }
-                }
-            } catch (e: Exception) { null }
-            var appAuditCompleted = !includeAppAudit
-            var appAuditCancelled = false
-            val appAuditReport = if (includeAppAudit && result != null && !result.cancelled && !cancelRequested) {
-                runOnUiThread {
-                    status.text = "Yüklü uygulamaların güvenlik ayarları inceleniyor…"
-                    progressDetails.text = "Dosya taraması bitti. Görünür uygulama izinleri ve paket ayarları kontrol ediliyor."
-                }
-                runCatching {
-                    val audit = InstalledAppAuditor.audit(applicationContext) { cancelRequested }
-                    appAuditCancelled = audit.cancelled
-                    appAuditCompleted = !audit.cancelled && !cancelRequested
-                    audit.toReport()
-                }.getOrElse {
-                    appAuditCompleted = false
-                    "Yüklü uygulama denetimi tamamlanamadı: " + (it.message ?: it.javaClass.simpleName)
-                }
-            } else null
-            runOnUiThread {
-                isScanning = false
-                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                scanButton.isEnabled = true
-                scanModeButton.isEnabled = true
-                scanButton.text = "YENİDEN AKILLI TARA  →"
-                cancelButton.visibility = View.GONE
-                cancelButton.isEnabled = true
-                // Stop the indeterminate animation on every terminal path (success, partial, cancel, or error).
-                progressBar.isIndeterminate = false
-                if (result == null) {
-                    progressBar.progress = 0
-                    status.text = "Tarama tamamlanamadı"
-                    progressDetails.text = "Tarama sırasında beklenmeyen bir hata oluştu."
-                    details.text = "Tarama sırasında beklenmeyen bir hata oluştu."
-                    protectionStatusLabel.text = "TARAMA BAŞARISIZ"
-                    protectionStatusSub.text = "Ayrıntılar ve hata bilgisi kontrol edilmeli."
-                } else {
-                    val userCancelled = result.cancelled || appAuditCancelled || cancelRequested
-                    val overallPartial = result.isPartial || !appAuditCompleted || userCancelled
-                    status.text = when {
-                        userCancelled -> "Tarama durduruldu"
-                        overallPartial && includeAppAudit -> "Akıllı tarama kısmi tamamlandı"
-                        overallPartial -> "Tarama kısmi tamamlandı"
-                        includeAppAudit -> "Akıllı tarama tamamlandı"
-                        else -> "Depolama taraması tamamlandı"
-                    }
-                    progressBar.progress = if (overallPartial) 0 else 100
-                    progressDetails.text = if (overallPartial) {
-                        if (appAuditCancelled || (includeAppAudit && !appAuditCompleted)) {
-                            "Uygulama denetimi tamamlanmadan durdu veya hata verdi. Ayrıntılar raporda."
-                        } else {
-                            "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
-                        }
-                    } else if (result.mode == DeviceScanMode.QUICK) {
-                        "Hızlı tarama tamamlandı. Kapsam ve atlanan dosya sayısı sonuç raporunda."
-                    } else {
-                        "Derin tarama tamamlandı; erişilebilir dosyaların tam içerik kontrolü bitti."
-                    }
-                    totalValue.text = "${result.contentBytesRead / (1024L * 1024L)} MB"
-                    filesValue.text = result.filesSeen.toString()
-                    matchValue.text = result.matches.toString()
-                    details.text = result.report() + (appAuditReport?.let { "\n\n" + it } ?: "")
-                    val completedAt = System.currentTimeMillis()
-                    if (!overallPartial) {
-                        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
-                            .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
-                    }
-                    protectionStatusLabel.text = when {
-                        result.confirmedThreats.isNotEmpty() -> "DOĞRULANMIŞ TEHDİT BULUNDU"
-                        overallPartial -> "KISMİ TARAMA TAMAMLANDI"
-                        else -> "SON TARAMA TAMAMLANDI"
-                    }
-                    protectionStatusSub.text = if (overallPartial) {
-                        "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Doğrulanmış tehdit: " + result.confirmedThreats.size
-                    } else {
-                        "Son kontrol: " + formatLastScan(completedAt) +
-                            " · Doğrulanmış tehdit: " + result.confirmedThreats.size
-                    }
-                    if (result.confirmedThreats.isNotEmpty() && !isFinishing && !isDestroyed) {
-                        promptConfirmedThreatActions(result.confirmedThreats)
-                    }
-                }
-            }
+        protectionStatusSub.text = if (includeAppAudit) "Dosyalar ve görünür uygulamalar arka planda denetleniyor." else "Depolama dosyaları arka planda denetleniyor."
+    }
+
+    private fun restoreScanSession() {
+        val state = ScanForegroundService.readUiState(this)
+        if (state.running) {
+            showScanRunningUi(state.mode, state.progressText, state.includeAppAudit)
+            return
+        }
+        isScanning = false
+        if (state.interrupted) {
+            scanButton.isEnabled = true
+            scanModeButton.isEnabled = true
+            cancelButton.visibility = View.GONE
+            progressBar.isIndeterminate = false
+            progressBar.progress = 0
+            status.text = "Önceki tarama kesintiye uğradı"
+            progressDetails.text = "Android süreci sonlandırmış olabilir. Tamamlanmayan içerikler temiz kabul edilmedi."
+            protectionStatusLabel.text = "TARAMA TAMAMLANMADI"
+            protectionStatusSub.text = "Güvenli sonuç için yeni tarama başlat."
+            details.text = "Önceki arka plan taraması beklenmedik biçimde kesildi. Rapor temiz sonucu olarak değerlendirilmemelidir; yeni tarama başlatabilirsin."
+        }
+        ScanForegroundService.consumeCompletedResult(this)?.let(::applyCompletedScan)
+    }
+
+    private fun applyCompletedScan(result: CompletedScanResult) {
+        isScanning = false
+        scanButton.isEnabled = true
+        scanModeButton.isEnabled = true
+        scanButton.text = "YENİDEN AKILLI TARA  →"
+        cancelButton.visibility = View.GONE
+        cancelButton.isEnabled = true
+        progressBar.isIndeterminate = false
+        val partial = result.partial || result.cancelled || result.failed
+        status.text = when {
+            result.failed -> "Tarama tamamlanamadı"
+            result.cancelled -> "Tarama durduruldu"
+            partial && result.includeAppAudit -> "Akıllı tarama kısmi tamamlandı"
+            partial -> "Tarama kısmi tamamlandı"
+            result.includeAppAudit -> "Akıllı tarama tamamlandı"
+            else -> "Depolama taraması tamamlandı"
+        }
+        progressBar.progress = if (partial) 0 else 100
+        progressDetails.text = when {
+            result.failed -> "Tarama hatası oluştu; kapsam doğrulanamadı."
+            result.cancelled -> "Kullanıcı isteğiyle durduruldu. Tamamlanmayan içerikler temiz kabul edilmedi."
+            partial -> "Bazı klasörler veya analizler tamamlanamadı. Ayrıntılar raporda; eksikler temiz kabul edilmedi."
+            result.mode == DeviceScanMode.QUICK -> "Hızlı tarama tamamlandı. Atlanan içerik bilgileri raporda."
+            else -> "Derin tarama tamamlandı; Android'in erişime açtığı kapsam kontrol edildi."
+        }
+        totalValue.text = (result.bytesRead / (1024L * 1024L)).toString() + " MB"
+        filesValue.text = result.filesSeen.toString()
+        matchValue.text = result.matches.toString()
+        details.text = result.report
+        val completedAt = System.currentTimeMillis()
+        if (!partial) {
+            getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
+        }
+        protectionStatusLabel.text = when {
+            result.confirmedThreats.isNotEmpty() -> "DOĞRULANMIŞ TEHDİT BULUNDU"
+            partial -> "KISMİ TARAMA TAMAMLANDI"
+            else -> "SON TARAMA TAMAMLANDI"
+        }
+        protectionStatusSub.text = if (partial) {
+            "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Doğrulanmış tehdit: " +
+                result.confirmedThreats.size
+        } else {
+            "Son kontrol: " + formatLastScan(completedAt) +
+                " · Doğrulanmış tehdit: " + result.confirmedThreats.size
+        }
+        if (result.confirmedThreats.isNotEmpty() && !isFinishing && !isDestroyed) {
+            promptConfirmedThreatActions(result.confirmedThreats)
+        }
+    }
+
+    private fun startScan(
+        mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK,
+        includeAppAudit: Boolean = false,
+        requestNotificationPermission: Boolean = true
+    ) {
+        if (isScanning || ScanForegroundService.isRunning(this)) return
+        if (!hasStorageAccess()) { showAccessExplanation(); return }
+        if (requestNotificationPermission && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingScanStart = mode to includeAppAudit
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+            return
+        }
+        cancelRequested = false
+        showScanRunningUi(
+            mode,
+            if (mode == DeviceScanMode.DEEP) "Derin tarama servisi başlatılıyor…" else "Hızlı tarama servisi başlatılıyor…",
+            includeAppAudit
+        )
+        details.text = if (mode == DeviceScanMode.DEEP) {
+            "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak. Çeri başka bir uygulamaya geçsen de arka planda taramaya devam eder."
+        } else {
+            "Hızlı tarama arka plan servisinde çalışır. Atlanan dosyalar temiz kabul edilmez."
+        }
+        try {
+            ScanForegroundService.start(this, mode, includeAppAudit)
+        } catch (error: Exception) {
+            isScanning = false
+            scanButton.isEnabled = true
+            scanModeButton.isEnabled = true
+            cancelButton.visibility = View.GONE
+            progressBar.isIndeterminate = false
+            status.text = "Arka plan taraması başlatılamadı"
+            progressDetails.text = error.message ?: error.javaClass.simpleName
+            details.text = "Android ön plan tarama servisini başlatmaya izin vermedi. Çeri açıkken yeniden dene; tarama başlatılmadı."
+            protectionStatusLabel.text = "TARAMA BAŞLATILAMADI"
+            protectionStatusSub.text = "Hiçbir dosya taranmadı."
         }
     }
 
@@ -1688,7 +1855,7 @@ class MainActivity : Activity() {
         when (p.stage) {
             DeviceScanStage.COUNTING -> {
                 progressBar.isIndeterminate = false
-                status.text = "Hızlı tarama hazırlanıyor…"
+                status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
                 progressDetails.text = "Öncelikli klasörler sıralanıyor."
             }
             DeviceScanStage.SCANNING -> {
@@ -2392,6 +2559,7 @@ class MainActivity : Activity() {
         private const val REQ_DOMAIN_LIST = 207
         private const val REQ_YARA_RULES = 208
         private const val REQ_VPN = 209
+        private const val REQ_OVERLAY = 210
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }

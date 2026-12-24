@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!--
         Çeri's core security function includes an on-device audit of the installed
         app inventory. A finite <queries> list would hide unknown/sideloaded apps
@@ -30,6 +31,15 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <service
+            android:name=".ScanForegroundService"
+            android:label="Çeri güvenlik taraması"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated on-device security scanning of Android-accessible files and installed APK sources with progress and cancellation" />
+        </service>
         <service
             android:name=".DownloadProtectionService"
             android:label="Çeri indirme koruması"

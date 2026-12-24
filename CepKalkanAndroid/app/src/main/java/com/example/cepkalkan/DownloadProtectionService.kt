@@ -362,6 +362,13 @@ class DownloadProtectionService : Service() {
                 .setAutoCancel(true)
                 .build()
         )
+        if (knownThreat) {
+            ThreatAlertOverlay.showConfirmedThreat(
+                applicationContext,
+                "Çeri: doğrulanmış tehdit bulundu",
+                fileName + "\n" + alerts.joinToString("\n")
+            )
+        }
     }
 
     private fun notifyBulkFileActivity() {
