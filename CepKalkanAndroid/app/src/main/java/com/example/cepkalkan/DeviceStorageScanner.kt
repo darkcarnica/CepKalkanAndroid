@@ -190,6 +190,21 @@ data class DeviceScanSummary(
         }
         appendLine()
         appendLine("Not: Temiz dosyalar, sıradan izinler ve düşük güvenli YARA eşleşmeleri ana kullanıcı raporunda gösterilmez. Şifreli, bozuk, desteklenmeyen veya erişilemeyen içerik varsa tarama kapsamı kısmi kabul edilir.")
+        val coverageDetails = findings.filter {
+            it.startsWith("YARA-X KAPSAM NOTU:") ||
+                it.startsWith("ERİŞİM HATASI:") ||
+                it.startsWith("KLASÖR TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("GİRDİ TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU:")
+        }.distinct()
+        if (coverageDetails.isNotEmpty()) {
+            appendLine()
+            appendLine("KAPSAM TANILAMA AYRINTILARI")
+            coverageDetails.take(12).forEach { appendLine(it) }
+            if (coverageDetails.size > 12) {
+                appendLine("Ek kapsam ayrıntısı: ${coverageDetails.size - 12}")
+            }
+        }
         appendLine("Kapsam: Android'in erişime açtığı dahili/harici ortak depolama ve görünür kurulu APK kaynakları. Diğer uygulamaların özel verileri ve Android'in koruduğu alanlar kapsam dışıdır.")
     }
 }
