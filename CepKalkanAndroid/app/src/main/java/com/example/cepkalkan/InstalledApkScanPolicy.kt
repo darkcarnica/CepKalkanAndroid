@@ -14,10 +14,12 @@ internal object InstalledApkScanPolicy {
         trustedStoreInstaller: Boolean,
         verifiedSamsungUpdate: Boolean
     ): InstalledApkScanAction {
-        if (mode == DeviceScanMode.QUICK && (preinstalledSystemApp || trustedStoreInstaller)) {
-            return InstalledApkScanAction.SKIP
-        }
-        if (preinstalledSystemApp || verifiedSamsungUpdate) {
+        // Every installed APK source is checked for exact known-threat hashes and
+        // YARA-X in both modes. Trusted provenance never suppresses detection; it only
+        // suppresses noisy permission/capability scoring for factory/store apps.
+        if (preinstalledSystemApp || verifiedSamsungUpdate ||
+            (mode == DeviceScanMode.QUICK && trustedStoreInstaller)
+        ) {
             return InstalledApkScanAction.HASH_AND_YARA
         }
         return InstalledApkScanAction.FULL_ANALYSIS
