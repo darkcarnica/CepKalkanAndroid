@@ -167,6 +167,8 @@ data class DeviceScanSummary(
                 appendLine("TEHDİT: ${threat.fileName}${threat.matchedEntryName?.let { "!/$it" } ?: ""} · ${threat.sizeBytes} bayt · eşleşen SHA-256 ${threat.matchedSha256}")
                 appendLine("Konum: ${threat.absolutePath}")
             }
+        } else if (isPartial) {
+            appendLine("KAPSAM SINIRLI: Erişilebilen ve analiz edilebilen içerikte doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı; okunamayan, atlanan veya kısmi analizli içerik temiz kabul edilmedi.")
         } else {
             appendLine("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı.")
         }
