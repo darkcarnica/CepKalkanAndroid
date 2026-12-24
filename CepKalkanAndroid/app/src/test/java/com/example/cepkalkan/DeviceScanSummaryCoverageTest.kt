@@ -15,6 +15,8 @@ class DeviceScanSummaryCoverageTest {
         ioReadErrors: Int = 0,
         changedFileErrors: Int = 0,
         otherReadErrors: Int = 0,
+        quickExcludedDirectoryCount: Int = 0,
+        quickExcludedDirectoryExamples: List<String> = emptyList(),
         storageInventoryComplete: Boolean = true,
         installedApkPathsDiscovered: Int = 0,
         installedApkSourceErrors: Int = 0,
@@ -55,6 +57,8 @@ class DeviceScanSummaryCoverageTest {
         ioReadErrors = ioReadErrors,
         changedFileErrors = changedFileErrors,
         otherReadErrors = otherReadErrors,
+        quickExcludedDirectoryCount = quickExcludedDirectoryCount,
+        quickExcludedDirectoryExamples = quickExcludedDirectoryExamples,
         installedApkPathsDiscovered = installedApkPathsDiscovered,
         installedApkSourceErrors = installedApkSourceErrors,
         installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
@@ -207,6 +211,23 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("KAPSAM TANILAMA AYRINTILARI"))
         assertTrue(report.contains("archive.zip"))
         assertTrue(report.contains("Android/media/example"))
+    }
+
+    @Test
+    fun quickModeReportsExcludedMediaSubtreesAsIncompleteInventory() {
+        val report = summary(
+            quickExcludedDirectoryCount = 2,
+            quickExcludedDirectoryExamples = listOf(
+                "/storage/emulated/0/DCIM",
+                "/storage/emulated/0/Pictures"
+            ),
+            storageInventoryComplete = false
+        ).copy(mode = DeviceScanMode.QUICK).report()
+
+        assertTrue(report.contains("Hızlı modda alt içeriği dolaşılmayan medya klasörü: 2"))
+        assertTrue(report.contains("tam depolama kapsamı için DERİN tarama gerekir"))
+        assertTrue(report.contains("/storage/emulated/0/DCIM"))
+        assertTrue(report.contains("Tarama kapsamında keşfedilen veri:"))
     }
 
 }
