@@ -123,4 +123,22 @@ class InstalledAppAuditReportTest {
         assertTrue(report.toReport().contains("temiz kabul edilmemelidir"))
     }
 
+    @Test
+    fun packageAuditErrorsExplicitlyPreventCleanInterpretation() {
+        val report = InstalledAppAuditReport(
+            totalApps = 2,
+            highRiskCount = 0,
+            reviewCount = 0,
+            clearCount = 2,
+            errorCount = 1,
+            elapsedMillis = 25,
+            findings = emptyList(),
+            visibleAppsCount = 3
+        ).toReport()
+
+        assertTrue(report.contains("KAPSAM UYARISI"))
+        assertTrue(report.contains("paket denetiminde hata oluştu"))
+        assertTrue(report.contains("temiz kabul edilmemelidir"))
+    }
+
 }
