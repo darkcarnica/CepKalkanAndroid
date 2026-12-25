@@ -27,7 +27,7 @@ internal data class YaraRuleMatch(
 
 internal data class YaraEmbeddedHashMatch(val entryName: String, val sha256: String)
 
-internal data class YaraScanProgress(val scannedEntries: Int, val scannedBytes: Long)
+internal data class YaraScanProgress(val scannedEntries: Int, val processedBytes: Long)
 
 internal data class YaraScanResult(
     val matches: List<YaraRuleMatch>,
@@ -621,7 +621,7 @@ internal object YaraNativeEngine {
                                                 onProgress?.invoke(
                                                     YaraScanProgress(
                                                         budget.scannedEntries,
-                                                        budget.bytes + written
+                                                        budget.expandedBytes + written
                                                     )
                                                 )
                                             }
@@ -657,7 +657,7 @@ internal object YaraNativeEngine {
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
-                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.bytes)) }
+                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.expandedBytes)) }
                             if (entryScanError != null) {
                                 return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                             }
