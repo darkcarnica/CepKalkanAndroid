@@ -104,6 +104,12 @@ internal object YaraNativeEngine {
     internal fun isWithinArchiveEntrySizeLimit(entrySizeBytes: Long): Boolean =
         entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_EXPANDED_BYTES
 
+    internal fun isSupportedArchiveFormat(extension: String): Boolean =
+        extension.lowercase() in archiveExtensions
+
+    internal fun isExplicitlyUnsupportedArchiveFormat(extension: String): Boolean =
+        extension.lowercase() in unsupportedArchiveExtensions
+
     /** Embedded member hashing is needed only when exact known-threat hash indicators exist. */
     internal fun shouldHashEmbeddedArchiveEntries(knownHashes: Set<String>): Boolean =
         knownHashes.isNotEmpty()
@@ -581,6 +587,16 @@ internal object YaraNativeEngine {
 
     private class ArchiveExpansionLimitException : IOException("Arşiv açma bütçesi aşıldı")
 
+    private fun causedByArchiveExpansionLimit(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is ArchiveExpansionLimitException) return true
+            if (cause.cause === cause) break
+            cause = cause.cause
+        }
+        return false
+    }
+
     /**
      * Extracts one archive member to a temporary file with both an expanded-byte
      * budget and a live free-disk reserve. The file is never written outside the
@@ -682,8 +698,15 @@ internal object YaraNativeEngine {
                 if (diskBudget <= totalRemaining) budget.temporaryStorageLimitReached = true
                 else budget.expandedLimitReached = true
                 return null
-            } catch (_: Exception) {
-                budget.unreadableEntries++
+            } catch (error: Exception) {
+                if (causedByArchiveExpansionLimit(error)) {
+                    budget.limited = true
+                    if (diskBudget <= totalRemaining) budget.temporaryStorageLimitReached = true
+                    else budget.expandedLimitReached = true
+                } else {
+                    budget.unreadableEntries++
+                    budget.limited = true
+                }
                 return null
             }
 
@@ -757,7 +780,7 @@ internal object YaraNativeEngine {
                         budget.limited = true
                         continue
                     }
-                    scanExtractedArchiveEntry(
+                    val entryError = scanExtractedArchiveEntry(
                         scanner = scanner,
                         entryName = entry.getFileName(),
                         declaredSize = entry.getFullUnpackSize(),
@@ -769,7 +792,8 @@ internal object YaraNativeEngine {
                         depth = depth,
                         tempDir = tempDir,
                         onProgress = onProgress
-                    ) ?: Unit
+                    )
+                    if (!entryError.isNullOrBlank()) return entryError
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
             }
@@ -797,7 +821,7 @@ internal object YaraNativeEngine {
                 while (true) {
                     val entry = sevenZ.nextEntry ?: break
                     if (entry.isDirectory || !entry.hasStream()) continue
-                    scanExtractedArchiveEntry(
+                    val entryError = scanExtractedArchiveEntry(
                         scanner = scanner,
                         entryName = entry.name ?: "unnamed.bin",
                         declaredSize = entry.size,
@@ -818,6 +842,7 @@ internal object YaraNativeEngine {
                         tempDir = tempDir,
                         onProgress = onProgress
                     )
+                    if (!entryError.isNullOrBlank()) return entryError
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
             }
