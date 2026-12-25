@@ -21,7 +21,7 @@ class YaraNativeEnginePolicyTest {
 
     @Test
     fun yaraScanDoesNotApplyAnArbitraryPerFileTimeout() {
-        assertTrue(YaraNativeEngine.SCAN_TIMEOUT_SECONDS == 0)
+        assertTrue(YaraNativeEngine.SCAN_TIMEOUT_SECONDS == null)
     }
 
     @Test
