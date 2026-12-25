@@ -298,7 +298,8 @@ internal object YaraNativeEngine {
                 coverageIncomplete = true
             )
         }
-        if (!initialize(context)) {
+        // A validated complete cached result does not need to initialize the native engine.
+        if (cachedRawResult == null && !initialize(context)) {
             return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}", coverageIncomplete = true)
         }
         val exactInstalledCopy = when {
