@@ -10,6 +10,10 @@ class DeviceScanSummaryCoverageTest {
         contentBytesRead: Long = 1024,
         cacheHits: Int = 0,
         findings: List<String> = emptyList(),
+        yaraScanErrors: Int = 0,
+        yaraCoverageIncompleteCount: Int = 0,
+        coverageDiagnostics: List<String> = emptyList(),
+        coverageDiagnosticsOmitted: Int = 0,
         directoryAccessErrors: Int = 0,
         accessDeniedErrors: Int = 0,
         ioReadErrors: Int = 0,
@@ -43,7 +47,8 @@ class DeviceScanSummaryCoverageTest {
         apkUnverified = 0,
         reviewExtensions = 0,
         yaraRuleMatches = 0,
-        yaraScanErrors = 0,
+        yaraScanErrors = yaraScanErrors,
+        yaraCoverageIncompleteCount = yaraCoverageIncompleteCount,
         readErrors = readErrors,
         contentBytesRead = contentBytesRead,
         discoveredBytes = 1024,
@@ -52,6 +57,8 @@ class DeviceScanSummaryCoverageTest {
         storageVolumes = listOf("Dahili depolama"),
         cancelled = false,
         findings = findings,
+        coverageDiagnostics = coverageDiagnostics,
+        coverageDiagnosticsOmitted = coverageDiagnosticsOmitted,
         directoryAccessErrors = directoryAccessErrors,
         accessDeniedErrors = accessDeniedErrors,
         ioReadErrors = ioReadErrors,
@@ -228,6 +235,80 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("tam depolama kapsamı için DERİN tarama gerekir"))
         assertTrue(report.contains("/storage/emulated/0/DCIM"))
         assertTrue(report.contains("Tarama kapsamında keşfedilen veri:"))
+    }
+
+    @Test
+    fun yaraErrorsAndPartialCoverageKeepFileNamePathAndCauseInReport() {
+        val report = summary(
+            readErrors = 1,
+            yaraScanErrors = 1,
+            yaraCoverageIncompleteCount = 1,
+            coverageDiagnostics = listOf(
+                "YARA-X TARAMA HATASI: Cyee_SystemManager_SDK.apk (/storage/emulated/0/Download/Cyee_SystemManager_SDK.apk) | Hata: invalid CEN header (encrypted entry).",
+                "YARA-X KAPSAM NOTU: large.apk (/storage/emulated/0/Download/large.apk) — Kaynak koruması: aday dosya 64 MB sınırını aştı."
+            )
+        ).report()
+
+        assertTrue(report.contains("YARA-X TARAMA HATASI: Cyee_SystemManager_SDK.apk"))
+        assertTrue(report.contains("/storage/emulated/0/Download/Cyee_SystemManager_SDK.apk"))
+        assertTrue(report.contains("invalid CEN header (encrypted entry)"))
+        assertTrue(report.contains("YARA-X KAPSAM NOTU: large.apk"))
+        assertTrue(report.contains("64 MB sınırını aştı"))
+    }
+
+    @Test
+    fun directoryAndSymbolicLinkDiagnosticsRemainDistinctAndExplainRejectedTargets() {
+        val report = summary(
+            readErrors = 2,
+            directoryAccessErrors = 2,
+            storageInventoryComplete = false,
+            coverageDiagnostics = listOf(
+                "KLASÖR DOLAŞIM HATASI: /storage/emulated/0/Android/data/example | SecurityException: erişim yok",
+                "SEMBOLİK BAĞLANTI HEDEFİ GÜVENLİK NEDENİYLE ATLANDI: /storage/emulated/0/link -> /data/private — hedef izin verilen depolama köklerinin dışında; takip edilmedi."
+            )
+        ).report()
+
+        assertTrue(report.contains("KLASÖR DOLAŞIM HATASI: /storage/emulated/0/Android/data/example"))
+        assertTrue(report.contains("SEMBOLİK BAĞLANTI HEDEFİ GÜVENLİK NEDENİYLE ATLANDI"))
+        assertTrue(report.contains("/storage/emulated/0/link -> /data/private"))
+        assertTrue(report.contains("takip edilmedi"))
+    }
+
+    @Test
+    fun coverageDiagnosticsAreNotDroppedWhenOrdinaryFindingLimitIsReached() {
+        val report = summary(
+            findings = List(150) { "GENEL BULGU: $it" },
+            coverageDiagnostics = listOf(
+                "YARA-X TARAMA HATASI: final-item.apk | Hata: örnek motor hatası"
+            )
+        ).report()
+
+        assertTrue(report.contains("YARA-X TARAMA HATASI: final-item.apk"))
+        assertTrue(report.contains("örnek motor hatası"))
+    }
+
+    @Test
+    fun reportExplainsThatErrorCountersCanOverlap() {
+        val report = summary(
+            readErrors = 1,
+            otherReadErrors = 1,
+            directoryAccessErrors = 1,
+            yaraScanErrors = 1,
+            yaraCoverageIncompleteCount = 1
+        ).report()
+
+        assertTrue(report.contains("alt sınıflandırmalarıdır"))
+        assertTrue(report.contains("aynı olayı ayrıca sayabilir"))
+        assertTrue(report.contains("aynı dosya için birlikte artabilir"))
+        assertTrue(report.contains("benzersiz hata sayısı elde etmeyin"))
+    }
+
+    @Test
+    fun reportShowsHowManyCoverageDiagnosticsWereOmittedByTheSeparateSafetyCap() {
+        val report = summary(coverageDiagnosticsOmitted = 3).report()
+
+        assertTrue(report.contains("KAPSAM TANILAMA AYRINTILARI"))
+        assertTrue(report.contains("Bellek sınırı nedeniyle kaydedilemeyen kapsam tanılama ayrıntısı: 3"))
     }
 
 }
