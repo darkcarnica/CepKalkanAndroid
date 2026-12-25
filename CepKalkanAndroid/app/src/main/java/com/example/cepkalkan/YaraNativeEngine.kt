@@ -52,9 +52,10 @@ internal object YaraNativeEngine {
     internal const val CACHE_ENGINE_VERSION =
         "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley/streaming-archives-v2"
 
-    // Scanner.setTimeout(0) disables YARA's per-file deadline. Large native libraries
-    // must not be silently classified as unverified after an arbitrary three seconds.
-    internal const val SCAN_TIMEOUT_SECONDS = 0
+    // Leave the native scanner timeout unset. In the pinned YARA-X JNI implementation,
+    // setTimeout(0) installs a zero-second deadline and immediately returns Timeout.
+    // The native scanner's default is used instead of an application-imposed per-file limit.
+    internal val SCAN_TIMEOUT_SECONDS: Int? = null
     // Stream every readable archive entry; a generous expanded-size ceiling protects
     // the device from ZIP bombs. Hitting it marks coverage incomplete, never clean.
     private const val MAX_ARCHIVE_EXPANDED_BYTES = 4L * 1024L * 1024L * 1024L
@@ -537,7 +538,7 @@ internal object YaraNativeEngine {
         if (scanner == null || !scanner.isOpen) {
             if (scanner != null) scannerInstances.remove(scanner)
             scanner = Scanner(rules)
-            scanner.setTimeout(SCAN_TIMEOUT_SECONDS)
+            SCAN_TIMEOUT_SECONDS?.let { scanner.setTimeout(it) }
             scanner.setMaxMatchesPerPattern(16)
             scanner.useMmap(true)
             scannerInstances.add(scanner)
