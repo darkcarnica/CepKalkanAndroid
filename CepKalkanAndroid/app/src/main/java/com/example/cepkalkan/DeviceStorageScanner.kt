@@ -609,7 +609,12 @@ object DeviceStorageScanner {
             } else {
                 stat.st_mtime * 1000L
             }
-            return "${stat.st_size}|$modifiedMillis|${stat.st_ino}|${stat.st_ctime}"
+            // Include filesystem identity and allocation metadata as additional change signals.
+            // Android 8 exposes second-resolution timestamps; the 24-hour full re-hash
+            // policy limits how long an unchanged metadata fingerprint can be trusted.
+            return "${stat.st_dev}|${stat.st_ino}|${stat.st_mode}|${stat.st_nlink}|" +
+                "${stat.st_uid}|${stat.st_gid}|${stat.st_rdev}|${stat.st_size}|" +
+                "$modifiedMillis|${stat.st_ctime}|${stat.st_blocks}"
         }
         // Tek tamponu tarama boyunca yeniden kullan: her dosyada bellek ayırma
         // ve ikinci BufferedInputStream tamponu oluşturma maliyetini önler.
@@ -938,9 +943,17 @@ object DeviceStorageScanner {
 
             val pathKey = cacheKey(file.path)
             val beforeFingerprint = fileFingerprint(initialStat)
-            // DEEP mode deliberately re-reads and re-hashes every accessible file on every run.
-            // The durable cache is only a QUICK-mode optimization, never a substitute for a full scan.
-            val oldHash = if (ScanPolicy.shouldUseHashCache(mode)) cache.get(pathKey, beforeFingerprint) else null
+            // Reuse only a recent complete hash for the exact path and metadata fingerprint.
+            // Expired, migrated, or metadata-changed records fall through to a complete re-hash.
+            val cachedHash = cache.get(pathKey, beforeFingerprint)
+            val oldHash = cachedHash
+                ?.takeIf {
+                    ScanPolicy.isHashCacheEntryFresh(
+                        it.verifiedAtMillis,
+                        System.currentTimeMillis()
+                    )
+                }
+                ?.sha256
             if (oldHash != null) {
                 val cachedYaraOutcome = if (YaraNativeEngine.isCandidate(file)) {
                     scanYara(file, oldHash, pathKey, beforeFingerprint, installedPackageName)

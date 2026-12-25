@@ -16,6 +16,11 @@ import java.util.Properties
  * forcing every later scan to read the entire device again. SQLite provides
  * indexed lookups and incremental writes without serializing the whole cache.
  */
+internal data class CachedFileHash(
+    val sha256: String,
+    val verifiedAtMillis: Long
+)
+
 internal class ScanHashCache(context: Context) : Closeable {
     private val databaseFile = File(context.filesDir, DATABASE_NAME)
     private val legacyFile = File(context.filesDir, LEGACY_FILE_NAME)
@@ -37,7 +42,8 @@ internal class ScanHashCache(context: Context) : Closeable {
             CREATE TABLE IF NOT EXISTS file_hashes (
                 path_key TEXT PRIMARY KEY NOT NULL,
                 fingerprint TEXT NOT NULL,
-                sha256 TEXT NOT NULL
+                sha256 TEXT NOT NULL,
+                verified_at_ms INTEGER NOT NULL DEFAULT 0
             ) WITHOUT ROWID
             """.trimIndent()
         )
@@ -57,13 +63,14 @@ internal class ScanHashCache(context: Context) : Closeable {
             """.trimIndent()
         )
 
+        ensureVerificationTimestampColumn()
         migrateLegacyProperties()
 
         lookup = database.compileStatement(
-            "SELECT COALESCE((SELECT sha256 FROM file_hashes WHERE path_key = ? AND fingerprint = ?), '')"
+            "SELECT COALESCE((SELECT sha256 || '|' || CAST(verified_at_ms AS TEXT) FROM file_hashes WHERE path_key = ? AND fingerprint = ?), '')"
         )
         upsert = database.compileStatement(
-            "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256) VALUES(?, ?, ?)"
+            "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256, verified_at_ms) VALUES(?, ?, ?, ?)"
         )
         yaraLookup = database.compileStatement(
             "SELECT result_payload FROM yara_results WHERE path_key = ? AND fingerprint = ? AND sha256 = ? AND rules_fingerprint = ? AND engine_version = ? AND known_hash_fingerprint = ? AND package_context = ?"
@@ -73,13 +80,20 @@ internal class ScanHashCache(context: Context) : Closeable {
         )
     }
 
-    /** Returns a verified hash only when the complete file fingerprint matches. */
+    /** Returns the hash and the time it was last confirmed by a complete file read. */
     @Synchronized
-    fun get(pathKey: String, fingerprint: String): String? {
+    fun get(pathKey: String, fingerprint: String): CachedFileHash? {
         lookup.clearBindings()
         lookup.bindString(1, pathKey)
         lookup.bindString(2, fingerprint)
-        return lookup.simpleQueryForString().takeIf { it.length == 64 }
+        val encoded = runCatching { lookup.simpleQueryForString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val separator = encoded.lastIndexOf('|')
+        if (separator != 64) return null
+        val hash = encoded.substring(0, separator)
+        if (!hash.matches(SHA256_PATTERN)) return null
+        val verifiedAtMillis = encoded.substring(separator + 1).toLongOrNull() ?: return null
+        return CachedFileHash(hash, verifiedAtMillis)
     }
 
     /** Reuse only a complete raw YARA result whose file, rule set, engine, threat list and package context match. */
@@ -133,15 +147,21 @@ internal class ScanHashCache(context: Context) : Closeable {
         yaraUpsert.executeInsert()
     }
 
-    /** Add or refresh a hash. Writes are committed in small bounded batches. */
+    /** Add or refresh a hash after a complete read. Writes use small bounded batches. */
     @Synchronized
-    fun put(pathKey: String, fingerprint: String, sha256: String) {
-        if (!sha256.matches(SHA256_PATTERN)) return
+    fun put(
+        pathKey: String,
+        fingerprint: String,
+        sha256: String,
+        verifiedAtMillis: Long = System.currentTimeMillis()
+    ) {
+        if (!sha256.matches(SHA256_PATTERN) || verifiedAtMillis <= 0L) return
         if (!transactionOpen) beginWriteTransaction()
         upsert.clearBindings()
         upsert.bindString(1, pathKey)
         upsert.bindString(2, fingerprint)
         upsert.bindString(3, sha256)
+        upsert.bindLong(4, verifiedAtMillis)
         upsert.executeInsert()
         pendingWrites++
         if (pendingWrites >= WRITE_BATCH_SIZE) commitBatch()
@@ -161,6 +181,29 @@ internal class ScanHashCache(context: Context) : Closeable {
             yaraLookup.close()
             yaraUpsert.close()
             database.close()
+        }
+    }
+
+    /**
+     * Upgrade cache databases created before verification timestamps existed.
+     * Existing rows receive timestamp 0 and are fully re-hashed before reuse.
+     */
+    private fun ensureVerificationTimestampColumn() {
+        val hasColumn = database.rawQuery("PRAGMA table_info(file_hashes)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == "verified_at_ms") {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+        if (!hasColumn) {
+            database.execSQL(
+                "ALTER TABLE file_hashes ADD COLUMN verified_at_ms INTEGER NOT NULL DEFAULT 0"
+            )
         }
     }
 
@@ -203,7 +246,7 @@ internal class ScanHashCache(context: Context) : Closeable {
         }
 
         val insert = database.compileStatement(
-            "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256) VALUES(?, ?, ?)"
+            "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256, verified_at_ms) VALUES(?, ?, ?, ?)"
         )
         var transactionStarted = false
         try {
@@ -223,6 +266,9 @@ internal class ScanHashCache(context: Context) : Closeable {
                 insert.bindString(1, key)
                 insert.bindString(2, fingerprint)
                 insert.bindString(3, hash)
+                // Legacy cache entries have no trustworthy verification timestamp.
+                // Keep them stale so their first use performs a complete re-hash.
+                insert.bindLong(4, 0L)
                 insert.executeInsert()
             }
             database.setTransactionSuccessful()
