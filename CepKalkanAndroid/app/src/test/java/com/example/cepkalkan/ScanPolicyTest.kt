@@ -16,7 +16,9 @@ class ScanPolicyTest {
 
     @Test
     fun hashCacheRequiresFullRevalidationAfterTwentyFourHours() {
-        val now = 10_000_000L
+        // Keep the 24-hour boundary samples positive; freshness also rejects
+        // zero/negative timestamps as invalid cache metadata.
+        val now = 100_000_000L
         val interval = ScanPolicy.HASH_CACHE_REVALIDATION_INTERVAL_MS
 
         assertTrue(ScanPolicy.isHashCacheEntryFresh(now - 1L, now))
