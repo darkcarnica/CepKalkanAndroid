@@ -205,10 +205,15 @@ class ScanForegroundService : Service() {
     private fun publishProgress(progress: DeviceScanProgress) {
         val now = SystemClock.elapsedRealtime()
         val mbRead = progress.bytesDone / (1024L * 1024L)
-        val text = if (activeMode == DeviceScanMode.DEEP) {
-            "Derin tarama · " + progress.filesDone + " dosya · " + mbRead + " MB okundu"
-        } else {
-            "Hızlı tarama · " + progress.filesDone + " dosya · " + mbRead + " MB okundu"
+        val text = buildString {
+            append(if (activeMode == DeviceScanMode.DEEP) "Derin tarama" else "Hızlı tarama")
+            append(" · Uygulama ").append(progress.appsDone).append('/').append(progress.appsTotal)
+            append(" · APK ").append(progress.apkPathsProcessed).append('/').append(progress.apkPathsDiscovered)
+            append(" · Depolama ").append(progress.filesDone).append(" dosya")
+            append(" · SHA-256 ").append(progress.apkPathsSha256Verified + progress.filesSha256Verified)
+            append(" · YARA ").append(progress.yaraFilesScanned).append(" tarama / ")
+                .append(progress.yaraCacheHits).append(" önbellek")
+            append(" · ").append(mbRead).append(" MB okundu")
         }
         if (now - lastNotificationAt >= NOTIFICATION_UPDATE_INTERVAL_MS) {
             lastNotificationAt = now
@@ -222,6 +227,17 @@ class ScanForegroundService : Service() {
                 .putExtra(EXTRA_MODE, activeMode.name)
                 .putExtra(EXTRA_STAGE, progress.stage.name)
                 .putExtra("filesDone", progress.filesDone)
+                .putExtra("appsDone", progress.appsDone)
+                .putExtra("appsTotal", progress.appsTotal)
+                .putExtra("apkPathsDiscovered", progress.apkPathsDiscovered)
+                .putExtra("apkPathsProcessed", progress.apkPathsProcessed)
+                .putExtra("apkPathsSha256Verified", progress.apkPathsSha256Verified)
+                .putExtra("filesSha256Verified", progress.filesSha256Verified)
+                .putExtra("yaraFilesScanned", progress.yaraFilesScanned)
+                .putExtra("yaraCacheHits", progress.yaraCacheHits)
+                .putExtra("yaraFilesInProgress", progress.yaraFilesInProgress)
+                .putExtra("yaraArchiveEntriesScanned", progress.yaraArchiveEntriesScanned)
+                .putExtra("yaraArchiveBytesScanned", progress.yaraArchiveBytesScanned)
                 .putExtra("bytesDone", progress.bytesDone)
                 .putExtra("bytesPerSecond", progress.bytesPerSecond)
                 .putExtra("filesPerSecond", progress.filesPerSecond)
