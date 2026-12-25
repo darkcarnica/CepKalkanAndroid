@@ -598,6 +598,7 @@ internal object YaraNativeEngine {
                     val temp = File.createTempFile("entry-", ".$suffix", tempDir)
                     try {
                         var written = 0L
+                        var lastReportedBytes = 0L
                         var exceededBudget = false
                         val copied = try {
                             zip.getInputStream(entry).use { input ->
@@ -614,6 +615,18 @@ internal object YaraNativeEngine {
                                             break
                                         }
                                         output.write(buffer, 0, count)
+                                        // Publish decompressed bytes during large entry extraction.
+                                        if (written - lastReportedBytes >= 1024L * 1024L) {
+                                            runCatching {
+                                                onProgress?.invoke(
+                                                    YaraScanProgress(
+                                                        budget.scannedEntries,
+                                                        budget.bytes + written
+                                                    )
+                                                )
+                                            }
+                                            lastReportedBytes = written
+                                        }
                                     }
                                     valid
                                 }
