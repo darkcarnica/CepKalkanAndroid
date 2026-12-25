@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 private const val DEVICE_SCAN_MAX_FINDINGS = 150
+private const val DEVICE_SCAN_MAX_COVERAGE_DIAGNOSTICS = 512
 
 private fun formatScanBytes(bytes: Long): String {
     val safeBytes = bytes.coerceAtLeast(0L)
@@ -118,6 +119,8 @@ data class DeviceScanSummary(
     val installedApkPathsDiscovered: Int = 0,
     val installedApkSourceErrors: Int = 0,
     val installedApkSplitEnumerationErrors: Int = 0,
+    val coverageDiagnostics: List<String> = emptyList(),
+    val coverageDiagnosticsOmitted: Int = 0,
     val confirmedThreats: List<ConfirmedThreatFile> = emptyList()
 ) {
     val isPartial: Boolean
@@ -158,6 +161,8 @@ data class DeviceScanSummary(
         appendLine("Tarama sırasında değişen dosya: $changedFileErrors")
         appendLine("Diğer sınıflandırılmış okuma hatası: $otherReadErrors")
         appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
+        appendLine("Not: İzin/G/Ç/değişen/diğer sayaçları toplam dosya/metadata hata sayacının alt sınıflandırmalarıdır. Klasör erişim sayacı aynı olayı ayrıca sayabilir; bu sayaçları toplayarak benzersiz hata sayısı elde etmeyin.")
+        appendLine("Not: YARA-X hata sayısı ile kısmi kapsam sayısı aynı dosya için birlikte artabilir; bu iki sayacın toplamı benzersiz dosya sayısı değildir.")
         if (findings.size >= DEVICE_SCAN_MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $DEVICE_SCAN_MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
         if (mode == DeviceScanMode.QUICK && quickExcludedDirectoryCount > 0) {
@@ -199,19 +204,26 @@ data class DeviceScanSummary(
         }
         appendLine()
         appendLine("Not: Temiz dosyalar, sıradan izinler ve düşük güvenli YARA eşleşmeleri ana kullanıcı raporunda gösterilmez. Şifreli, bozuk, desteklenmeyen veya erişilemeyen içerik varsa tarama kapsamı kısmi kabul edilir.")
-        val coverageDetails = findings.filter {
+        val legacyCoverageDetails = findings.filter {
             it.startsWith("YARA-X KAPSAM NOTU:") ||
+                it.startsWith("YARA-X TARAMA HATASI:") ||
                 it.startsWith("ERİŞİM HATASI:") ||
                 it.startsWith("KLASÖR TARAMA SIRASINDA KAYBOLDU:") ||
                 it.startsWith("GİRDİ TARAMA SIRASINDA KAYBOLDU:") ||
-                it.startsWith("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU:")
-        }.distinct()
-        if (coverageDetails.isNotEmpty()) {
+                it.startsWith("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ:") ||
+                it.startsWith("SEMBOLİK BAĞLANTI") ||
+                it.startsWith("KLASÖR DOLAŞIM HATASI:") ||
+                it.startsWith("GİRDİ METADATA HATASI:") ||
+                it.startsWith("DOSYA/KLASÖR YOLU GÜVENLİK SINIRI:")
+        }
+        val coverageDetails = (coverageDiagnostics + legacyCoverageDetails).distinct()
+        if (coverageDetails.isNotEmpty() || coverageDiagnosticsOmitted > 0) {
             appendLine()
             appendLine("KAPSAM TANILAMA AYRINTILARI")
-            coverageDetails.take(12).forEach { appendLine(it) }
-            if (coverageDetails.size > 12) {
-                appendLine("Ek kapsam ayrıntısı: ${coverageDetails.size - 12}")
+            coverageDetails.forEach { appendLine(it) }
+            if (coverageDiagnosticsOmitted > 0) {
+                appendLine("Bellek sınırı nedeniyle kaydedilemeyen kapsam tanılama ayrıntısı: $coverageDiagnosticsOmitted")
             }
         }
         appendLine("Kapsam: Android'in erişime açtığı dahili/harici ortak depolama ve görünür kurulu APK kaynakları. Diğer uygulamaların özel verileri ve Android'in koruduğu alanlar kapsam dışıdır.")
@@ -251,6 +263,8 @@ object DeviceStorageScanner {
         var quickExcludedDirectoryCount = 0
         val quickExcludedDirectoryExamples = linkedSetOf<String>()
         val findings = mutableListOf<String>()
+        val coverageDiagnostics = mutableListOf<String>()
+        var coverageDiagnosticsOmitted = 0
 
         val filesSeen = AtomicInteger(0)
         var filesHashed = 0
@@ -364,6 +378,14 @@ object DeviceStorageScanner {
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
+        fun addCoverageDiagnostic(value: String) {
+            if (value.isBlank() || coverageDiagnostics.contains(value)) return
+            if (coverageDiagnostics.size < DEVICE_SCAN_MAX_COVERAGE_DIAGNOSTICS) {
+                coverageDiagnostics.add(value)
+            } else {
+                coverageDiagnosticsOmitted++
+            }
+        }
         fun recordReadError(error: Throwable? = null, fileChanged: Boolean = false) {
             readErrors++
             if (fileChanged) {
@@ -408,13 +430,16 @@ object DeviceStorageScanner {
                 addFinding("TEHDİT TESPİT EDİLDİ: ${file.name}!/${embedded.entryName} — arşiv içeriği SHA-256 bilinen zararlı göstergeyle eşleşti.")
             }
             result.skippedReason?.let { reason ->
-                addFinding("YARA-X KAPSAM NOTU: " + file.name.take(120) + " — " + reason)
+                val detail = "YARA-X KAPSAM NOTU: ${file.name} (${file.absolutePath.take(240)}) — $reason"
+                addCoverageDiagnostic(detail)
+                addFinding(detail)
             }
             result.error?.takeIf { it.isNotBlank() }?.let { error ->
                 yaraScanErrors++
-                addFinding("YARA-X TARAMA HATASI: " + file.name.take(120) +
-                    " | Hata: " + error.take(240) +
-                    ". Bu dosya için YARA sonucu doğrulanamadı.")
+                val detail = "YARA-X TARAMA HATASI: ${file.name} (${file.absolutePath.take(240)}) | Hata: " +
+                    error.take(240) + ". Bu dosya için YARA sonucu doğrulanamadı."
+                addCoverageDiagnostic(detail)
+                addFinding(detail)
             }
             result.matches.filterNot { it.severity.equals("test", ignoreCase = true) }.forEach { match ->
                 yaraRuleMatches++
@@ -695,10 +720,12 @@ object DeviceStorageScanner {
                 )
             } catch (error: SecurityException) {
                 recordReadError(error)
+                addCoverageDiagnostic("DOSYA ERİŞİM HATASI: ${pending.file.absolutePath} | SecurityException: ${error.message ?: "neden belirtilmedi"}")
                 addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
             } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
                     recordReadError(error)
+                    addCoverageDiagnostic("DOSYA OKUMA HATASI: ${pending.file.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}")
                     addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
@@ -821,6 +848,7 @@ object DeviceStorageScanner {
             } else {
                 installedApkSourceErrors++
                 recordReadError(baseApkPathError)
+                addCoverageDiagnostic("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
                 addFinding("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
             }
             try {
@@ -828,6 +856,7 @@ object DeviceStorageScanner {
             } catch (error: Exception) {
                 installedApkSplitEnumerationErrors++
                 recordReadError(error)
+                addCoverageDiagnostic("APK SPLIT LİSTESİ OKUNAMADI: ${app.packageName} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}")
                 addFinding("APK SPLIT LİSTESİ OKUNAMADI: ${app.packageName} — ek APK kaynaklarının kapsamı doğrulanamadı.")
             }
             installedApkPathsDiscovered += apkPaths.distinct().size
@@ -866,6 +895,7 @@ object DeviceStorageScanner {
                 if (apkStat == null) {
                     installedApkSourceErrors++
                     recordReadError(apkStatError)
+                    addCoverageDiagnostic("APK KAYNAĞI OKUNAMADI: ${apk.absolutePath} | ${apkStatError?.javaClass?.simpleName ?: "bilinmeyen hata"}: ${apkStatError?.message ?: "ayrıntı yok"}")
                     addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
                 } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
@@ -915,7 +945,9 @@ object DeviceStorageScanner {
                     recordReadError()
                     directoryAccessErrors++
                     directoryTraversalIncomplete = true
-                    addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
+                    val detail = "KLASÖR DOLAŞIM GÜVENLİK SINIRI: ${canonical.absolutePath} — yol izin verilen depolama köklerinin dışında; takip edilmedi."
+                    addCoverageDiagnostic(detail)
+                    addFinding(detail)
                     continue
                 }
                 if (!visitedDirectories.add(canonical.path)) continue
@@ -936,11 +968,15 @@ object DeviceStorageScanner {
                         }
                     if (isTransientMissingEntryError(listingFailure)) {
                         recordReadError(listingFailure, fileChanged = true)
-                        addFinding("KLASÖR TARAMA SIRASINDA KAYBOLDU: ${canonical.name.take(120)} — envanter ilerlerken silinmiş veya taşınmış.")
+                        val detail = "KLASÖR TARAMA SIRASINDA KAYBOLDU: ${canonical.absolutePath} — envanter ilerlerken silinmiş veya taşınmış."
+                        addCoverageDiagnostic(detail)
+                        addFinding(detail)
                     } else {
                         recordReadError(listingFailure)
                         directoryAccessErrors++
                         directoryTraversalIncomplete = true
+                        val detail = "KLASÖR DOLAŞIM HATASI: ${canonical.absolutePath} | ${listingFailure.javaClass.simpleName}: ${listingFailure.message ?: "ayrıntı yok"}"
+                        addCoverageDiagnostic(detail)
                         addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)} (${listingFailure.javaClass.simpleName}).")
                     }
                     continue
@@ -957,11 +993,15 @@ object DeviceStorageScanner {
                     } catch (error: Exception) {
                         if (isTransientMissingEntryError(error)) {
                             recordReadError(error, fileChanged = true)
-                            addFinding("GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)} — klasör listelendikten sonra silinmiş veya taşınmış.")
+                            val detail = "GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} — klasör listelendikten sonra silinmiş veya taşınmış."
+                            addCoverageDiagnostic(detail)
+                            addFinding(detail)
                         } else {
                             recordReadError(error)
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
+                            val detail = "GİRDİ METADATA HATASI: ${child.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                            addCoverageDiagnostic(detail)
                             addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
                         }
                         continue
@@ -976,12 +1016,16 @@ object DeviceStorageScanner {
                         } catch (error: Exception) {
                             if (isTransientMissingEntryError(error)) {
                                 recordReadError(error, fileChanged = true)
-                                addFinding("GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)} — bağlantı çözülürken hedef ortadan kalktı.")
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} — hedef çözülürken ortadan kalktı."
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
                             } else {
                                 recordReadError(error)
                                 directoryAccessErrors++
                                 directoryTraversalIncomplete = true
-                                addFinding("BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ: ${child.name.take(120)} (${error.javaClass.simpleName}).")
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ: ${child.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
                             }
                             continue
                         }
@@ -989,7 +1033,9 @@ object DeviceStorageScanner {
                             recordReadError()
                             directoryAccessErrors++
                             directoryTraversalIncomplete = true
-                            addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
+                            val detail = "SEMBOLİK BAĞLANTI HEDEFİ GÜVENLİK NEDENİYLE ATLANDI: ${child.absolutePath} -> ${safeChild.absolutePath} — hedef izin verilen depolama köklerinin dışında; takip edilmedi."
+                            addCoverageDiagnostic(detail)
+                            addFinding(detail)
                             continue
                         }
                         effectiveStat = try {
@@ -997,11 +1043,16 @@ object DeviceStorageScanner {
                         } catch (error: Exception) {
                             if (isTransientMissingEntryError(error)) {
                                 recordReadError(error, fileChanged = true)
-                                addFinding("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.name.take(120)}.")
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} -> ${safeChild.absolutePath}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
                             } else {
                                 recordReadError(error)
                                 directoryAccessErrors++
                                 directoryTraversalIncomplete = true
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ METADATA HATASI: ${child.absolutePath} -> ${safeChild.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
                             }
                             continue
                         }
@@ -1013,7 +1064,9 @@ object DeviceStorageScanner {
                         recordReadError()
                         directoryAccessErrors++
                         directoryTraversalIncomplete = true
-                        addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
+                        val detail = "DOSYA/KLASÖR YOLU GÜVENLİK SINIRI NEDENİYLE ATLANDI: ${child.absolutePath} -> ${safeChild.absolutePath} — yol izin verilen depolama köklerinin dışında; takip edilmedi."
+                        addCoverageDiagnostic(detail)
+                        addFinding(detail)
                         continue
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
@@ -1092,6 +1145,8 @@ object DeviceStorageScanner {
             installedApkPathsDiscovered = installedApkPathsDiscovered,
             installedApkSourceErrors = installedApkSourceErrors,
             installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
+            coverageDiagnostics = coverageDiagnostics.toList(),
+            coverageDiagnosticsOmitted = coverageDiagnosticsOmitted,
             confirmedThreats = confirmedThreats.toList()
         )
     }
