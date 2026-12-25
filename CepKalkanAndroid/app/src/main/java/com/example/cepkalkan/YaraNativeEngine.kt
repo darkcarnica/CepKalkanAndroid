@@ -262,6 +262,7 @@ internal object YaraNativeEngine {
         var entries: Int = 0,
         var expandedBytes: Long = 0L,
         var bytes: Long = 0L,
+        var processedBytes: Long = 0L,
         var scannedEntries: Int = 0,
         var unreadableEntries: Int = 0,
         var unsupportedEntries: Int = 0,
@@ -326,7 +327,7 @@ internal object YaraNativeEngine {
                     } else {
                         val error = addMatches(matches, scanner.scanFile(file.absolutePath), null)
                         if (error == null) {
-                            runCatching { onProgress?.invoke(YaraScanProgress(1, file.length().coerceAtLeast(0L))) }
+                            runCatching { onProgress?.invoke(YaraScanProgress(0, file.length().coerceAtLeast(0L))) }
                         }
                         error
                     }
@@ -609,6 +610,7 @@ internal object YaraNativeEngine {
                                         val count = input.read(buffer)
                                         if (count < 0) break
                                         written += count
+                                        budget.processedBytes += count.toLong()
                                         if (written > remaining) {
                                             valid = false
                                             exceededBudget = true
@@ -621,7 +623,7 @@ internal object YaraNativeEngine {
                                                 onProgress?.invoke(
                                                     YaraScanProgress(
                                                         budget.scannedEntries,
-                                                        budget.expandedBytes + written
+                                                        budget.processedBytes
                                                     )
                                                 )
                                             }
@@ -657,7 +659,7 @@ internal object YaraNativeEngine {
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
-                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.expandedBytes)) }
+                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.processedBytes)) }
                             if (entryScanError != null) {
                                 return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                             }
