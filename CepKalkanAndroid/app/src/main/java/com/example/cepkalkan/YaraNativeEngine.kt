@@ -778,7 +778,7 @@ internal object YaraNativeEngine {
                     if (entry.isEncrypted() || entry.isSplitBefore() || entry.isSplitAfter()) {
                         budget.unreadableEntries++
                         budget.limited = true
-                        continue
+                        return "RAR girdisi şifreli veya çok parçalı (${entry.getFileName()}); kalan arşiv kapsamı doğrulanamadı."
                     }
                     val unreadableBefore = budget.unreadableEntries
                     val entryError = scanExtractedArchiveEntry(
