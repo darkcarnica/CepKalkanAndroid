@@ -113,11 +113,20 @@ class MainActivity : Activity() {
                             cpuCores = intent.getIntExtra("cpuCores", 1).coerceAtLeast(1),
                             etaMillis = null,
                             elapsedMillis = intent.getLongExtra("elapsedMillis", 0L),
-                            appsDone = 0,
-                            appsTotal = 0,
+                            appsDone = intent.getIntExtra("appsDone", 0),
+                            appsTotal = intent.getIntExtra("appsTotal", 0),
                             workerCount = intent.getIntExtra("workerCount", 1),
                             hashBufferMb = intent.getIntExtra("hashBufferMb", 2),
-                            memoryBudgetPercent = intent.getIntExtra("memoryBudgetPercent", ScanTuning.MEMORY_BUDGET_PERCENT)
+                            memoryBudgetPercent = intent.getIntExtra("memoryBudgetPercent", ScanTuning.MEMORY_BUDGET_PERCENT),
+                            apkPathsDiscovered = intent.getIntExtra("apkPathsDiscovered", 0),
+                            apkPathsProcessed = intent.getIntExtra("apkPathsProcessed", 0),
+                            apkPathsSha256Verified = intent.getIntExtra("apkPathsSha256Verified", 0),
+                            filesSha256Verified = intent.getIntExtra("filesSha256Verified", 0),
+                            yaraFilesScanned = intent.getIntExtra("yaraFilesScanned", 0),
+                            yaraCacheHits = intent.getIntExtra("yaraCacheHits", 0),
+                            yaraFilesInProgress = intent.getIntExtra("yaraFilesInProgress", 0),
+                            yaraArchiveEntriesScanned = intent.getIntExtra("yaraArchiveEntriesScanned", 0),
+                            yaraArchiveBytesScanned = intent.getLongExtra("yaraArchiveBytesScanned", 0L)
                         )
                     )
                 }
@@ -1863,9 +1872,19 @@ class MainActivity : Activity() {
                 progressBar.isIndeterminate = true
                 val mbRead = p.bytesDone / (1024L * 1024L)
                 val mbFound = p.totalBytes / (1024L * 1024L)
+                val yaraMb = p.yaraArchiveBytesScanned / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
-                status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama · ${p.filesDone} dosya" else "Hızlı tarama · ${p.filesDone} dosya"
-                progressDetails.text = "${mbRead} MB içerik okundu · ${p.filesPerSecond} dosya/sn\nCPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} toplam RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\nKeşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
+                status.text = if (activeScanMode == DeviceScanMode.DEEP) {
+                    "Derin tarama · Uygulama ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                } else {
+                    "Hızlı tarama · Uygulama ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                }
+                progressDetails.text =
+                    "Kurulu APK: ${p.apkPathsProcessed}/${p.apkPathsDiscovered} kaynak/split işlendi · SHA-256: ${p.apkPathsSha256Verified}\n" +
+                    "Depolama: ${p.filesDone} dosya dolaşıldı · SHA-256: ${p.filesSha256Verified} · ${mbRead} MB okundu · ${p.filesPerSecond} dosya/sn\n" +
+                    "YARA-X: ${p.yaraFilesScanned} yeni tarama · ${p.yaraCacheHits} önbellek · ${p.yaraFilesInProgress} aktif · ${p.yaraArchiveEntriesScanned} arşiv girdisi / ${yaraMb} MB\n" +
+                    "CPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\n" +
+                    "Keşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
             }
         }
     }
