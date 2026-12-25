@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
 import android.util.Base64
+import com.github.junrar.Archive as RarArchive
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.json.JSONObject
 import org.revengi.abhi.yarax.Compiler
 import org.revengi.abhi.yarax.Rules
@@ -13,6 +15,9 @@ import org.revengi.abhi.yarax.Scanner
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FilterOutputStream
+import java.io.IOException
+import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -45,19 +50,19 @@ internal object YaraNativeEngine {
     // Pinned third_party/yarax_android submodule revision plus the Android Pulley backend.
     // Bump this identity whenever the native YARA-X wrapper/backend changes.
     internal const val CACHE_ENGINE_VERSION =
-        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley/cache-v1"
+        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley/streaming-archives-v2"
 
-    private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
-    private const val LOW_RESOURCE_MAX_YARA_FILE_BYTES = 64L * 1024L * 1024L
-    private const val SCAN_TIMEOUT_SECONDS = 3
+    // Scanner.setTimeout(0) disables YARA's per-file deadline. Large native libraries
+    // must not be silently classified as unverified after an arbitrary three seconds.
+    internal const val SCAN_TIMEOUT_SECONDS = 0
     // Stream every readable archive entry; a generous expanded-size ceiling protects
     // the device from ZIP bombs. Hitting it marks coverage incomplete, never clean.
     private const val MAX_ARCHIVE_EXPANDED_BYTES = 4L * 1024L * 1024L * 1024L
     private const val MAX_ARCHIVE_DEPTH = 4
     // The harmless self-test sample is encoded to avoid self-triggering bundled YARA rules.
     internal const val SELF_TEST_PAYLOAD_BASE64 = "RUlDQVItU1RBTkRBUkQtQU5USVZJUlVTLVRFU1QtRklMRQphbmRyb2lkLnBlcm1pc3Npb24uU0VORF9TTVMKYW5kcm9pZC5wZXJtaXNzaW9uLlJFQURfU01TCmFuZHJvaWQucGVybWlzc2lvbi5SRUNFSVZFX0JPT1RfQ09NUExFVEVECmFuZHJvaWQucGVybWlzc2lvbi5TWVNURU1fQUxFUlRfV0lORE9XCmFuZHJvaWQucGVybWlzc2lvbi5CSU5EX0FDQ0VTU0lCSUxJVFlfU0VSVklDRQphbmRyb2lkLnBlcm1pc3Npb24uR0VUX0FDQ09VTlRTCm9uQWNjZXNzaWJpbGl0eUV2ZW50CmphdmEvbGFuZy9SdW50aW1lOy0+ZXhlYwpqYXZhL2xhbmcvUHJvY2Vzc0J1aWxkZXIKZGFsdmlrL3N5c3RlbS9EZXhDbGFzc0xvYWRlcgphbmRyb2lkLnBlcm1pc3Npb24uUkVRVUVTVF9JTlNUQUxMX1BBQ0tBR0VTCmFuZHJvaWQuYXBwLlNlcnZpY2UKYW5kcm9pZC5wZXJtaXNzaW9uLkJJTkRfTk9USUZJQ0FUSU9OX0xJU1RFTkVSX1NFUlZJQ0UKYW5kcm9pZC5zZXJ2aWNlLm5vdGlmaWNhdGlvbi5Ob3RpZmljYXRpb25MaXN0ZW5lclNlcnZpY2UKYW5kcm9pZC5jb250ZW50LkNsaXBib2FyZE1hbmFnZXIKYW5kcm9pZC5hcHAuYWN0aW9uLkRFVklDRV9BRE1JTl9FTkFCTEVECmphdmEvbmV0L0h0dHBVUkxDb25uZWN0aW9uCmphdmEvbmV0L1NvY2tldApqYXZheC9jcnlwdG8vQ2lwaGVyCkFFUy9HQ00vTm9QYWRkaW5nCkNoYUNoYTIwLVBvbHkxMzA1CmFuZHJvaWQucGVybWlzc2lvbi5NQU5BR0VfRVhURVJOQUxfU1RPUkFHRQpqYXZhL2lvL0ZpbGU7LT5kZWxldGUKamF2YS9pby9GaWxlOy0+cmVuYW1lVG8KYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIKYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4Kc2V0Q29tcG9uZW50RW5hYmxlZFNldHRpbmcKYW5kcm9pZC53ZWJraXQuV2ViVmlldwpzZXRKYXZhU2NyaXB0RW5hYmxlZAphZGRKYXZhc2NyaXB0SW50ZXJmYWNlCmFuZHJvaWQvY29udGVudC9wbS9QYWNrYWdlSW5zdGFsbGVyCmFuZHJvaWQucGVybWlzc2lvbi5SRUFEX0NPTlRBQ1RTCmFuZHJvaWQucGVybWlzc2lvbi5JTlRFUk5FVApFTkQtU0VMRi1URVNU"
-    private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip", "aar", "aab")
-    private val unsupportedArchiveExtensions = setOf("7z", "rar", "tar", "gz", "tgz", "xz", "bz2")
+    private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip", "aar", "aab", "rar", "7z")
+    private val unsupportedArchiveExtensions = setOf("tar", "gz", "tgz", "xz", "bz2")
     private val candidateExtensions = setOf(
         "apk", "apks", "xapk", "aab", "aar", "dex", "jar", "so", "elf", "exe", "dll",
         "bin", "sh", "js", "vbs", "ps1", "hta", "msi", "zip", "7z", "rar", "tar", "gz", "tgz", "xz", "bz2"
@@ -92,10 +97,9 @@ internal object YaraNativeEngine {
     fun isCandidate(file: File): Boolean =
         file.length() > 0L && file.extension.lowercase() in candidateExtensions
 
-    internal fun isWithinYaraSizeLimit(fileSizeBytes: Long, lowResourceMode: Boolean): Boolean {
-        val maximum = if (lowResourceMode) LOW_RESOURCE_MAX_YARA_FILE_BYTES else MAX_YARA_FILE_BYTES
-        return fileSizeBytes in 1..maximum
-    }
+    /** File size alone never excludes a candidate from YARA-X scanning. */
+    internal fun isWithinYaraSizeLimit(fileSizeBytes: Long, lowResourceMode: Boolean): Boolean =
+        fileSizeBytes > 0L
 
     internal fun isWithinArchiveEntrySizeLimit(entrySizeBytes: Long): Boolean =
         entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_EXPANDED_BYTES
@@ -105,8 +109,7 @@ internal object YaraNativeEngine {
         knownHashes.isNotEmpty()
 
     internal fun shouldSkipYaraBySize(fileExtension: String, fileSizeBytes: Long, lowResourceMode: Boolean): Boolean =
-        fileExtension.lowercase() !in archiveExtensions &&
-            !isWithinYaraSizeLimit(fileSizeBytes, lowResourceMode)
+        fileSizeBytes <= 0L
 
     fun initialize(context: Context): Boolean {
         if (compiledRules != null) return true
@@ -290,14 +293,6 @@ internal object YaraNativeEngine {
         onProgress: ((YaraScanProgress) -> Unit)? = null
     ): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
-        if (shouldSkipYaraBySize(file.extension, file.length(), lowResourceMode)) {
-            val limitMb = if (lowResourceMode) 64 else 256
-            return YaraScanResult(
-                emptyList(),
-                skippedReason = "Kaynak koruması: ${file.length() / (1024L * 1024L)} MB aday dosyada YARA-X çalıştırılmadı (sınır ${limitMb} MB). SHA-256 kontrolü uygulanmıştır; bu dosya YARA açısından temiz kabul edilmedi.",
-                coverageIncomplete = true
-            )
-        }
         // A validated complete cached result does not need to initialize the native engine.
         if (cachedRawResult == null && !initialize(context)) {
             return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}", coverageIncomplete = true)
@@ -552,6 +547,294 @@ internal object YaraNativeEngine {
     }
 
     private fun scanArchive(
+        scanner: Scanner,
+        archive: File,
+        matches: MutableMap<String, YaraRuleMatch>,
+        knownHashes: Set<String>,
+        embeddedHashMatches: MutableMap<Pair<String, String>, YaraEmbeddedHashMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File,
+        onProgress: ((YaraScanProgress) -> Unit)?
+    ): String? {
+        if (depth > MAX_ARCHIVE_DEPTH) {
+            budget.depthLimitReached = true
+            budget.limited = true
+            budget.depthLimitedEntries++
+            return null
+        }
+        return when (archive.extension.lowercase()) {
+            "rar" -> scanRarArchive(
+                scanner, archive, matches, knownHashes, embeddedHashMatches,
+                budget, depth, tempDir, onProgress
+            )
+            "7z" -> scan7zArchive(
+                scanner, archive, matches, knownHashes, embeddedHashMatches,
+                budget, depth, tempDir, onProgress
+            )
+            else -> scanZipArchive(
+                scanner, archive, matches, knownHashes, embeddedHashMatches,
+                budget, depth, tempDir, onProgress
+            )
+        }
+    }
+
+    private class ArchiveExpansionLimitException : IOException("Arşiv açma bütçesi aşıldı")
+
+    /**
+     * Extracts one archive member to a temporary file with both an expanded-byte
+     * budget and a live free-disk reserve. The file is never written outside the
+     * private cache directory, and archive paths are never used as filesystem paths.
+     */
+    private fun scanExtractedArchiveEntry(
+        scanner: Scanner,
+        entryName: String,
+        declaredSize: Long,
+        extract: (OutputStream) -> Unit,
+        matches: MutableMap<String, YaraRuleMatch>,
+        knownHashes: Set<String>,
+        embeddedHashMatches: MutableMap<Pair<String, String>, YaraEmbeddedHashMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File,
+        onProgress: ((YaraScanProgress) -> Unit)?
+    ): String? {
+        if (!shouldScanArchiveEntryName(entryName)) return null
+        if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
+            budget.expandedLimitReached = true
+            budget.limited = true
+            return null
+        }
+
+        val availableBytes = runCatching { StatFs(tempDir.absolutePath).availableBytes }.getOrDefault(0L)
+        val diskBudget = (availableBytes - (32L * 1024L * 1024L)).coerceAtLeast(0L)
+        val totalRemaining = (MAX_ARCHIVE_EXPANDED_BYTES - budget.expandedBytes).coerceAtLeast(0L)
+        val remaining = minOf(totalRemaining, diskBudget)
+        if (remaining <= 0L) {
+            if (diskBudget <= totalRemaining) budget.temporaryStorageLimitReached = true
+            else budget.expandedLimitReached = true
+            budget.limited = true
+            return null
+        }
+        if (declaredSize >= 0L && declaredSize > remaining) {
+            budget.limited = true
+            if (declaredSize > totalRemaining) budget.expandedLimitReached = true
+            else budget.oversizedEntries++
+            if (diskBudget < totalRemaining && declaredSize > diskBudget) {
+                budget.temporaryStorageLimitReached = true
+            }
+            return null
+        }
+
+        val suffix = entryName.substringAfterLast('.', "bin")
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+            .take(8)
+            .ifBlank { "bin" }
+        val temp = try {
+            File.createTempFile("entry-", ".$suffix", tempDir)
+        } catch (error: Exception) {
+            budget.temporaryStorageLimitReached = true
+            budget.limited = true
+            return null
+        }
+
+        var written = 0L
+        var exceededBudget = false
+        try {
+            try {
+                FileOutputStream(temp).use { raw ->
+                    val boundedOutput = object : FilterOutputStream(raw) {
+                        override fun write(value: Int) {
+                            if (written >= remaining) {
+                                exceededBudget = true
+                                throw ArchiveExpansionLimitException()
+                            }
+                            out.write(value)
+                            written++
+                            budget.processedBytes++
+                        }
+
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                            if (length < 0 || written + length.toLong() > remaining) {
+                                exceededBudget = true
+                                throw ArchiveExpansionLimitException()
+                            }
+                            out.write(bytes, offset, length)
+                            written += length.toLong()
+                            budget.processedBytes += length.toLong()
+                            if (written % (1024L * 1024L) < length.toLong()) {
+                                runCatching {
+                                    onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.processedBytes))
+                                }
+                            }
+                        }
+
+                        override fun close() {
+                            flush()
+                        }
+                    }
+                    extract(boundedOutput)
+                    boundedOutput.flush()
+                }
+            } catch (_: ArchiveExpansionLimitException) {
+                budget.limited = true
+                if (diskBudget <= totalRemaining) budget.temporaryStorageLimitReached = true
+                else budget.expandedLimitReached = true
+                return null
+            } catch (_: Exception) {
+                budget.unreadableEntries++
+                return null
+            }
+
+            budget.entries++
+            budget.expandedBytes += written
+            val entryHash = if (shouldHashEmbeddedArchiveEntries(knownHashes)) sha256File(temp) else null
+            if (entryHash != null && entryHash in knownHashes) {
+                embeddedHashMatches[entryName to entryHash] =
+                    YaraEmbeddedHashMatch(entryName, entryHash)
+            }
+
+            val extension = temp.extension.lowercase()
+            if (extension in unsupportedArchiveExtensions) {
+                budget.limited = true
+                budget.unsupportedEntries++
+                budget.bytes += written
+                budget.scannedEntries++
+                val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entryName)
+                runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.processedBytes)) }
+                if (entryScanError != null) {
+                    return "YARA arşiv girdisi taranamadı ($entryName): $entryScanError"
+                }
+            } else if (extension in archiveExtensions) {
+                if (depth < MAX_ARCHIVE_DEPTH) {
+                    val nestedError = scanArchive(
+                        scanner, temp, matches, knownHashes, embeddedHashMatches,
+                        budget, depth + 1, tempDir, onProgress
+                    )
+                    if (nestedError != null) budget.unreadableEntries++
+                } else {
+                    budget.depthLimitReached = true
+                    budget.limited = true
+                    budget.depthLimitedEntries++
+                }
+            } else {
+                budget.bytes += written
+                budget.scannedEntries++
+                val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entryName)
+                runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.processedBytes)) }
+                if (entryScanError != null) {
+                    return "YARA arşiv girdisi taranamadı ($entryName): $entryScanError"
+                }
+            }
+        } finally {
+            temp.delete()
+        }
+        return null
+    }
+
+    private fun scanRarArchive(
+        scanner: Scanner,
+        archive: File,
+        matches: MutableMap<String, YaraRuleMatch>,
+        knownHashes: Set<String>,
+        embeddedHashMatches: MutableMap<Pair<String, String>, YaraEmbeddedHashMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File,
+        onProgress: ((YaraScanProgress) -> Unit)?
+    ): String? {
+        return try {
+            RarArchive(archive).use { rar ->
+                if (rar.hasBrokenHeaders()) {
+                    budget.unreadableEntries++
+                    budget.limited = true
+                }
+                for (entry in rar.fileHeaders) {
+                    if (entry.isDirectory()) continue
+                    if (entry.isEncrypted() || entry.isSplitBefore() || entry.isSplitAfter()) {
+                        budget.unreadableEntries++
+                        budget.limited = true
+                        continue
+                    }
+                    scanExtractedArchiveEntry(
+                        scanner = scanner,
+                        entryName = entry.getFileName(),
+                        declaredSize = entry.getFullUnpackSize(),
+                        extract = { output -> rar.extractFile(entry, output) },
+                        matches = matches,
+                        knownHashes = knownHashes,
+                        embeddedHashMatches = embeddedHashMatches,
+                        budget = budget,
+                        depth = depth,
+                        tempDir = tempDir,
+                        onProgress = onProgress
+                    ) ?: Unit
+                    if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
+                }
+            }
+            null
+        } catch (error: Throwable) {
+            budget.unreadableEntries++
+            budget.limited = true
+            "RAR arşiv içeriği taranamadı: " + (error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun scan7zArchive(
+        scanner: Scanner,
+        archive: File,
+        matches: MutableMap<String, YaraRuleMatch>,
+        knownHashes: Set<String>,
+        embeddedHashMatches: MutableMap<Pair<String, String>, YaraEmbeddedHashMatch>,
+        budget: ArchiveBudget,
+        depth: Int,
+        tempDir: File,
+        onProgress: ((YaraScanProgress) -> Unit)?
+    ): String? {
+        return try {
+            SevenZFile.builder().setFile(archive).get().use { sevenZ ->
+                while (true) {
+                    val entry = sevenZ.nextEntry ?: break
+                    if (entry.isDirectory || !entry.hasStream()) continue
+                    scanExtractedArchiveEntry(
+                        scanner = scanner,
+                        entryName = entry.name ?: "unnamed.bin",
+                        declaredSize = entry.size,
+                        extract = { output ->
+                            val buffer = ByteArray(32 * 1024)
+                            while (true) {
+                                val count = sevenZ.read(buffer, 0, buffer.size)
+                                if (count < 0) break
+                                if (count == 0) continue
+                                output.write(buffer, 0, count)
+                            }
+                        },
+                        matches = matches,
+                        knownHashes = knownHashes,
+                        embeddedHashMatches = embeddedHashMatches,
+                        budget = budget,
+                        depth = depth,
+                        tempDir = tempDir,
+                        onProgress = onProgress
+                    )
+                    if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
+                }
+            }
+            null
+        } catch (error: Throwable) {
+            budget.unreadableEntries++
+            budget.limited = true
+            "7z arşiv içeriği taranamadı: " + (error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun shouldScanArchiveEntryName(name: String): Boolean {
+        val normalized = name.lowercase().removePrefix("./")
+        return !normalized.endsWith(".yar") && !normalized.endsWith(".yara")
+    }
+
+    private fun scanZipArchive(
         scanner: Scanner,
         archive: File,
         matches: MutableMap<String, YaraRuleMatch>,
