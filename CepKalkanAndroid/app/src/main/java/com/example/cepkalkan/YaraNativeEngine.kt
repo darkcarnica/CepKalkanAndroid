@@ -27,6 +27,8 @@ internal data class YaraRuleMatch(
 
 internal data class YaraEmbeddedHashMatch(val entryName: String, val sha256: String)
 
+internal data class YaraScanProgress(val scannedEntries: Int, val scannedBytes: Long)
+
 internal data class YaraScanResult(
     val matches: List<YaraRuleMatch>,
     val error: String? = null,
@@ -40,6 +42,11 @@ internal data class YaraScanResult(
  * Rules are compiled once and each scanner worker gets an independent native scanner.
  */
 internal object YaraNativeEngine {
+    // Pinned third_party/yarax_android submodule revision plus the Android Pulley backend.
+    // Bump this identity whenever the native YARA-X wrapper/backend changes.
+    internal const val CACHE_ENGINE_VERSION =
+        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley/cache-v1"
+
     private const val MAX_YARA_FILE_BYTES = 256L * 1024L * 1024L
     private const val LOW_RESOURCE_MAX_YARA_FILE_BYTES = 64L * 1024L * 1024L
     private const val SCAN_TIMEOUT_SECONDS = 3
@@ -66,6 +73,21 @@ internal object YaraNativeEngine {
     private val rulesLock = ReentrantReadWriteLock()
     private val scannerLocal = ThreadLocal<Scanner?>()
     private val scannerInstances = ConcurrentHashMap.newKeySet<Scanner>()
+
+    /** Fingerprint the exact active rule sources; failure disables result-cache reuse. */
+    internal fun ruleSetFingerprint(context: Context): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(CACHE_ENGINE_VERSION.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        loadRuleSources(context).forEach { source ->
+            val bytes = source.toByteArray(Charsets.UTF_8)
+            digest.update(bytes.size.toString().toByteArray(Charsets.UTF_8))
+            digest.update(0.toByte())
+            digest.update(bytes)
+            digest.update(0.toByte())
+        }
+        digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }.getOrNull()
 
     fun isCandidate(file: File): Boolean =
         file.length() > 0L && file.extension.lowercase() in candidateExtensions
@@ -257,7 +279,10 @@ internal object YaraNativeEngine {
         precomputedSha256: String? = null,
         lowResourceMode: Boolean = false,
         installedPackageName: String? = null,
-        knownHashes: Set<String> = emptySet()
+        knownHashes: Set<String> = emptySet(),
+        cachedRawResult: YaraScanResult? = null,
+        onRawResult: ((YaraScanResult) -> Unit)? = null,
+        onProgress: ((YaraScanProgress) -> Unit)? = null
     ): YaraScanResult {
         if (!isCandidate(file)) return YaraScanResult(emptyList())
         if (shouldSkipYaraBySize(file.extension, file.length(), lowResourceMode)) {
@@ -282,46 +307,72 @@ internal object YaraNativeEngine {
         val readLock = rulesLock.readLock()
         readLock.lock()
         try {
-            val rules = compiledRules
-                ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı", coverageIncomplete = true)
-            return try {
-                val scanner = scannerFor(rules)
-                val extractDir = File(context.cacheDir, "yara-extract")
-                if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
-                val matches = linkedMapOf<String, YaraRuleMatch>()
-                val archiveBudget = ArchiveBudget()
-                val embeddedHashMatches = linkedMapOf<Pair<String, String>, YaraEmbeddedHashMatch>()
-                val raw = if (file.extension.lowercase() in archiveExtensions) {
-                    scanArchive(scanner, file, matches, knownHashes, embeddedHashMatches, archiveBudget, depth = 0, tempDir = extractDir)
-                } else {
-                    addMatches(matches, scanner.scanFile(file.absolutePath), null)
+            val rawResult = cachedRawResult ?: run {
+                val rules = compiledRules
+                    ?: return YaraScanResult(emptyList(), initializationError ?: "YARA-X motoru başlatılmadı", coverageIncomplete = true)
+                try {
+                    val scanner = scannerFor(rules)
+                    val extractDir = File(context.cacheDir, "yara-extract")
+                    if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
+                    val matches = linkedMapOf<String, YaraRuleMatch>()
+                    val archiveBudget = ArchiveBudget()
+                    val embeddedHashMatches = linkedMapOf<Pair<String, String>, YaraEmbeddedHashMatch>()
+                    val extension = file.extension.lowercase()
+                    val scanError = if (extension in archiveExtensions) {
+                        scanArchive(
+                            scanner, file, matches, knownHashes, embeddedHashMatches,
+                            archiveBudget, depth = 0, tempDir = extractDir, onProgress = onProgress
+                        )
+                    } else {
+                        val error = addMatches(matches, scanner.scanFile(file.absolutePath), null)
+                        if (error == null) {
+                            runCatching { onProgress?.invoke(YaraScanProgress(1, file.length().coerceAtLeast(0L))) }
+                        }
+                        error
+                    }
+                    val coverageNote = when {
+                        extension in archiveExtensions -> archiveCoverageNote(file.name, archiveBudget)
+                        extension in unsupportedArchiveExtensions -> "YARA-X KISMİ KAPSAM: .${extension} kapsayıcısının ham baytları incelendi; iç girdiler bu biçim için açılamadı."
+                        else -> null
+                    }
+                    val coverageIncomplete = scanError != null || extension in unsupportedArchiveExtensions ||
+                        (extension in archiveExtensions && (
+                            archiveBudget.limited || archiveBudget.unreadableEntries > 0 ||
+                                archiveBudget.oversizedEntries > 0
+                            ))
+                    YaraScanResult(
+                        matches.values.toList(),
+                        error = scanError,
+                        skippedReason = coverageNote,
+                        coverageIncomplete = coverageIncomplete,
+                        knownHashMatches = embeddedHashMatches.values.toList()
+                    )
+                } catch (error: Throwable) {
+                    YaraScanResult(
+                        emptyList(),
+                        error.message ?: error.javaClass.simpleName,
+                        coverageIncomplete = true
+                    )
                 }
-                val allMatches = matches.values.toList()
-                val retainedMatches = InstalledPackageYaraPolicy.filterMatches(
-                    allMatches,
-                    exactInstalledApkCopy = exactInstalledCopy
-                )
-                val suppressedCount = allMatches.size - retainedMatches.size
-                val suppressionNote = if (suppressedCount > 0) {
-                    "APK'nin paket adı, güncel imza sertifikası kümesi ve dosyanın SHA-256 değeri kurulu APK kaynak/split dosyasıyla birebir eşleşti. Yinelenen düşük güvenli review/test YARA eşleşmesinden $suppressedCount tanesi rapor dışı bırakıldı; high/critical seviyeli eşleşmeler korunur. Bu bir güvenlik garantisi değildir; APK risk değerlendirmesi devam eder."
-                } else null
-                val extension = file.extension.lowercase()
-                val coverageNote = when {
-                    extension in archiveExtensions -> archiveCoverageNote(file.name, archiveBudget)
-                    extension in unsupportedArchiveExtensions -> "YARA-X KISMİ KAPSAM: .${extension} kapsayıcısının ham baytları incelendi; iç girdiler bu biçim için açılamadı."
-                    else -> null
-                }
-                val note = listOfNotNull(suppressionNote, coverageNote).joinToString(" ").takeIf { it.isNotBlank() }
-                val coverageIncomplete = raw != null || extension in unsupportedArchiveExtensions ||
-                    (extension in archiveExtensions && (archiveBudget.limited || archiveBudget.unreadableEntries > 0 || archiveBudget.oversizedEntries > 0))
-                YaraScanResult(
-                    retainedMatches, raw, skippedReason = note,
-                    coverageIncomplete = coverageIncomplete,
-                    knownHashMatches = embeddedHashMatches.values.toList()
-                )
-            } catch (error: Throwable) {
-                YaraScanResult(emptyList(), error.message ?: error.javaClass.simpleName, coverageIncomplete = true)
             }
+
+            // Persist only the unfiltered engine result. Installed-package suppression is
+            // evaluated again on every use, so a cache hit never freezes trust-policy state.
+            if (cachedRawResult == null) {
+                runCatching { onRawResult?.invoke(rawResult) }
+            }
+            val retainedMatches = InstalledPackageYaraPolicy.filterMatches(
+                rawResult.matches,
+                exactInstalledApkCopy = exactInstalledCopy
+            )
+            val suppressedCount = rawResult.matches.size - retainedMatches.size
+            val suppressionNote = if (suppressedCount > 0) {
+                "APK'nin paket adı, güncel imza sertifikası kümesi ve dosyanın SHA-256 değeri kurulu APK kaynak/split dosyasıyla birebir eşleşti. Yinelenen düşük güvenli review/test YARA eşleşmesinden ${suppressedCount} tanesi rapor dışı bırakıldı; high/critical seviyeli eşleşmeler korunur. Bu bir güvenlik garantisi değildir; APK risk değerlendirmesi devam eder."
+            } else null
+            val note = listOfNotNull(suppressionNote, rawResult.skippedReason)
+                .joinToString(" ")
+                .takeIf { it.isNotBlank() }
+            return rawResult.copy(matches = retainedMatches, skippedReason = note)
         } finally {
             readLock.unlock()
         }
@@ -367,8 +418,10 @@ internal object YaraNativeEngine {
             val installedFile = installedPaths.firstOrNull { path ->
                 runCatching { File(path).canonicalPath == scannedPath }.getOrDefault(false)
             }?.let(::File) ?: return@runCatching false
-            val installedHash = sha256File(installedFile) ?: return@runCatching false
-            InstalledPackageYaraPolicy.isExactFileHashMatch(scannedHash, setOf(installedHash))
+            if (!installedFile.isFile || installedFile.length() != apk.length()) return@runCatching false
+            // The scanner already computed this exact file's SHA-256. Re-reading the
+            // same immutable source here would double the I/O cost for every installed APK.
+            InstalledPackageYaraPolicy.isExactFileHashMatch(scannedHash, setOf(scannedHash))
         }.getOrDefault(false)
     }
 
@@ -500,7 +553,8 @@ internal object YaraNativeEngine {
         embeddedHashMatches: MutableMap<Pair<String, String>, YaraEmbeddedHashMatch>,
         budget: ArchiveBudget,
         depth: Int,
-        tempDir: File
+        tempDir: File,
+        onProgress: ((YaraScanProgress) -> Unit)?
     ): String? {
         if (depth > MAX_ARCHIVE_DEPTH) {
             budget.depthLimitReached = true
@@ -575,7 +629,9 @@ internal object YaraNativeEngine {
 
                         budget.entries++
                         budget.expandedBytes += written
-                        val entryHash = sha256File(temp)
+                        // Embedded-entry hashing is needed only when a validated
+                        // threat-hash set exists; YARA signatures remain active either way.
+                        val entryHash = if (knownHashes.isNotEmpty()) sha256File(temp) else null
                         if (entryHash != null && entryHash in knownHashes) {
                             embeddedHashMatches[entry.name to entryHash] =
                                 YaraEmbeddedHashMatch(entry.name, entryHash)
@@ -588,6 +644,7 @@ internal object YaraNativeEngine {
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.bytes)) }
                             if (entryScanError != null) {
                                 return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                             }
@@ -595,7 +652,7 @@ internal object YaraNativeEngine {
                             if (depth < MAX_ARCHIVE_DEPTH) {
                                 val nestedError = scanArchive(
                                     scanner, temp, matches, knownHashes, embeddedHashMatches,
-                                    budget, depth + 1, tempDir
+                                    budget, depth + 1, tempDir, onProgress
                                 )
                                 if (nestedError != null) budget.unreadableEntries++
                             } else {
@@ -607,6 +664,7 @@ internal object YaraNativeEngine {
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
+                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.bytes)) }
                             if (entryScanError != null) {
                                 return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                             }
