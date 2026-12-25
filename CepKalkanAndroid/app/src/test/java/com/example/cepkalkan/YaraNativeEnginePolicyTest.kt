@@ -9,22 +9,28 @@ class YaraNativeEnginePolicyTest {
     private val mib = 1024L * 1024L
 
     @Test
-    fun lowResourceProfileSkipsOnlyYaraForCandidatesOver64MiB() {
-        assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(64L * mib, lowResourceMode = true))
-        assertTrue(!YaraNativeEngine.isWithinYaraSizeLimit(64L * mib + 1L, lowResourceMode = true))
+    fun largeCandidatesAreNotSkippedByDeviceProfileOrFileSize() {
+        val largeStandalone = 296L * mib
+        val veryLargeApk = 512L * mib
+        assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(largeStandalone, lowResourceMode = true))
+        assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(largeStandalone, lowResourceMode = false))
+        assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(veryLargeApk, lowResourceMode = true))
+        assertFalse(YaraNativeEngine.shouldSkipYaraBySize("exe", largeStandalone, lowResourceMode = true))
+        assertFalse(YaraNativeEngine.shouldSkipYaraBySize("rar", veryLargeApk, lowResourceMode = false))
     }
 
     @Test
-    fun largeApkArchivesUseBoundedEntryScanningInsteadOfBeingSkippedByFileSize() {
-        assertTrue(!YaraNativeEngine.shouldSkipYaraBySize("apk", 64L * mib + 1L, lowResourceMode = true))
-        assertTrue(!YaraNativeEngine.shouldSkipYaraBySize("apks", 256L * mib + 1L, lowResourceMode = false))
-        assertTrue(YaraNativeEngine.shouldSkipYaraBySize("exe", 64L * mib + 1L, lowResourceMode = true))
+    fun yaraScanDoesNotApplyAnArbitraryPerFileTimeout() {
+        assertTrue(YaraNativeEngine.SCAN_TIMEOUT_SECONDS == 0)
     }
 
     @Test
-    fun regularProfileRetains256MiBYaraLimit() {
-        assertTrue(YaraNativeEngine.isWithinYaraSizeLimit(256L * mib, lowResourceMode = false))
-        assertTrue(!YaraNativeEngine.isWithinYaraSizeLimit(256L * mib + 1L, lowResourceMode = false))
+    fun rarAnd7zAreSupportedArchiveContainers() {
+        assertTrue(YaraNativeEngine.isSupportedArchiveFormat("rar"))
+        assertTrue(YaraNativeEngine.isSupportedArchiveFormat("7z"))
+        assertFalse(YaraNativeEngine.isExplicitlyUnsupportedArchiveFormat("rar"))
+        assertFalse(YaraNativeEngine.isExplicitlyUnsupportedArchiveFormat("7z"))
+        assertTrue(YaraNativeEngine.isExplicitlyUnsupportedArchiveFormat("tar"))
     }
 
     @Test
