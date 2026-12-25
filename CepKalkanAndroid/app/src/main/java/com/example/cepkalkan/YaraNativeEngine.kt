@@ -679,7 +679,7 @@ internal object YaraNativeEngine {
                             budget.bytes += written
                             budget.scannedEntries++
                             val entryScanError = addMatches(matches, scanner.scanFile(temp.absolutePath), entry.name)
-                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.bytes)) }
+                            runCatching { onProgress?.invoke(YaraScanProgress(budget.scannedEntries, budget.processedBytes)) }
                             if (entryScanError != null) {
                                 return "YARA arşiv girdisi taranamadı (${entry.name}): $entryScanError"
                             }
