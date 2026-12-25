@@ -22,6 +22,8 @@ internal class ScanHashCache(context: Context) : Closeable {
     private val database: SQLiteDatabase
     private val lookup: SQLiteStatement
     private val upsert: SQLiteStatement
+    private val yaraLookup: SQLiteStatement
+    private val yaraUpsert: SQLiteStatement
 
     private var pendingWrites = 0
     private var transactionOpen = false
@@ -40,6 +42,21 @@ internal class ScanHashCache(context: Context) : Closeable {
             """.trimIndent()
         )
 
+        database.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS yara_results (
+                path_key TEXT PRIMARY KEY NOT NULL,
+                fingerprint TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                rules_fingerprint TEXT NOT NULL,
+                engine_version TEXT NOT NULL,
+                known_hash_fingerprint TEXT NOT NULL,
+                package_context TEXT NOT NULL,
+                result_payload TEXT NOT NULL
+            ) WITHOUT ROWID
+            """.trimIndent()
+        )
+
         migrateLegacyProperties()
 
         lookup = database.compileStatement(
@@ -47,6 +64,12 @@ internal class ScanHashCache(context: Context) : Closeable {
         )
         upsert = database.compileStatement(
             "INSERT OR REPLACE INTO file_hashes(path_key, fingerprint, sha256) VALUES(?, ?, ?)"
+        )
+        yaraLookup = database.compileStatement(
+            "SELECT result_payload FROM yara_results WHERE path_key = ? AND fingerprint = ? AND sha256 = ? AND rules_fingerprint = ? AND engine_version = ? AND known_hash_fingerprint = ? AND package_context = ?"
+        )
+        yaraUpsert = database.compileStatement(
+            "INSERT OR REPLACE INTO yara_results(path_key, fingerprint, sha256, rules_fingerprint, engine_version, known_hash_fingerprint, package_context, result_payload) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
         )
     }
 
@@ -57,6 +80,57 @@ internal class ScanHashCache(context: Context) : Closeable {
         lookup.bindString(1, pathKey)
         lookup.bindString(2, fingerprint)
         return lookup.simpleQueryForString().takeIf { it.length == 64 }
+    }
+
+    /** Reuse only a complete raw YARA result whose file, rule set, engine, threat list and package context match. */
+    @Synchronized
+    fun getYaraResult(
+        pathKey: String,
+        fingerprint: String,
+        sha256: String,
+        rulesFingerprint: String,
+        engineVersion: String,
+        knownHashFingerprint: String,
+        packageContext: String
+    ): YaraScanResult? {
+        if (!sha256.matches(SHA256_PATTERN)) return null
+        yaraLookup.clearBindings()
+        yaraLookup.bindString(1, pathKey)
+        yaraLookup.bindString(2, fingerprint)
+        yaraLookup.bindString(3, sha256)
+        yaraLookup.bindString(4, rulesFingerprint)
+        yaraLookup.bindString(5, engineVersion)
+        yaraLookup.bindString(6, knownHashFingerprint)
+        yaraLookup.bindString(7, packageContext)
+        val payload = runCatching { yaraLookup.simpleQueryForString() }.getOrNull() ?: return null
+        return YaraScanResultCacheCodec.decode(payload)
+            ?.takeIf(YaraScanResultCacheCodec::isCacheable)
+    }
+
+    /** Persist raw results only after the caller verifies that the file fingerprint stayed unchanged. */
+    @Synchronized
+    fun putYaraResult(
+        pathKey: String,
+        fingerprint: String,
+        sha256: String,
+        rulesFingerprint: String,
+        engineVersion: String,
+        knownHashFingerprint: String,
+        packageContext: String,
+        result: YaraScanResult
+    ) {
+        if (!sha256.matches(SHA256_PATTERN) || !YaraScanResultCacheCodec.isCacheable(result)) return
+        val payload = YaraScanResultCacheCodec.encode(result)
+        yaraUpsert.clearBindings()
+        yaraUpsert.bindString(1, pathKey)
+        yaraUpsert.bindString(2, fingerprint)
+        yaraUpsert.bindString(3, sha256)
+        yaraUpsert.bindString(4, rulesFingerprint)
+        yaraUpsert.bindString(5, engineVersion)
+        yaraUpsert.bindString(6, knownHashFingerprint)
+        yaraUpsert.bindString(7, packageContext)
+        yaraUpsert.bindString(8, payload)
+        yaraUpsert.executeInsert()
     }
 
     /** Add or refresh a hash. Writes are committed in small bounded batches. */
@@ -84,6 +158,8 @@ internal class ScanHashCache(context: Context) : Closeable {
         } finally {
             lookup.close()
             upsert.close()
+            yaraLookup.close()
+            yaraUpsert.close()
             database.close()
         }
     }
