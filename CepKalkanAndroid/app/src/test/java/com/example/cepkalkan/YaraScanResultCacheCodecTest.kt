@@ -36,9 +36,26 @@ class YaraScanResultCacheCodecTest {
     }
 
     @Test
+    fun completeReviewSignalsCanBeCachedWithoutBecomingThreatVerdicts() {
+        val result = YaraScanResult(
+            matches = listOf(YaraRuleMatch("Needs_Review", "review"))
+        )
+        assertTrue(YaraScanResultCacheCodec.isCacheable(result))
+        assertEquals(result, YaraScanResultCacheCodec.decode(YaraScanResultCacheCodec.encodeForCache(result)!!))
+    }
+
+    @Test
+    fun skippedCoverageNotesAreNeverCachedEvenWithoutTheIncompleteFlag() {
+        val result = YaraScanResult(emptyList(), skippedReason = "some content was skipped")
+        assertFalse(YaraScanResultCacheCodec.isCacheable(result))
+        assertNull(YaraScanResultCacheCodec.encodeForCache(result))
+    }
+
+    @Test
     fun incompleteAndFailedResultsAreNeverPersistedAsReusableCacheEntries() {
         assertTrue(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList())))
         assertFalse(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList(), error = "timeout")))
         assertFalse(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList(), coverageIncomplete = true)))
+        assertNull(YaraScanResultCacheCodec.encodeForCache(YaraScanResult(emptyList(), error = "timeout")))
     }
 }
