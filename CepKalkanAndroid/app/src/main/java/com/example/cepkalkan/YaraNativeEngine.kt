@@ -95,7 +95,7 @@ internal object YaraNativeEngine {
     }.getOrNull()
 
     fun isCandidate(file: File): Boolean =
-        file.extension.lowercase() in candidateExtensions
+        file.length() > 0L && file.extension.lowercase() in candidateExtensions
 
     /** File size alone never excludes a candidate from YARA-X scanning. */
     internal fun isWithinYaraSizeLimit(fileSizeBytes: Long, lowResourceMode: Boolean): Boolean =
@@ -298,9 +298,10 @@ internal object YaraNativeEngine {
         onRawResult: ((YaraScanResult) -> Unit)? = null,
         onProgress: ((YaraScanProgress) -> Unit)? = null
     ): YaraScanResult {
-        if (!isCandidate(file) ||
-            shouldSkipYaraBySize(file.extension, file.length(), lowResourceMode)
-        ) return YaraScanResult(emptyList())
+        if (!isCandidate(file)) return YaraScanResult(emptyList())
+        if (shouldSkipYaraBySize(file.extension, file.length(), lowResourceMode)) {
+            return YaraScanResult(emptyList())
+        }
         // A validated complete cached result does not need to initialize the native engine.
         if (cachedRawResult == null && !initialize(context)) {
             return YaraScanResult(emptyList(), "YARA-X başlatılamadı: ${status()}", coverageIncomplete = true)
