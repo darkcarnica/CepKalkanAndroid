@@ -1875,12 +1875,12 @@ class MainActivity : Activity() {
                 val yaraMb = p.yaraBytesProcessed / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
                 status.text = if (activeScanMode == DeviceScanMode.DEEP) {
-                    "Derin tarama · Uygulama ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                    "Derin tarama · Uygulama envanteri ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
                 } else {
-                    "Hızlı tarama · Uygulama ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                    "Hızlı tarama · Uygulama envanteri ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
                 }
                 progressDetails.text =
-                    "Kurulu APK: ${p.apkPathsProcessed}/${p.apkPathsDiscovered} kaynak/split işlendi · SHA-256: ${p.apkPathsSha256Verified}\n" +
+                    "Kurulu APK: ${p.apkPathsProcessed}/${p.apkPathsDiscovered} kaynak/split işleme alındı · SHA-256: ${p.apkPathsSha256Verified}\n" +
                     "Depolama: ${p.filesDone} dosya dolaşıldı · SHA-256: ${p.filesSha256Verified} · ${mbRead} MB okundu · ${p.filesPerSecond} dosya/sn\n" +
                     "YARA-X: ${p.yaraFilesScanned} yeni tarama · ${p.yaraCacheHits} önbellek · ${p.yaraFilesInProgress} aktif · ${p.yaraArchiveEntriesScanned} arşiv girdisi · ${yaraMb} MB içerik verisi işlenen\n" +
                     "CPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\n" +
