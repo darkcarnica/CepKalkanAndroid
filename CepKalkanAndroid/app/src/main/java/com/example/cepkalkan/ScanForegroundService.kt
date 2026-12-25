@@ -207,7 +207,7 @@ class ScanForegroundService : Service() {
         val mbRead = progress.bytesDone / (1024L * 1024L)
         val text = buildString {
             append(if (activeMode == DeviceScanMode.DEEP) "Derin tarama" else "Hızlı tarama")
-            append(" · Uygulama ").append(progress.appsDone).append('/').append(progress.appsTotal)
+            append(" · Envanter ").append(progress.appsDone).append('/').append(progress.appsTotal)
             append(" · APK ").append(progress.apkPathsProcessed).append('/').append(progress.apkPathsDiscovered)
             append(" · Depolama ").append(progress.filesDone).append(" dosya")
             append(" · SHA-256 ").append(progress.apkPathsSha256Verified + progress.filesSha256Verified)
