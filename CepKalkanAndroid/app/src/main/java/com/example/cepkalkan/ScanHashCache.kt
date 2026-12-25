@@ -119,8 +119,8 @@ internal class ScanHashCache(context: Context) : Closeable {
         packageContext: String,
         result: YaraScanResult
     ) {
-        if (!sha256.matches(SHA256_PATTERN) || !YaraScanResultCacheCodec.isCacheable(result)) return
-        val payload = YaraScanResultCacheCodec.encode(result)
+        if (!sha256.matches(SHA256_PATTERN)) return
+        val payload = YaraScanResultCacheCodec.encodeForCache(result) ?: return
         yaraUpsert.clearBindings()
         yaraUpsert.bindString(1, pathKey)
         yaraUpsert.bindString(2, fingerprint)
