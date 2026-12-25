@@ -33,6 +33,16 @@ class YaraNativeEnginePolicyTest {
     }
 
     @Test
+    fun embeddedArchiveEntriesAreHashedOnlyWhenThreatHashesExist() {
+        assertFalse(YaraNativeEngine.shouldHashEmbeddedArchiveEntries(emptySet()))
+        assertTrue(
+            YaraNativeEngine.shouldHashEmbeddedArchiveEntries(
+                setOf("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+            )
+        )
+    }
+
+    @Test
     fun archiveEntriesAreNotCappedAtTheOld64MiBLimit() {
         assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(64L * mib + 1L))
         assertTrue(YaraNativeEngine.isWithinArchiveEntrySizeLimit(512L * mib))
