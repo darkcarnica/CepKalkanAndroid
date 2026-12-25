@@ -780,6 +780,7 @@ internal object YaraNativeEngine {
                         budget.limited = true
                         continue
                     }
+                    val unreadableBefore = budget.unreadableEntries
                     val entryError = scanExtractedArchiveEntry(
                         scanner = scanner,
                         entryName = entry.getFileName(),
@@ -794,6 +795,11 @@ internal object YaraNativeEngine {
                         onProgress = onProgress
                     )
                     if (!entryError.isNullOrBlank()) return entryError
+                    // A failed extraction may leave a solid RAR decoder mid-stream.
+                    // Stop here rather than risk interpreting later entries incorrectly.
+                    if (budget.unreadableEntries > unreadableBefore) {
+                        return "RAR girdisi okunamadı (${entry.getFileName()}); sonraki girdiler doğrulanamadı."
+                    }
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
             }
@@ -821,6 +827,7 @@ internal object YaraNativeEngine {
                 while (true) {
                     val entry = sevenZ.nextEntry ?: break
                     if (entry.isDirectory || !entry.hasStream()) continue
+                    val unreadableBefore = budget.unreadableEntries
                     val entryError = scanExtractedArchiveEntry(
                         scanner = scanner,
                         entryName = entry.name ?: "unnamed.bin",
@@ -843,6 +850,11 @@ internal object YaraNativeEngine {
                         onProgress = onProgress
                     )
                     if (!entryError.isNullOrBlank()) return entryError
+                    // SevenZ solid streams cannot be trusted after a failed/partial
+                    // extraction. Stop rather than falsely continuing at a bad offset.
+                    if (budget.unreadableEntries > unreadableBefore) {
+                        return "7z girdisi okunamadı (${entry.name}); sonraki girdiler doğrulanamadı."
+                    }
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
             }
