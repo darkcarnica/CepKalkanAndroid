@@ -100,6 +100,10 @@ internal object YaraNativeEngine {
     internal fun isWithinArchiveEntrySizeLimit(entrySizeBytes: Long): Boolean =
         entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_EXPANDED_BYTES
 
+    /** Embedded member hashing is needed only when exact known-threat hash indicators exist. */
+    internal fun shouldHashEmbeddedArchiveEntries(knownHashes: Set<String>): Boolean =
+        knownHashes.isNotEmpty()
+
     internal fun shouldSkipYaraBySize(fileExtension: String, fileSizeBytes: Long, lowResourceMode: Boolean): Boolean =
         fileExtension.lowercase() !in archiveExtensions &&
             !isWithinYaraSizeLimit(fileSizeBytes, lowResourceMode)
@@ -646,7 +650,7 @@ internal object YaraNativeEngine {
                         budget.expandedBytes += written
                         // Embedded-entry hashing is needed only when a validated
                         // threat-hash set exists; YARA signatures remain active either way.
-                        val entryHash = if (knownHashes.isNotEmpty()) sha256File(temp) else null
+                        val entryHash = if (shouldHashEmbeddedArchiveEntries(knownHashes)) sha256File(temp) else null
                         if (entryHash != null && entryHash in knownHashes) {
                             embeddedHashMatches[entry.name to entryHash] =
                                 YaraEmbeddedHashMatch(entry.name, entryHash)
