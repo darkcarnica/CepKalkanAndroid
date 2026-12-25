@@ -33,7 +33,7 @@ internal object YaraScanResultCacheCodec {
         val lines = payload.split('\n')
         if (lines.firstOrNull() != HEADER) return null
 
-        var error: String? = null
+        var errorMessage: String? = null
         var skippedReason: String? = null
         var coverageIncomplete = false
         var sawError = false
@@ -48,7 +48,7 @@ internal object YaraScanResultCacheCodec {
                 when (fields.firstOrNull()) {
                     "E" -> {
                         require(fields.size == 2 && !sawError)
-                        error = decodeField(fields[1])
+                        errorMessage = decodeField(fields[1])
                         sawError = true
                     }
                     "S" -> {
@@ -61,28 +61,28 @@ internal object YaraScanResultCacheCodec {
                         coverageIncomplete = when (fields[1]) {
                             "0" -> false
                             "1" -> true
-                            else -> error("Invalid coverage flag")
+                            else -> throw IllegalArgumentException("Invalid coverage flag")
                         }
                         sawCoverage = true
                     }
                     "M" -> {
                         require(fields.size == 4)
-                        val ruleName = decodeField(fields[1]) ?: error("Missing rule name")
-                        val severity = decodeField(fields[2]) ?: error("Missing rule severity")
+                        val ruleName = decodeField(fields[1]) ?: throw IllegalArgumentException("Missing rule name")
+                        val severity = decodeField(fields[2]) ?: throw IllegalArgumentException("Missing rule severity")
                         matches += YaraRuleMatch(ruleName, severity, decodeField(fields[3]))
                     }
                     "H" -> {
                         require(fields.size == 3)
-                        val entryName = decodeField(fields[1]) ?: error("Missing entry name")
-                        val sha256 = decodeField(fields[2]) ?: error("Missing embedded hash")
+                        val entryName = decodeField(fields[1]) ?: throw IllegalArgumentException("Missing entry name")
+                        val sha256 = decodeField(fields[2]) ?: throw IllegalArgumentException("Missing embedded hash")
                         require(sha256.matches(Regex("[0-9a-fA-F]{64}")))
                         knownHashMatches += YaraEmbeddedHashMatch(entryName, sha256)
                     }
-                    else -> error("Unknown YARA cache record")
+                    else -> throw IllegalArgumentException("Unknown YARA cache record")
                 }
             }
             require(sawError && sawSkipped && sawCoverage)
-            YaraScanResult(matches, error, skippedReason, coverageIncomplete, knownHashMatches)
+            YaraScanResult(matches, errorMessage, skippedReason, coverageIncomplete, knownHashMatches)
         }.getOrNull()
     }
 
