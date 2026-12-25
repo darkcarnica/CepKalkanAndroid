@@ -87,7 +87,15 @@ internal object YaraScanResultCacheCodec {
     }
 
     fun isCacheable(result: YaraScanResult): Boolean =
-        result.error.isNullOrBlank() && !result.coverageIncomplete
+        result.error.isNullOrBlank() &&
+            result.skippedReason.isNullOrBlank() &&
+            !result.coverageIncomplete
+
+    /** Avoid storing cache rows that cannot be decoded within the bounded payload limit. */
+    fun encodeForCache(result: YaraScanResult): String? {
+        if (!isCacheable(result)) return null
+        return encode(result).takeIf { it.length <= MAX_PAYLOAD_CHARS }
+    }
 
     private fun encodeField(value: String?): String {
         if (value == null) return "~"
