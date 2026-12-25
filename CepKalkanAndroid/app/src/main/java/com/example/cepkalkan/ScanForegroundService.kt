@@ -237,7 +237,7 @@ class ScanForegroundService : Service() {
                 .putExtra("yaraCacheHits", progress.yaraCacheHits)
                 .putExtra("yaraFilesInProgress", progress.yaraFilesInProgress)
                 .putExtra("yaraArchiveEntriesScanned", progress.yaraArchiveEntriesScanned)
-                .putExtra("yaraArchiveBytesProcessed", progress.yaraArchiveBytesProcessed)
+                .putExtra("yaraBytesProcessed", progress.yaraBytesProcessed)
                 .putExtra("bytesDone", progress.bytesDone)
                 .putExtra("bytesPerSecond", progress.bytesPerSecond)
                 .putExtra("filesPerSecond", progress.filesPerSecond)
