@@ -69,7 +69,7 @@ data class DeviceScanProgress(
     val yaraCacheHits: Int = 0,
     val yaraFilesInProgress: Int = 0,
     val yaraArchiveEntriesScanned: Int = 0,
-    val yaraArchiveBytesScanned: Long = 0L
+    val yaraArchiveBytesProcessed: Long = 0L
 )
 
 data class ConfirmedThreatFile(
@@ -136,7 +136,7 @@ data class DeviceScanSummary(
     val yaraFilesScanned: Int = 0,
     val yaraCacheHits: Int = 0,
     val yaraArchiveEntriesScanned: Int = 0,
-    val yaraArchiveBytesScanned: Long = 0L
+    val yaraArchiveBytesProcessed: Long = 0L
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
@@ -175,7 +175,7 @@ data class DeviceScanSummary(
         appendLine("YARA-X yeni dosya tarama çağrısı: $yaraFilesScanned")
         appendLine("YARA-X önbelleğinden yeniden kullanılan ham sonuç: $yaraCacheHits")
         appendLine("YARA-X arşiv girdisi incelenen: $yaraArchiveEntriesScanned")
-        appendLine("YARA-X arşiv içeriği okunan: ${formatScanBytes(yaraArchiveBytesScanned)}")
+        appendLine("YARA-X arşiv içeriğinde açılan/işlenen veri: ${formatScanBytes(yaraArchiveBytesProcessed)}")
         appendLine("Toplam dosya/metadata hatası: $readErrors")
         appendLine("İzin reddi: $accessDeniedErrors")
         appendLine("G/Ç (I/O) hatası: $ioReadErrors")
@@ -322,7 +322,7 @@ object DeviceStorageScanner {
         val yaraCacheHits = AtomicInteger(0)
         val yaraFilesInProgress = AtomicInteger(0)
         val yaraArchiveEntriesScanned = AtomicInteger(0)
-        val yaraArchiveBytesScanned = AtomicLong(0L)
+        val yaraArchiveBytesProcessed = AtomicLong(0L)
         var filesHashed = 0
         var filesSkippedQuick = 0
         var appsSeen = 0
@@ -590,7 +590,7 @@ object DeviceStorageScanner {
                         yaraCacheHits = yaraCacheHits.get(),
                         yaraFilesInProgress = yaraFilesInProgress.get(),
                         yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
-                        yaraArchiveBytesScanned = yaraArchiveBytesScanned.get()
+                        yaraArchiveBytesProcessed = yaraArchiveBytesProcessed.get()
                     )
                 )
             }
@@ -681,11 +681,11 @@ object DeviceStorageScanner {
                     onRawResult = { rawCachePayload = it },
                     onProgress = { yaraProgress ->
                         val entryDelta = (yaraProgress.scannedEntries - previousEntries).coerceAtLeast(0)
-                        val byteDelta = (yaraProgress.scannedBytes - previousBytes).coerceAtLeast(0L)
+                        val byteDelta = (yaraProgress.processedBytes - previousBytes).coerceAtLeast(0L)
                         if (entryDelta > 0) yaraArchiveEntriesScanned.addAndGet(entryDelta)
-                        if (byteDelta > 0L) yaraArchiveBytesScanned.addAndGet(byteDelta)
+                        if (byteDelta > 0L) yaraArchiveBytesProcessed.addAndGet(byteDelta)
                         previousEntries = yaraProgress.scannedEntries
-                        previousBytes = yaraProgress.scannedBytes
+                        previousBytes = yaraProgress.processedBytes
                         publish()
                     }
                 )
@@ -1332,7 +1332,7 @@ object DeviceStorageScanner {
             yaraFilesScanned = yaraFilesScanned.get(),
             yaraCacheHits = yaraCacheHits.get(),
             yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
-            yaraArchiveBytesScanned = yaraArchiveBytesScanned.get()
+            yaraArchiveBytesProcessed = yaraArchiveBytesProcessed.get()
         )
     }
 
