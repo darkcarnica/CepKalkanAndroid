@@ -126,7 +126,7 @@ class MainActivity : Activity() {
                             yaraCacheHits = intent.getIntExtra("yaraCacheHits", 0),
                             yaraFilesInProgress = intent.getIntExtra("yaraFilesInProgress", 0),
                             yaraArchiveEntriesScanned = intent.getIntExtra("yaraArchiveEntriesScanned", 0),
-                            yaraArchiveBytesScanned = intent.getLongExtra("yaraArchiveBytesScanned", 0L)
+                            yaraArchiveBytesProcessed = intent.getLongExtra("yaraArchiveBytesProcessed", 0L)
                         )
                     )
                 }
@@ -1872,7 +1872,7 @@ class MainActivity : Activity() {
                 progressBar.isIndeterminate = true
                 val mbRead = p.bytesDone / (1024L * 1024L)
                 val mbFound = p.totalBytes / (1024L * 1024L)
-                val yaraMb = p.yaraArchiveBytesScanned / (1024L * 1024L)
+                val yaraMb = p.yaraArchiveBytesProcessed / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
                 status.text = if (activeScanMode == DeviceScanMode.DEEP) {
                     "Derin tarama · Uygulama ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
@@ -1882,7 +1882,7 @@ class MainActivity : Activity() {
                 progressDetails.text =
                     "Kurulu APK: ${p.apkPathsProcessed}/${p.apkPathsDiscovered} kaynak/split işlendi · SHA-256: ${p.apkPathsSha256Verified}\n" +
                     "Depolama: ${p.filesDone} dosya dolaşıldı · SHA-256: ${p.filesSha256Verified} · ${mbRead} MB okundu · ${p.filesPerSecond} dosya/sn\n" +
-                    "YARA-X: ${p.yaraFilesScanned} yeni tarama · ${p.yaraCacheHits} önbellek · ${p.yaraFilesInProgress} aktif · ${p.yaraArchiveEntriesScanned} arşiv girdisi / ${yaraMb} MB\n" +
+                    "YARA-X: ${p.yaraFilesScanned} yeni tarama · ${p.yaraCacheHits} önbellek · ${p.yaraFilesInProgress} aktif · ${p.yaraArchiveEntriesScanned} arşiv girdisi · ${yaraMb} MB açılan/işlenen veri\n" +
                     "CPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\n" +
                     "Keşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
             }
