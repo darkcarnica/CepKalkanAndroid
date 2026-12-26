@@ -25,6 +25,15 @@ class BilgeStagingQualityTests(unittest.TestCase):
         self.assertEqual(staging.resolve_staging_api_key("", "cloud_key"), "cloud_key")
         self.assertEqual(staging.resolve_staging_api_key("staging_key", "cloud_key"), "staging_key")
 
+    def test_startup_failure_report_marks_every_case_skipped(self) -> None:
+        report = staging.build_startup_failure_report("HTTP 404 from private Staging Space", 1.5)
+        self.assertEqual(report["summary"]["total"], 30)
+        self.assertEqual(report["summary"]["attempted"], 0)
+        self.assertEqual(report["summary"]["skipped"], 30)
+        self.assertEqual(report["summary"]["pass"], 0)
+        self.assertEqual(len(report["unrun_case_ids"]), 30)
+        self.assertTrue(all(case["status"] == "SKIPPED" for case in report["cases"]))
+
     def test_cold_start_health_is_accepted_before_first_search(self) -> None:
         health = {"status": "needs_model_load", "model_loaded": False, "indexed_chunks": 68}
         self.assertEqual(staging.validate_initial_health(health), 68)
