@@ -24,7 +24,7 @@ After pulling the current PR branch, run the provided script:
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\upload_bilge_staging_knowledge.ps1"
 
-The script verifies that the local folder contains exactly the expected five documents, selects ceri-staging-deploy, uploads the five files additively to knowledge/, does not use --delete, retains the earlier root-level copies, and switches back to ceri-staging-space-read in a finally block.
+The script verifies that the local folder contains exactly the expected five documents, selects the already-configured `bilge-staging-secrets` token (Space write access), uploads the five files additively to `knowledge/`, does not use `--delete`, retains earlier root-level copies, and switches back to `ceri-staging-space-read` in a `finally` block.
 
 The command does not change Production, Android app code, Çeri version, or the PR merge state. The Space may restart after the upload. After it becomes ready, run:
 
