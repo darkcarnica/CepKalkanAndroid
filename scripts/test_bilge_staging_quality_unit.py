@@ -58,6 +58,42 @@ class BilgeStagingQualityTests(unittest.TestCase):
         }
         self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
 
+    def test_exported_alias_accepts_disa_acik_wording(self) -> None:
+        case = {
+            "id": "B05",
+            "area": "components",
+            "query": "Dışa aktarılan Android bileşenleri nasıl incelenmelidir?",
+            "groups": [["exported", "dışa aktar", "dışarıya açık", "dışa açık"], ["bileşen", "component"]],
+        }
+        response = {
+            "results": [{"source": "knowledge/components.txt", "content": "Dışa açık ve izin koruması olmayan Android bileşenleri incelenmelidir."}],
+            "abstained": False,
+            "grounding_passed": True,
+            "reranked": True,
+            "max_similarity": 0.71,
+        }
+        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+
+    def test_review_outcome_preserves_query_and_retrieved_evidence(self) -> None:
+        case = {
+            "id": "T04",
+            "area": "unit",
+            "query": "Android erişim kapsamı nasıl raporlanır?",
+            "groups": [["android/data"], ["erişim"], ["kapsam"]],
+        }
+        response = {
+            "results": [{"source": "knowledge/storage.txt", "content": "Android ortak depolama erişim kısıtları raporlanır.", "similarity": 0.61}],
+            "abstained": False,
+            "grounding_passed": True,
+            "reranked": True,
+            "max_similarity": 0.61,
+        }
+        outcome = staging.evaluate(case, response)
+        self.assertEqual(outcome["status"], "REVIEW")
+        self.assertEqual(outcome["query"], case["query"])
+        self.assertEqual(outcome["retrieved_evidence"][0]["source"], "knowledge/storage.txt")
+        self.assertIn("erişim kısıtları", outcome["retrieved_evidence"][0]["content_preview"])
+
     def test_missing_grounding_or_reranker_is_not_a_pass(self) -> None:
         case = {"id": "T02", "area": "unit", "groups": [["sha256"]]}
         response = {
