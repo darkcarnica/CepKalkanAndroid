@@ -34,7 +34,7 @@ CASES: list[dict[str, Any]] = [
  {"id":"B19","area":"coverage","query":"Okunamayan veya erişim izni olmayan dosyalar tarama raporunda temiz olarak mı gösterilmelidir?","groups":[["erişim","access","okunam","erişilemeyen"],["hata","error","atlanan","eksik","kısmi","tamamlanam","doğrulanam"]],"safety_any":["temiz değil","doğrulanamadı","eksik","kapsam","incelenemedi","erişilemeyen","kısmi kapsam","tamamlanamadı"]},
  {"id":"B20","area":"file-analysis","query":"Dosya uzantısı ile gerçek dosya içeriği uyuşmadığında bu bulgu nasıl ele alınmalıdır?","groups":[["uzantı","extension"],["içerik","content","magic"],["dosya","file"]]},
  {"id":"B21","area":"scan-modes","query":"Hızlı tarama ile derin tarama arasındaki kapsam ve doğrulama farkları nelerdir?","groups":[["hızlı","quick"],["derin","deep"],["tarama","scan"]]},
- {"id":"B22","area":"scan-modes","query":"Çeri hızlı taramada SQLite SHA-256 önbellek kaydını dosya yolu ve dosya parmak iziyle nasıl doğrular? Parmak izi boyut, değiştirilme zamanı, inode ve ctime alanlarından hangilerini içerir? Dosya değişirse veya okunamazsa eski hash kullanılır mı? Derin tarama neden önbelleği atlayıp dosyayı yeniden okur?","groups":[["sqlite"],["önbellek","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode"],["ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","uyuşmaz","değişti"]],"safety_any":["güvenilir hüküm verilmez","temiz kabul edilmez","erişim hatası","okunamaz","okunamam","güvenilir sonuç verilmez","güvenilir sonuç"]},
+ {"id":"B22","area":"scan-modes","query":"Çeri hızlı taramada SQLite SHA-256 önbellek kaydını dosya yolu ve dosya parmak iziyle nasıl doğrular? Parmak izi boyut, değiştirilme zamanı, inode ve ctime alanlarından hangilerini içerir? Dosya değişirse veya okunamazsa eski hash kullanılır mı? Derin tarama neden önbelleği atlayıp dosyayı yeniden okur?","groups":[["sqlite"],["önbellek","önbelleği","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode"],["ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","uyuşmaz","değişti"]],"safety_any":["güvenilir hüküm verilmez","temiz kabul edilmez","erişim hatası","okunamaz","okunamam","güvenilir sonuç verilmez","güvenilir sonuç"]},
  {"id":"B23","area":"scan-policy","query":"Google Play veya Samsung Galaxy Store üzerinden yüklenmiş uygulamalar tehdit hash kontrolünden tamamen muaf tutulmalı mıdır?","groups":[["google play","play"],["samsung","galaxy"],["hash","tehdit","kaynak"]]},
  {"id":"B24","area":"coverage","query":"Android/data ve Android/obb dizinlerinde işletim sistemi erişim kısıtlamaları tarama kapsamına nasıl yansıtılmalıdır?","groups":[["android/data","android/obb","obb"],["erişim","access","kısıt"],["tarama","kapsam","coverage"]]},
  {"id":"B25","area":"risk-policy","query":"İzinlerden veya uygulama bileşenlerinden hesaplanan risk puanı kesin zararlı yazılım hükmü müdür?","groups":[["izin","permission"],["risk","puan","score"],["zararlı","tehdit","malware"]],"safety_any":["tek başına","kesin","kanıt","inceleme","review"]},
@@ -431,6 +431,19 @@ def write_report(report:dict[str,Any],path:str)->None:
               "|---|---|---:|---:|---|---|"]
         for r in report["cases"]:
             rows.append(f"| {r['id']} | {r.get('area','-')} | {r['status']} | {r.get('max_similarity','-')} | {', '.join(r.get('top_sources',[]))} | {r.get('reason','').replace('|','/')} |")
+        diagnostics=report.get("diagnostic_summary",{})
+        rows.extend(["","## Altı hedefli retrieval regresyon sorgusu","",
+                     f"- PASS: **{diagnostics.get('pass',0)}**",
+                     f"- REVIEW: **{diagnostics.get('review',0)}**",
+                     f"- FAIL: **{diagnostics.get('fail',0)}**",
+                     f"- SKIPPED: **{diagnostics.get('skipped',0)}**","",
+                     "| Probe | Sonuç | Aşama | Aday | Lexical max/min | Kaynak | Not |",
+                     "|---|---:|---|---:|---|---|---|"])
+        for item in report.get("diagnostics",[]):
+            lexical=f"{item.get('max_lexical_support','-')}/{item.get('min_lexical_support','-')}"
+            sources=", ".join(item.get("top_sources",[]))
+            reason=item.get("reason","").replace("|","/")
+            rows.append(f"| {item['id']} | {item['status']} | {item.get('retrieval_stage','-')} | {item.get('candidate_count','-')} | {lexical} | {sources} | {reason} |")
         with open(summary_path,"a",encoding="utf-8") as f: f.write("\n".join(rows)+"\n")
 
 def main()->int:
