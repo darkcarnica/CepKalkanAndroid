@@ -642,7 +642,8 @@ internal object YaraNativeEngine {
         budget: ArchiveBudget,
         depth: Int,
         tempDir: File,
-        onProgress: ((YaraScanProgress) -> Unit)?
+        onProgress: ((YaraScanProgress) -> Unit)?,
+        skipYaraForEntry: Boolean = false
     ): String? {
         if (!shouldScanArchiveEntryName(entryName)) return null
         if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
@@ -745,6 +746,18 @@ internal object YaraNativeEngine {
             if (entryHash != null && entryHash in knownHashes) {
                 embeddedHashMatches[entryName to entryHash] =
                     YaraEmbeddedHashMatch(entryName, entryHash)
+            }
+
+            // On a low-resource QUICK scan, static resources are still extracted
+            // and exact-hash checked when a threat feed is available. Only their
+            // expensive YARA pass is omitted; the archive is explicitly partial.
+            if (
+                skipYaraForEntry ||
+                (budget.lowResourceQuickMode && isQuickLowPriorityArchiveEntryName(entryName))
+            ) {
+                budget.quickSkippedEntries++
+                budget.limited = true
+                return null
             }
 
             val extension = temp.extension.lowercase()
@@ -930,8 +943,38 @@ internal object YaraNativeEngine {
                     val entry = iterator.nextElement()
                     if (entry.isDirectory || !shouldScanArchiveEntry(entry)) continue
                     if (budget.lowResourceQuickMode && isQuickLowPriorityArchiveEntryName(entry.name)) {
-                        budget.quickSkippedEntries++
-                        budget.limited = true
+                        // ZIP supports independent entry streams. When exact threat hashes
+                        // are available, inspect the member hash without spending CPU on YARA.
+                        if (!shouldHashEmbeddedArchiveEntries(knownHashes)) {
+                            budget.quickSkippedEntries++
+                            budget.limited = true
+                            continue
+                        }
+                        val entryError = scanExtractedArchiveEntry(
+                            scanner = scanner,
+                            entryName = entry.name,
+                            declaredSize = entry.size,
+                            extract = { output ->
+                                zip.getInputStream(entry).use { input ->
+                                    val buffer = ByteArray(32 * 1024)
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count < 0) break
+                                        if (count == 0) continue
+                                        output.write(buffer, 0, count)
+                                    }
+                                }
+                            },
+                            matches = matches,
+                            knownHashes = knownHashes,
+                            embeddedHashMatches = embeddedHashMatches,
+                            budget = budget,
+                            depth = depth,
+                            tempDir = tempDir,
+                            onProgress = onProgress,
+                            skipYaraForEntry = true
+                        )
+                        if (!entryError.isNullOrBlank()) return entryError
                         continue
                     }
                     if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
