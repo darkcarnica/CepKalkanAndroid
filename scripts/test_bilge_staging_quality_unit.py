@@ -11,6 +11,20 @@ import test_ceri_cloud_rag as cloud
 
 
 class BilgeStagingQualityTests(unittest.TestCase):
+    def test_public_staging_requests_omit_missing_hugging_face_token(self) -> None:
+        headers = staging.build_request_headers(None, "client_key")
+        self.assertNotIn("Authorization", headers)
+        self.assertEqual(headers["X-Ceri-Api-Key"], "client_key")
+
+    def test_private_staging_requests_include_hugging_face_token(self) -> None:
+        headers = staging.build_request_headers("hf_read_token", "client_key")
+        self.assertEqual(headers["Authorization"], "Bearer hf_read_token")
+        self.assertEqual(headers["X-Ceri-Api-Key"], "client_key")
+
+    def test_staging_api_key_falls_back_to_verified_cloud_key(self) -> None:
+        self.assertEqual(staging.resolve_staging_api_key("", "cloud_key"), "cloud_key")
+        self.assertEqual(staging.resolve_staging_api_key("staging_key", "cloud_key"), "staging_key")
+
     def test_cold_start_health_is_accepted_before_first_search(self) -> None:
         health = {"status": "needs_model_load", "model_loaded": False, "indexed_chunks": 68}
         self.assertEqual(staging.validate_initial_health(health), 68)
