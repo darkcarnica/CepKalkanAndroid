@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Offline regression tests for the Bilge cloud and Staging CI quality gates."""
+from __future__ import annotations
+
+import os
+import unittest
+from unittest.mock import patch
+
+import test_bilge_staging_quality as staging
+import test_ceri_cloud_rag as cloud
+
+
+class BilgeStagingQualityTests(unittest.TestCase):
+    def test_cold_start_health_is_accepted_before_first_search(self) -> None:
+        health = {"status": "needs_model_load", "model_loaded": False, "indexed_chunks": 68}
+        self.assertEqual(staging.validate_initial_health(health), 68)
+
+    def test_unavailable_initial_health_is_rejected(self) -> None:
+        with self.assertRaises(RuntimeError):
+            staging.validate_initial_health({"status": "error", "indexed_chunks": 68})
+
+    def test_retrieval_pass_requires_grounding_and_reranking(self) -> None:
+        case = {
+            "id": "T01",
+            "area": "unit",
+            "groups": [["sha256"], ["threat"]],
+            "safety_any": ["review", "inceleme"],
+        }
+        response = {
+            "results": [{"source": "knowledge/hash.txt", "content": "SHA256 known threat review"}],
+            "abstained": False,
+            "grounding_passed": True,
+            "reranked": True,
+            "max_similarity": 0.82,
+        }
+        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+
+    def test_missing_grounding_or_reranker_is_not_a_pass(self) -> None:
+        case = {"id": "T02", "area": "unit", "groups": [["sha256"]]}
+        response = {
+            "results": [{"source": "knowledge/hash.txt", "content": "sha256"}],
+            "abstained": False,
+            "max_similarity": 0.82,
+        }
+        outcome = staging.evaluate(case, response)
+        self.assertEqual(outcome["status"], "REVIEW")
+        self.assertIn("grounding_passed=true", outcome["reason"])
+        self.assertIn("Reranker", outcome["reason"])
+
+    def test_abstention_requires_no_retrieved_evidence(self) -> None:
+        case = {"id": "T03", "area": "unit", "mode": "abstain"}
+        self.assertEqual(
+            staging.evaluate(case, {"results": [], "abstained": True})["status"],
+            "PASS",
+        )
+        outcome = staging.evaluate(
+            case,
+            {"results": [{"source": "unrelated.txt", "content": "unrelated"}], "abstained": True},
+        )
+        self.assertEqual(outcome["status"], "REVIEW")
+        self.assertIn("sonuç parçaları", outcome["reason"])
+
+    def test_review_status_blocks_green_quality_result(self) -> None:
+        summary = {"total": 30, "attempted": 30, "skipped": 0, "pass": 29, "review": 1, "fail": 0}
+        health = {"status": "ok", "model_loaded": True, "indexed_chunks": 68}
+        self.assertEqual(
+            staging.quality_exit_code(
+                summary, connection_interrupted=False, unrun_case_count=0, final_health=health
+            ),
+            1,
+        )
+
+    def test_unrun_or_skipped_cases_are_incomplete(self) -> None:
+        summary = {"total": 30, "attempted": 1, "skipped": 29, "pass": 1, "review": 0, "fail": 0}
+        health = {"status": "ok", "model_loaded": True, "indexed_chunks": 68}
+        self.assertEqual(
+            staging.quality_exit_code(
+                summary, connection_interrupted=False, unrun_case_count=29, final_health=health
+            ),
+            2,
+        )
+
+    def test_final_model_not_loaded_blocks_success(self) -> None:
+        summary = {"total": 30, "attempted": 30, "skipped": 0, "pass": 30, "review": 0, "fail": 0}
+        health = {"status": "ok", "model_loaded": False, "indexed_chunks": 68}
+        self.assertEqual(
+            staging.quality_exit_code(
+                summary, connection_interrupted=False, unrun_case_count=0, final_health=health
+            ),
+            1,
+        )
+
+
+class BilgeCloudSmokeTests(unittest.TestCase):
+    @patch.dict(os.environ, {"CERI_CLOUD_TEST_API_KEY": ""}, clear=True)
+    @patch.object(cloud, "request_json")
+    def test_missing_api_key_runs_health_only_without_claiming_retrieval(self, request_mock) -> None:
+        request_mock.return_value = {
+            "status": "needs_model_load",
+            "model_loaded": False,
+            "indexed_chunks": 31,
+        }
+        self.assertEqual(cloud.main(), 0)
+        request_mock.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

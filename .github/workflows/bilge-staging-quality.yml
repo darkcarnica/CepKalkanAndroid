@@ -1,17 +1,49 @@
 name: Bilge Staging 30-Case Quality Test
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - "scripts/test_bilge_staging_quality_unit.py"
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-staging-quality.yml"
+  push:
+    branches:
+      - fix/low-ram-scan-stability
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - "scripts/test_bilge_staging_quality_unit.py"
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-staging-quality.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: bilge-staging-quality
+  group: bilge-staging-quality-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  unit-tests:
+    name: Offline Bilge quality-gate regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate Bilge quality scripts
+        run: python3 -m py_compile scripts/test_bilge_staging_quality.py scripts/test_ceri_cloud_rag.py scripts/test_bilge_staging_quality_unit.py
+      - name: Run offline Bilge quality-gate regression tests
+        run: python3 -m unittest discover -s scripts -p "test_bilge_staging_quality_unit.py" -v
+
   staging-quality:
+    if: github.event_name == 'workflow_dispatch'
+    needs: unit-tests
     name: Run 30 retrieval and safety-evidence cases
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -22,8 +54,6 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Validate quality test Python syntax
-        run: python3 -m py_compile scripts/test_bilge_staging_quality.py
       - name: Validate Staging credentials are configured
         shell: bash
         env:

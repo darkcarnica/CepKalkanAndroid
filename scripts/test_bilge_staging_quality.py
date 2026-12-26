@@ -130,20 +130,79 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
         score=max(vals) if vals else None
     issues=[]
     if case.get("mode")=="abstain":
-        if response.get("abstained") is not True: issues.append("Alan dışı soruda abstained=true dönmedi.")
+        if response.get("abstained") is not True:
+            issues.append("Alan dışı soruda abstained=true dönmedi.")
+        if results:
+            issues.append("Alan dışı soruda abstain kararı verilmesine rağmen sonuç parçaları döndü.")
     else:
         if not results: issues.append("İlgili bilgi parçası bulunmadı.")
-        if response.get("abstained") is True: issues.append("Konu sorusunda arama abstain oldu.")
+        if response.get("abstained") is not False:
+            issues.append("Konu sorusunda abstained=false açıkça doğrulanmadı.")
+        malformed = [
+            index for index, item in enumerate(results, 1)
+            if not isinstance(item, dict)
+            or not isinstance(item.get("source"), str) or not item.get("source", "").strip()
+            or not isinstance(item.get("content"), str) or not item.get("content", "").strip()
+        ]
+        if malformed:
+            issues.append("Kaynak/içerik alanı eksik veya bozuk sonuç: "+", ".join(map(str, malformed)))
         missing=[" / ".join(g) for g in case.get("groups",[]) if not any(normalize_for_match(t) in corpus for t in g)]
         if missing: issues.append("Eksik konu işaretleri: "+"; ".join(missing))
         safety=case.get("safety_any",[])
         if safety and not any(normalize_for_match(t) in corpus for t in safety): issues.append("Güvenlik/temkin ifadesi dönen kanıtta bulunamadı.")
-        if response.get("grounding_passed") is False: issues.append("Sunucu grounding kontrolünü başarısız bildirdi.")
+        if score is None: issues.append("Sayısal benzerlik puanı dönmedi.")
+        if response.get("grounding_passed") is not True:
+            issues.append("Sunucu grounding_passed=true sonucunu doğrulamadı.")
+        if response.get("reranked") is not True:
+            issues.append("Reranker'ın sonuçları yeniden sıraladığı doğrulanmadı.")
     return {"id":case["id"],"area":case["area"],"status":"REVIEW" if issues else "PASS",
-            "reason":" ".join(issues) if issues else "Beklenen konu ve kanıt işaretleri bulundu.",
+            "reason":" ".join(issues) if issues else "Beklenen konu, kaynak ve kalite sinyalleri doğrulandı.",
             "result_count":len(results),"top_sources":sources[:3],"max_similarity":score,
             "abstained":response.get("abstained"),"grounding_passed":response.get("grounding_passed"),
             "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds")}
+
+def validate_initial_health(health:dict[str,Any])->int:
+    """Accept a cold Staging Space before its first search loads the model."""
+    status=health.get("status")
+    if status not in ("ok","needs_model_load"):
+        raise RuntimeError(f"Staging health status kullanılabilir değil: {status!r}")
+    chunks=health.get("indexed_chunks")
+    if not isinstance(chunks,int) or chunks<=0:
+        raise RuntimeError(f"Bilgi indeksi boş/geçersiz: {chunks!r}")
+    return chunks
+
+
+def validate_final_health(health:dict[str,Any]|None)->list[str]:
+    """The model must be loaded and the retrieval index still available after the suite."""
+    issues=[]
+    if not isinstance(health,dict):
+        return ["Son sağlık kontrolü yanıt vermedi."]
+    if health.get("status")!="ok":
+        issues.append(f"Son health status ok değil: {health.get('status')!r}")
+    if health.get("model_loaded") is not True:
+        issues.append("30 sorgudan sonra model_loaded=true doğrulanmadı.")
+    chunks=health.get("indexed_chunks")
+    if not isinstance(chunks,int) or chunks<=0:
+        issues.append(f"Son sağlık kontrolünde indeks boş/geçersiz: {chunks!r}")
+    return issues
+
+
+def quality_exit_code(
+    summary:dict[str,int],
+    *,
+    connection_interrupted:bool,
+    unrun_case_count:int,
+    final_health:dict[str,Any]|None
+)->int:
+    """Never return green when a case needs review, was skipped, or did not run."""
+    if connection_interrupted or unrun_case_count>0 or summary.get("skipped",0)>0:
+        return 2
+    if summary.get("fail",0)>0 or summary.get("review",0)>0:
+        return 1
+    if validate_final_health(final_health):
+        return 1
+    return 0
+
 
 def write_report(report:dict[str,Any],path:str)->None:
     Path(path).write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
@@ -168,9 +227,7 @@ def main()->int:
 
     print("Bilge Staging sağlık kontrolü…")
     health=request_json(BASE_URL+"/health",token)
-    if health.get("status")!="ok": raise RuntimeError(f"Staging health status ok değil: {health.get('status')!r}")
-    chunks=health.get("indexed_chunks")
-    if not isinstance(chunks,int) or chunks<=0: raise RuntimeError(f"Bilgi indeksi boş/geçersiz: {chunks!r}")
+    chunks=validate_initial_health(health)
     print(f"Health PASS: sürüm={health.get('service_version')}, chunks={chunks}, files={health.get('knowledge_files')}, reranker={health.get('reranker_status')}")
 
     start=time.time(); outcomes=[]; connection_interrupted=False
@@ -204,33 +261,51 @@ def main()->int:
     except StagingConnectionError as exc:
         final_health_error=str(exc)
         connection_interrupted=True
+    except Exception as exc:
+        final_health_error=str(exc)
 
+    unrun_case_ids=[case["id"] for case in CASES if case["id"] not in {x["id"] for x in outcomes}]
     skipped_count=len(CASES)-sum(1 for x in outcomes if x["status"]!="SKIPPED")
     attempted_count=len(outcomes)-sum(1 for x in outcomes if x["status"]=="SKIPPED")
     summary={"total":len(CASES),"attempted":attempted_count,"skipped":skipped_count,
              "pass":sum(x["status"]=="PASS" for x in outcomes),
              "review":sum(x["status"]=="REVIEW" for x in outcomes),"fail":sum(x["status"]=="FAIL" for x in outcomes)}
+    health_issues=validate_final_health(final_health)
+    if final_health is None and final_health_error:
+        health_issues.append(final_health_error[:700])
     report={"created_at":datetime.now(timezone.utc).isoformat(),"base_url":BASE_URL,
             "service_version":health.get("service_version"),
-            "initial_health":{"indexed_chunks":chunks,"knowledge_files":health.get("knowledge_files"),
+            "initial_health":{"status":health.get("status"),"model_loaded":health.get("model_loaded"),
+                              "indexed_chunks":chunks,"knowledge_files":health.get("knowledge_files"),
                               "reranker_enabled":health.get("reranker_enabled"),"reranker_status":health.get("reranker_status")},
-            "final_health":({"model_loaded":final_health.get("model_loaded"),"indexed_chunks":final_health.get("indexed_chunks"),
+            "final_health":({"status":final_health.get("status"),"model_loaded":final_health.get("model_loaded"),
+                             "indexed_chunks":final_health.get("indexed_chunks"),
+                             "reranker_enabled":final_health.get("reranker_enabled"),
                              "reranker_status":final_health.get("reranker_status")} if final_health is not None
                             else {"available":False,"error":final_health_error}),
+            "health_issues":health_issues,
             "duration_seconds":round(time.time()-start,2),"summary":summary,"cases":outcomes,
-            "unrun_case_ids":[case["id"] for case in CASES if case["id"] not in {x["id"] for x in outcomes}],
+            "unrun_case_ids":unrun_case_ids,
             "connection_interrupted":connection_interrupted,
-            "interpretation":"PASS means retrieval evidence met basic checks. REVIEW requires human inspection of retrieval/corpus/abstention. SKIPPED means the query was not evaluated due to network/DNS unavailability. This is not an answer-generation test and does not prove malware-verdict accuracy."}
+            "interpretation":"PASS only means the requested retrieval evidence, grounding, reranking and abstention contract passed. REVIEW blocks CI until reviewed and corrected. SKIPPED/unrun cases are never treated as passing. This is a retrieval test, not an answer-generation test and does not prove malware-verdict accuracy."}
     report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
     write_report(report,report_path)
-    print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL, {summary['skipped']} SKIPPED / {summary['total']} planned. Rapor: {report_path}")
-    if final_health is None:
-        print(f"WARNING: final health not reachable: {final_health_error}")
-    elif final_health.get("model_loaded") is not True:
-        print("WARNING: son health model_loaded=true döndürmedi.")
-    if connection_interrupted:
-        return 2
-    return 1 if summary["fail"] else 0
+    print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL, {summary['skipped']} SKIPPED, {len(unrun_case_ids)} UNRUN / {summary['total']} planned.")
+    if health_issues:
+        print("FINAL HEALTH CHECK: "+"; ".join(health_issues))
+    exit_code=quality_exit_code(
+        summary,
+        connection_interrupted=connection_interrupted,
+        unrun_case_count=len(unrun_case_ids),
+        final_health=final_health
+    )
+    if exit_code==0:
+        print("PASS: Bilge Staging 30-case retrieval quality gate.")
+    elif exit_code==2:
+        print("INCOMPLETE: network interruption or unrun/skipped cases; result is not a pass.")
+    else:
+        print("FAIL: at least one case needs review/failure or final model health is invalid.")
+    return exit_code
 
 if __name__=="__main__":
     try: raise SystemExit(main())
