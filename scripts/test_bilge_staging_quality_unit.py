@@ -141,7 +141,7 @@ class BilgeStagingQualityTests(unittest.TestCase):
         case = next(item for item in staging.CASES if item["id"] == "B22")
         contents = {
             "B22-fingerprint": (
-                "SQLite SHA-256 önbellek kaydı aynı path_key ve fingerprint değerlerini birlikte "
+                "3. PARMAK İZİ DEĞİŞİRSE ESKİ HASH NE OLUR? SQLite SHA-256 önbellek kaydı aynı path_key ve fingerprint değerlerini birlikte "
                 "eşleştirir. Dosya boyutu st_size, mtime, inode st_ino ve ctime st_ctime parmak izine "
                 "dahildir. Yeni parmak izi eski kayıtla eşleşmez; eski SHA-256 önbellek sonucu bu "
                 "dosya için kullanılmaz."
@@ -170,11 +170,45 @@ class BilgeStagingQualityTests(unittest.TestCase):
         self.assertEqual(len(outcome["evidence_checks"]), 3)
         self.assertTrue(all(item["status"] == "PASS" for item in outcome["evidence_checks"]))
 
+    @patch.object(staging, "request_json")
+    def test_b22_compound_retrieval_allows_same_source_chunks(self, request_mock) -> None:
+        request_mock.return_value = {
+            "results": [], "abstained": True, "grounding_passed": False,
+            "reranked": False, "max_similarity": 0.0,
+        }
+        case = next(item for item in staging.CASES if item["id"] == "B22")
+        staging.run_compound_case(case, None, "staging_key")
+        self.assertEqual(request_mock.call_count, 3)
+        self.assertTrue(all(
+            call.args[3].get("allow_same_source") is True
+            for call in request_mock.call_args_list
+        ))
+
+    def test_b22_fingerprint_requires_the_section_heading(self) -> None:
+        compound = next(item for item in staging.CASES if item["id"] == "B22")
+        case = next(item for item in compound["evidence_checks"] if item["id"] == "B22-fingerprint")
+        response = {
+            "results": [{
+                "source": case["expected_sources"][0],
+                "content": (
+                    "SQLite sorgusu hem path_key hem fingerprint değerini eşleştirir. "
+                    "st_size, mtime, st_ino ve ctime parmak izine dahildir. "
+                    "Yeni parmak izi eski kayıtla eşleşmez; eski SHA-256 önbellek sonucu "
+                    "bu dosya için kullanılmaz."
+                ),
+            }],
+            "abstained": False, "grounding_passed": True, "reranked": True,
+            "max_similarity": 0.79,
+        }
+        outcome = staging.evaluate(case, response)
+        self.assertEqual(outcome["status"], "REVIEW")
+        self.assertIn("3. parmak izi değişirse eski hash ne olur?", outcome["reason"])
+
     def test_b22_fails_closed_when_unreadable_file_evidence_is_missing(self) -> None:
         case = next(item for item in staging.CASES if item["id"] == "B22")
         contents = {
             "B22-fingerprint": (
-                "SQLite SHA-256 önbellek kaydı path_key ve fingerprint değerlerini eşleştirir. "
+                "3. PARMAK İZİ DEĞİŞİRSE ESKİ HASH NE OLUR? SQLite SHA-256 önbellek kaydı path_key ve fingerprint değerlerini eşleştirir. "
                 "st_size, mtime, inode ve ctime parmak izine dahildir. Yeni parmak izi eski kayıtla "
                 "eşleşmez; eski SHA-256 önbellek sonucu bu dosya için kullanılmaz."
             ),
