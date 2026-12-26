@@ -3,18 +3,82 @@ package com.example.cepkalkan
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.revengi.abhi.yarax.Compiler
+import org.revengi.abhi.yarax.Rules
+import org.revengi.abhi.yarax.Scanner
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class YaraNativeEngineInstrumentedTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun yaraDexModuleCompilesAndParsesInstalledClassesDex() {
+        // Read a real DEX produced by the Android build, not a byte-pattern fixture.
+        val dexBytes = ZipFile(context.applicationInfo.sourceDir).use { apk ->
+            val entry = apk.getEntry("classes.dex")
+                ?: throw AssertionError("The installed test APK does not contain classes.dex")
+            apk.getInputStream(entry).use { it.readBytes() }
+        }
+        assertTrue("The installed classes.dex is unexpectedly small", dexBytes.size >= 112)
+
+        val compiler = Compiler()
+        var rules: Rules? = null
+        var scanner: Scanner? = null
+        try {
+            val compileError = compiler.addSource(
+                """
+                import "dex"
+
+                rule Ceri_Dex_Module_SelfTest {
+                    condition:
+                        dex.is_dex and
+                        dex.header.file_size == filesize
+                }
+                """.trimIndent()
+            )
+            assertNull("YARA-X could not compile import \"dex\": $compileError", compileError)
+
+            val compiledRules = compiler.build()
+            rules = compiledRules
+            val activeScanner = Scanner(compiledRules)
+            scanner = activeScanner
+
+            val dexResult = JSONObject(activeScanner.scanBytes(dexBytes))
+            assertTrue(
+                "The DEX module returned a scan error: ${dexResult.optString("error")}",
+                !dexResult.has("error")
+            )
+            val matches = dexResult.optJSONArray("matches")
+            assertTrue(
+                "YARA-X DEX module did not recognize and parse the installed classes.dex",
+                matches != null && (0 until matches.length()).any { index ->
+                    matches.getJSONObject(index).optString("identifier") == "Ceri_Dex_Module_SelfTest"
+                }
+            )
+
+            val nonDexResult = JSONObject(activeScanner.scanBytes("not a Dalvik executable".toByteArray(Charsets.US_ASCII)))
+            assertTrue("The non-DEX control unexpectedly returned a scan error", !nonDexResult.has("error"))
+            assertTrue(
+                "The DEX module must not identify arbitrary bytes as a DEX file",
+                nonDexResult.optJSONArray("matches")?.length() == 0
+            )
+        } finally {
+            scanner?.close()
+            rules?.close()
+            compiler.close()
+        }
+    }
 
     @Test
     fun nativeYaraEngineLoadsAndMatchesHarmlessSelfTest() {
