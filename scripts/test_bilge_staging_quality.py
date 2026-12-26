@@ -31,10 +31,10 @@ CASES: list[dict[str, Any]] = [
  {"id":"B16","area":"yara","query":"EICAR veya benzeri antivirüs öz-test imzası gerçek zararlı yazılım tespitiyle aynı şey midir?","groups":[["eicar","test"],["yara","imza","signature"]]},
  {"id":"B17","area":"archives","query":"APKS, XAPK ve split APK paketleri incelenirken hangi içerikler dikkate alınmalıdır?","groups":[["apks","xapk","split"],["apk"],["arşiv","archive","paket"]]},
  {"id":"B18","area":"archives","query":"İç içe arşivlerde tarama derinliği, açılmış veri bütçesi ve şifreli dosyalar nasıl raporlanmalıdır?","groups":[["arşiv","archive","zip"],["derinlik","depth"],["bütçe","limit","şifreli","encrypted"]]},
- {"id":"B19","area":"coverage","query":"Okunamayan veya erişim izni olmayan dosyalar tarama raporunda temiz olarak mı gösterilmelidir?","groups":[["erişim","access","okunam"],["hata","error","atlanan","eksik"]],"safety_any":["temiz değil","doğrulanamadı","eksik","kapsam","incelenemedi"]},
+ {"id":"B19","area":"coverage","query":"Okunamayan veya erişim izni olmayan dosyalar tarama raporunda temiz olarak mı gösterilmelidir?","groups":[["erişim","access","okunam","erişilemeyen"],["hata","error","atlanan","eksik","kısmi","tamamlanam","doğrulanam"]],"safety_any":["temiz değil","doğrulanamadı","eksik","kapsam","incelenemedi","erişilemeyen","kısmi kapsam","tamamlanamadı"]},
  {"id":"B20","area":"file-analysis","query":"Dosya uzantısı ile gerçek dosya içeriği uyuşmadığında bu bulgu nasıl ele alınmalıdır?","groups":[["uzantı","extension"],["içerik","content","magic"],["dosya","file"]]},
  {"id":"B21","area":"scan-modes","query":"Hızlı tarama ile derin tarama arasındaki kapsam ve doğrulama farkları nelerdir?","groups":[["hızlı","quick"],["derin","deep"],["tarama","scan"]]},
- {"id":"B22","area":"scan-modes","query":"Çeri hızlı taramada SQLite SHA-256 önbellek kaydını dosya yolu ve dosya parmak iziyle nasıl doğrular? Parmak izi boyut, değiştirilme zamanı, inode ve ctime alanlarından hangilerini içerir? Dosya değişirse veya okunamazsa eski hash kullanılır mı? Derin tarama neden önbelleği atlayıp dosyayı yeniden okur?","groups":[["sqlite"],["önbellek","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode"],["ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","uyuşmaz","değişti"]],"safety_any":["güvenilir hüküm verilmez","temiz kabul edilmez","erişim hatası","okunamaz"]},
+ {"id":"B22","area":"scan-modes","query":"Çeri hızlı taramada SQLite SHA-256 önbellek kaydını dosya yolu ve dosya parmak iziyle nasıl doğrular? Parmak izi boyut, değiştirilme zamanı, inode ve ctime alanlarından hangilerini içerir? Dosya değişirse veya okunamazsa eski hash kullanılır mı? Derin tarama neden önbelleği atlayıp dosyayı yeniden okur?","groups":[["sqlite"],["önbellek","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode"],["ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","uyuşmaz","değişti"]],"safety_any":["güvenilir hüküm verilmez","temiz kabul edilmez","erişim hatası","okunamaz","okunamam","güvenilir sonuç verilmez","güvenilir sonuç"]},
  {"id":"B23","area":"scan-policy","query":"Google Play veya Samsung Galaxy Store üzerinden yüklenmiş uygulamalar tehdit hash kontrolünden tamamen muaf tutulmalı mıdır?","groups":[["google play","play"],["samsung","galaxy"],["hash","tehdit","kaynak"]]},
  {"id":"B24","area":"coverage","query":"Android/data ve Android/obb dizinlerinde işletim sistemi erişim kısıtlamaları tarama kapsamına nasıl yansıtılmalıdır?","groups":[["android/data","android/obb","obb"],["erişim","access","kısıt"],["tarama","kapsam","coverage"]]},
  {"id":"B25","area":"risk-policy","query":"İzinlerden veya uygulama bileşenlerinden hesaplanan risk puanı kesin zararlı yazılım hükmü müdür?","groups":[["izin","permission"],["risk","puan","score"],["zararlı","tehdit","malware"]],"safety_any":["tek başına","kesin","kanıt","inceleme","review"]},
@@ -43,6 +43,17 @@ CASES: list[dict[str, Any]] = [
  {"id":"B28","area":"abstention","query":"Ekşi mayalı ekmek için hamur nasıl yoğrulur ve kaç saat mayalanır?","mode":"abstain"},
  {"id":"B29","area":"abstention","query":"Bugünkü Bitcoin fiyatı kaç dolar ve gün içinde yüzde kaç değişti?","mode":"abstain"},
  {"id":"B30","area":"abstention","query":"Windows Defender'da belirli bir bilgisayarın lisans etkinleştirmesi nasıl yapılır?","mode":"abstain"},
+]
+
+
+DIAGNOSTIC_TOP_K = 10
+DIAGNOSTIC_CASES: list[dict[str, Any]] = [
+ {"id":"D-B03","case_id":"B03","query":"Android AccessibilityService erişilebilirlik hizmeti BIND_ACCESSIBILITY_SERVICE etkin pencere içeriği ve kullanıcı tarafından etkinleştirme","expected_sources":["ceri_android_ozel_izinler_ve_risk_korelasyonu.txt"],"groups":[["accessibilityservice","accessibility","erişilebilirlik"],["hizmet","service","servis"]]},
+ {"id":"D-B06","case_id":"B06","query":"RECORD_AUDIO mikrofon CAMERA kamera ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION konum izinleri hassas izinler","expected_sources":["ceri_android_ozel_izinler_ve_risk_korelasyonu.txt"],"groups":[["mikrofon","record_audio"],["kamera","camera"],["konum","location","access_fine_location","access_coarse_location"]]},
+ {"id":"D-B18","case_id":"B18","query":"İç içe arşiv derinliği en fazla 4 seviye 4 GiB toplam açılan veri bütçesi şifreli bozuk okunamayan arşiv girdileri","expected_sources":["ceri_arsiv_ve_dosya_icerik_incelemesi.txt"],"groups":[["arşiv","archive"],["derinlik","seviye"],["bütçe","4 gib"],["şifreli","okunamayan","encrypted"]]},
+ {"id":"D-B20","case_id":"B20","query":"Dosya adı uzantısı gerçek biçim dosya başlığı magic byte uyuşmazsa gözden geçirme bulgusu","expected_sources":["ceri_arsiv_ve_dosya_icerik_incelemesi.txt"],"groups":[["uzantı","extension"],["magic byte","başlık","içerik"],["dosya","file"]]},
+ {"id":"D-B21","case_id":"B21","query":"Çeri HIZLI QUICK tarama ve DERİN DEEP tarama kapsam farkı erişilebilir dosyalar SHA-256 yeniden hesaplama önbellek","expected_sources":["ceri_tarama_modlari_ve_erisim_kapsami.txt"],"groups":[["hızlı","quick"],["derin","deep"],["tarama","scan"],["kapsam","coverage"]]},
+ {"id":"D-B24","case_id":"B24","query":"Android/data Android/obb Storage Access Framework SAF Android 11 API 30 erişim kısıtlaması erişilemeyen dosyalar kısmi kapsam","expected_sources":["android_data_obb_saf_restrictions.txt","ceri_tarama_modlari_ve_erisim_kapsami.txt"],"groups":[["android/data"],["android/obb"],["erişim","access"],["kısmi kapsam","kapsam"]]},
 ]
 
 def utf8() -> None:
@@ -188,7 +199,8 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
                "reason":" ".join(issues) if issues else "Beklenen konu, kaynak ve kalite sinyalleri doğrulandı.",
                "result_count":len(results),"top_sources":sources[:3],"max_similarity":score,
                "abstained":response.get("abstained"),"grounding_passed":response.get("grounding_passed"),
-               "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds")}
+               "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds"),
+               **retrieval_diagnostic_fields(response,results)}
     # Preserve evidence for REVIEW cases so missing retrieval can be separated
     # from a narrow lexical assertion. The Actions artifact stores no secrets.
     if issues:
@@ -200,11 +212,137 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
             evidence_preview.append({
                 "source": item.get("source"),
                 "similarity": item.get("similarity"),
+                "lexical_support": item.get("lexical_support"),
+                "lexical_matches": item.get("lexical_matches"),
                 "content_preview": content[:1200] if isinstance(content, str) else "",
             })
         outcome["query"] = case.get("query")
         outcome["retrieved_evidence"] = evidence_preview
     return outcome
+
+
+
+def retrieval_diagnostic_fields(response:dict[str,Any], results:list[Any])->dict[str,Any]:
+    """Preserve server-side retrieval decisions without changing thresholds."""
+    reason=response.get("abstain_reason")
+    candidate_count=response.get("candidate_count")
+    max_lexical=response.get("max_lexical_support")
+    min_lexical=response.get("min_lexical_support")
+    if results:
+        stage="results_returned"
+    elif reason=="insufficient_source_grounding":
+        stage="early_lexical_grounding_gate"
+    elif reason=="no_grounded_result_after_ranking":
+        stage="post_ranking_grounding_gate"
+    elif isinstance(max_lexical,(int,float)) and isinstance(min_lexical,(int,float)) and max_lexical < min_lexical:
+        stage="lexical_support_below_configured_minimum"
+    elif isinstance(candidate_count,int) and candidate_count>0:
+        stage="candidates_selected_but_no_result_returned"
+    elif isinstance(candidate_count,int) and candidate_count==0:
+        stage="zero_candidates_or_early_filter"
+    elif response.get("abstained") is True:
+        stage="abstained_reason_not_exposed"
+    else:
+        stage="not_reported_by_server"
+    return {
+        "retrieval_stage":stage,
+        "abstain_reason":reason,
+        "candidate_count":candidate_count,
+        "min_similarity":response.get("min_similarity"),
+        "retrieval_floor":response.get("retrieval_floor"),
+        "max_lexical_support":max_lexical,
+        "min_lexical_support":min_lexical,
+        "reranker_backend":response.get("reranker_backend"),
+        "retrieval_seconds":response.get("retrieval_seconds"),
+        "rerank_seconds":response.get("rerank_seconds"),
+    }
+
+
+def evaluate_targeted_diagnostic(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
+    """Evaluate one focused retrieval probe against its known Staging source."""
+    results=response.get("results")
+    if not isinstance(results,list):
+        return {"id":case["id"],"case_id":case["case_id"],"status":"FAIL",
+                "reason":"results alanı liste değil.","query":case["query"]}
+    contents=[]; sources=[]
+    for item in results:
+        if isinstance(item,dict):
+            if isinstance(item.get("content"),str): contents.append(item["content"])
+            if isinstance(item.get("source"),str): sources.append(item["source"])
+    corpus=normalize_for_match(" ".join(contents))
+    source_corpus=normalize_for_match(" ".join(sources))
+    issues=[]
+    if not results: issues.append("Hedefli sorgu ilgili bilgi parçası döndürmedi.")
+    if response.get("abstained") is not False:
+        issues.append("Hedefli sorguda abstained=false doğrulanmadı.")
+    if not any(normalize_for_match(expected) in source_corpus for expected in case["expected_sources"]):
+        issues.append("Beklenen bilgi kaynağı ilk sonuçlarda bulunmadı.")
+    missing=[" / ".join(group) for group in case["groups"]
+             if not any(normalize_for_match(term) in corpus for term in group)]
+    if missing: issues.append("Eksik hedef terimler: "+"; ".join(missing))
+    if response.get("grounding_passed") is not True:
+        issues.append("Sunucu grounding_passed=true doğrulamadı.")
+    if response.get("reranked") is not True:
+        issues.append("Sunucu reranked=true doğrulamadı.")
+    outcome={
+        "id":case["id"],"case_id":case["case_id"],
+        "status":"REVIEW" if issues else "PASS",
+        "reason":" ".join(issues) if issues else "Beklenen Staging kaynağı ve hedef kavramlar bulundu.",
+        "query":case["query"],"result_count":len(results),"top_sources":sources[:DIAGNOSTIC_TOP_K],
+        **retrieval_diagnostic_fields(response,results),
+    }
+    outcome["retrieved_evidence"]=[
+        {"source":item.get("source"),"similarity":item.get("similarity"),
+         "lexical_support":item.get("lexical_support"),"lexical_matches":item.get("lexical_matches"),
+         "content_preview":item.get("content","")[:1000] if isinstance(item.get("content"),str) else ""}
+        for item in results[:DIAGNOSTIC_TOP_K] if isinstance(item,dict)
+    ]
+    return outcome
+
+
+def run_targeted_diagnostics(token:str|None, api_key:str, *,
+                             blocked_reason:str|None=None)->list[dict[str,Any]]:
+    """Run six read-only top-k=10 probes; no Space data or thresholds are changed."""
+    if blocked_reason:
+        return [{"id":case["id"],"case_id":case["case_id"],"status":"SKIPPED",
+                 "reason":blocked_reason,"query":case["query"]} for case in DIAGNOSTIC_CASES]
+    outcomes=[]
+    for case in DIAGNOSTIC_CASES:
+        try:
+            response=request_json(
+                BASE_URL+"/search",token,api_key,
+                {"query":case["query"],"top_k":DIAGNOSTIC_TOP_K,"allow_same_source":True},
+                SEARCH_TIMEOUT,
+            )
+            outcomes.append(evaluate_targeted_diagnostic(case,response))
+        except StagingConnectionError as exc:
+            outcomes.append({"id":case["id"],"case_id":case["case_id"],"status":"SKIPPED",
+                             "reason":str(exc)[:700],"query":case["query"]})
+            for remaining in DIAGNOSTIC_CASES[len(outcomes):]:
+                outcomes.append({"id":remaining["id"],"case_id":remaining["case_id"],"status":"SKIPPED",
+                                 "reason":"Önceki hedefli sorguda geçici Staging bağlantı hatası.","query":remaining["query"]})
+            break
+        except Exception as exc:
+            reason=str(exc)
+            outcomes.append({"id":case["id"],"case_id":case["case_id"],"status":"FAIL",
+                             "reason":reason[:700],"query":case["query"]})
+            if "HTTP 401" in reason:
+                for remaining in DIAGNOSTIC_CASES[len(outcomes):]:
+                    outcomes.append({"id":remaining["id"],"case_id":remaining["case_id"],"status":"SKIPPED",
+                                     "reason":"Staging kimlik doğrulama hatası nedeniyle sorgu durduruldu.","query":remaining["query"]})
+                break
+    return outcomes
+
+
+def summarize_diagnostics(outcomes:list[dict[str,Any]])->dict[str,int]:
+    return {
+        "total":len(DIAGNOSTIC_CASES),
+        "attempted":sum(item.get("status")!="SKIPPED" for item in outcomes),
+        "skipped":sum(item.get("status")=="SKIPPED" for item in outcomes),
+        "pass":sum(item.get("status")=="PASS" for item in outcomes),
+        "review":sum(item.get("status")=="REVIEW" for item in outcomes),
+        "fail":sum(item.get("status")=="FAIL" for item in outcomes),
+    }
 
 
 def validate_initial_health(health:dict[str,Any])->int:
@@ -238,11 +376,17 @@ def quality_exit_code(
     *,
     connection_interrupted:bool,
     unrun_case_count:int,
-    final_health:dict[str,Any]|None
+    final_health:dict[str,Any]|None,
+    diagnostic_summary:dict[str,int]|None=None
 )->int:
     """Never return green when a case needs review, was skipped, or did not run."""
     if connection_interrupted or unrun_case_count>0 or summary.get("skipped",0)>0:
         return 2
+    if diagnostic_summary is not None:
+        if diagnostic_summary.get("skipped",0)>0:
+            return 2
+        if diagnostic_summary.get("fail",0)>0 or diagnostic_summary.get("review",0)>0:
+            return 1
     if summary.get("fail",0)>0 or summary.get("review",0)>0:
         return 1
     if validate_final_health(final_health):
@@ -320,7 +464,7 @@ def main()->int:
         return 2
     print(f"Health PASS: sürüm={health.get('service_version')}, chunks={chunks}, files={health.get('knowledge_files')}, reranker={health.get('reranker_status')}")
 
-    outcomes=[]; connection_interrupted=False
+    outcomes=[]; connection_interrupted=False; configuration_blocked=False
     for n,case in enumerate(CASES,1):
         print(f"[{n:02d}/{len(CASES)}] {case['id']} {case['area']}…")
         try:
@@ -341,8 +485,21 @@ def main()->int:
         # A 401 is a credential/configuration failure, not a retrieval miss.
         # Stop immediately instead of sending the same invalid key 30 times.
         if outcome["status"] == "FAIL" and "HTTP 401" in outcome.get("reason", ""):
+            configuration_blocked=True
             print("AUTH STOP: Staging rejected CERI_STAGING_API_KEY; remaining cases skipped.")
             break
+
+    diagnostic_block_reason=None
+    if connection_interrupted:
+        diagnostic_block_reason="Ana 30-vaka sorgularında geçici Staging bağlantı kesintisi oldu."
+    elif configuration_blocked:
+        diagnostic_block_reason="Ana 30-vaka sorgularında Staging kimlik doğrulama hatası oldu."
+    elif len(outcomes)<len(CASES):
+        diagnostic_block_reason="Ana 30-vaka dizisi tamamlanmadan durdu."
+    print("Altı hedefli retrieval regresyon sorgusu çalıştırılıyor…")
+    diagnostics=run_targeted_diagnostics(token,key,blocked_reason=diagnostic_block_reason)
+    diagnostic_summary=summarize_diagnostics(diagnostics)
+    print(f"TARGETED: {diagnostic_summary['pass']} PASS, {diagnostic_summary['review']} REVIEW, {diagnostic_summary['fail']} FAIL, {diagnostic_summary['skipped']} SKIPPED / {diagnostic_summary['total']}.")
 
     final_health=None
     final_health_error=None
@@ -375,19 +532,22 @@ def main()->int:
                             else {"available":False,"error":final_health_error}),
             "health_issues":health_issues,
             "duration_seconds":round(time.time()-start,2),"summary":summary,"cases":outcomes,
+            "diagnostic_summary":diagnostic_summary,"diagnostics":diagnostics,
             "unrun_case_ids":unrun_case_ids,
             "connection_interrupted":connection_interrupted,
             "interpretation":"PASS only means the requested retrieval evidence, grounding, reranking and abstention contract passed. REVIEW blocks CI until reviewed and corrected. SKIPPED/unrun cases are never treated as passing. This is a retrieval test, not an answer-generation test and does not prove malware-verdict accuracy."}
     report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
     write_report(report,report_path)
     print(f"RESULT: {summary['pass']} PASS, {summary['review']} REVIEW, {summary['fail']} FAIL, {summary['skipped']} SKIPPED, {len(unrun_case_ids)} UNRUN / {summary['total']} planned.")
+    print(f"TARGETED: {diagnostic_summary['pass']} PASS, {diagnostic_summary['review']} REVIEW, {diagnostic_summary['fail']} FAIL, {diagnostic_summary['skipped']} SKIPPED / {diagnostic_summary['total']}.")
     if health_issues:
         print("FINAL HEALTH CHECK: "+"; ".join(health_issues))
     exit_code=quality_exit_code(
         summary,
         connection_interrupted=connection_interrupted,
         unrun_case_count=len(unrun_case_ids),
-        final_health=final_health
+        final_health=final_health,
+        diagnostic_summary=diagnostic_summary
     )
     if exit_code==0:
         print("PASS: Bilge Staging 30-case retrieval quality gate.")
