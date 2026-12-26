@@ -1,0 +1,34 @@
+ÇERİ SHA-256 ÖNBELLEĞİ VE DOSYA PARMAK İZİ DOĞRULAMASI
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 dalındaki ScanHashCache.kt, ScanPolicy.kt ve DeviceStorageScanner.kt davranışı.
+
+1. ÖNBELLEK HANGİ TARAMADA KULLANILIR?
+Kalıcı SQLite SHA-256 önbelleği yalnızca HIZLI (QUICK) taramada bir performans iyileştirmesi olarak kullanılabilir. Derin (DEEP) taramada ScanPolicy.shouldUseHashCache(DEEP) false döndürür; dosyalar yeniden okunur ve SHA-256 yeniden hesaplanır. Derin tarama önceki bir önbellek sonucunu yeni tam içerik okumasının yerine koymaz.
+
+2. ÖNBELLEK KAYDI NASIL EŞLEŞTİRİLİR?
+Önbellek kaydı yalnızca aynı dosya yolu anahtarı (path_key) ve aynı dosya parmak izi (fingerprint) birlikte eşleşirse kullanılabilir. Dosya yolu anahtarı, dosya yolunun SHA-256 özetiyle oluşturulur.
+Çeri dosya parmak izini şu metadata alanlarından oluşturur:
+- Dosya boyutu (st_size)
+- Son değiştirilme zamanı (mtime)
+- Dosya inode değeri (st_ino)
+- Dosya sistemi metadata durumunun son değişiklik zamanı olan ctime (st_ctime; oluşturulma zamanı değildir)
+Parmak izi kodda bu alanların birleştirilmiş değeridir: size | modifiedMillis | inode | ctime. Android API 27 ve üzerindeki cihazlarda mtime saniye ve nanosaniye bilgisinden milisaniyeye çevrilir; daha eski API seviyelerinde saniye hassasiyeti kullanılır.
+
+3. PARMAK İZİ DEĞİŞİRSE ESKİ HASH NE OLUR?
+SQLite sorgusu hem path_key hem fingerprint değerini eşleştirir. Dosyanın boyutu, değiştirilme zamanı, inode veya ctime bilgisi değişirse yeni parmak izi eski kayıtla eşleşmez; eski SHA-256 önbellek sonucu bu dosya için kullanılmaz. Hızlı tarama tam dosya içeriğini yeniden okuyup SHA-256 hesaplar ve yeni doğrulamayı yeni parmak iziyle kaydedebilir.
+Bu durum eski satırın mutlaka veritabanından fiziksel olarak silindiği anlamına gelmez; önemli güvenlik koşulu, uyuşmayan parmak iziyle o eski hash'in kullanılmamasıdır.
+
+4. DOSYA HASH HESAPLAMASI SIRASINDA DEĞİŞİRSE
+Yeni hash hesaplanırken dosyanın başlangıç ve bitiş metadata parmak izleri karşılaştırılır. Başlangıç ve bitiş parmak izleri farklıysa dosya tarama sırasında değişmiştir. Çeri bu hash'i güvenilir karar için kullanmaz, önbelleğe yazmaz, okuma/erişim hatası ve DOSYA DEĞİŞTİ bulgusu kaydeder. Dosya için güvenilir tehdit/temiz hükmü verilmez.
+Önbellek isabetinde de YARA incelemesi öncesi/sonrası dosyanın parmak izi tekrar kontrol edilir. Parmak izi değişmişse önbellek sonucu güvenilir kabul edilmez ve kapsam hatası kaydedilir.
+
+5. DOSYA OKUNAMAZSA
+Dosya okunamazsa hash doğrulaması tamamlanmış sayılmaz. Okuma/erişim hatası ve tarama kapsamı eksikliği raporlanır; dosya temiz olarak sınıflandırılmaz ve başarısız okuma üzerinden yeni bir SHA-256 önbellek kaydı oluşturulmaz.
+
+6. ÖNBELLEK GÜVENLİK KARARININ YERİNE GEÇMEZ
+Önbellek yalnızca aynı dosya ve aynı metadata parmak izi için daha önce hesaplanmış SHA-256 değerini tekrar kullanmaya yarayan bir hızlandırmadır. Tehdit kararı yine Çeri'nin geçerli/doğrulanmış tehdit hash kümeleriyle tam SHA-256 karşılaştırmasına dayanır. Önbellekte bulunmak tek başına dosyanın temiz olduğunu veya zararlı olduğunu göstermez.
+
+KAYNAK KOD
+CepKalkanAndroid PR #21:
+- CepKalkanAndroid/app/src/main/java/com/example/cepkalkan/ScanHashCache.kt
+- CepKalkanAndroid/app/src/main/java/com/example/cepkalkan/ScanPolicy.kt
+- CepKalkanAndroid/app/src/main/java/com/example/cepkalkan/DeviceStorageScanner.kt

@@ -1,0 +1,84 @@
+name: Update verified Android APK threat hashes
+
+on:
+  # Before PR #21 is merged, publish the feed from the tested Çeri branch.
+  # After merge, the daily schedule runs from main but keeps publishing to the
+  # same dedicated data-only branch consumed by the Android app.
+  push:
+    branches:
+      - fix/low-ram-scan-stability
+    paths:
+      - "scripts/build_android_apk_hash_feed.py"
+      - "scripts/test_android_apk_hash_feed.py"
+      - ".github/workflows/update-android-apk-threat-feed.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ceri-android-apk-threat-feed
+  cancel-in-progress: false
+
+jobs:
+  update-feed:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/fix/low-ram-scan-stability') ||
+      (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test APK feed generator
+        run: python -m unittest discover -s scripts -p "test_android_apk_hash_feed.py" -v
+
+      - name: Build fresh normalized MalwareBazaar APK hash feed
+        env:
+          MALWAREBAZAAR_AUTH_KEY: ${{ secrets.MALWAREBAZAAR_AUTH_KEY }}
+        run: |
+          python scripts/build_android_apk_hash_feed.py --output "$RUNNER_TEMP/android-apk-sha256.txt"
+
+      - name: Publish data-only feed branch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FEED_BRANCH="ceri-threat-feed"
+          FEED_FILE="threat-feed/android-apk-sha256.txt"
+          test -s "$RUNNER_TEMP/android-apk-sha256.txt"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin "$FEED_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "refs/heads/$FEED_BRANCH"
+            git switch --force-create "$FEED_BRANCH" FETCH_HEAD
+          else
+            git switch --orphan "$FEED_BRANCH"
+            git rm -rf -- . || true
+          fi
+
+          mkdir -p "$(dirname "$FEED_FILE")"
+          cp "$RUNNER_TEMP/android-apk-sha256.txt" "$FEED_FILE"
+          git add "$FEED_FILE"
+
+          if git diff --cached --quiet; then
+            echo "Verified Android APK threat feed is unchanged."
+            exit 0
+          fi
+
+          git commit -m "Publish verified Android APK threat feed"
+          git push origin "HEAD:refs/heads/$FEED_BRANCH"
+          echo "Verified APK hash feed published to $FEED_BRANCH/$FEED_FILE."

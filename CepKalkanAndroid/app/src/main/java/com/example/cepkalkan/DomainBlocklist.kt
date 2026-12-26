@@ -3,7 +3,6 @@ package com.example.cepkalkan
 import android.content.Context
 import java.io.File
 import java.net.IDN
-import java.net.URI
 import java.util.Locale
 
 internal object DomainBlocklist {

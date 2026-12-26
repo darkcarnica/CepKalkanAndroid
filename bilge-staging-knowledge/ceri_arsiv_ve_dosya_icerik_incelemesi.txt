@@ -1,0 +1,50 @@
+ÇERİ ARŞİV VE DOSYA İÇERİK İNCELEMESİ
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı, PR #21 üzerindeki mevcut YARA-X arşiv tarama davranışı.
+
+1. UZANTI DOSYA TÜRÜNÜN KANITI DEĞİLDİR
+
+Dosya adı uzantısı tek başına dosyanın gerçek biçimini veya zararlı olduğunu kanıtlamaz. Uzantı, tarama önceliği için bir ipucu olabilir. Dosyanın içeriği ve mümkün olduğunda dosya başlığı / magic byte bilgisi ayrıca incelenmelidir. Uzantı ile gerçek içerik uyuşmuyorsa bu durum gözden geçirme bulgusudur; tek başına zararlı yazılım hükmü değildir.
+
+Hızlı taramada uzantısı öncelikli listede olmayan dosyalarda bilinen başlık imzaları kontrol edilir. Çeri'nin mevcut başlık kontrolleri ELF, DEX, MZ, shebang, ZIP ve bazı OLE/Compound File biçimlerini tanıyabilir. Bu kontroller bütün dosya türlerini kapsamaz; tanınmayan bir biçimin temiz olduğu sonucu çıkarılamaz.
+
+2. YARA-X İLE İÇERİĞİ AÇILAN ARŞİVLER
+
+Mevcut Çeri 1.4.4 PR #21 YARA-X motoru ZIP tabanlı şu kapsayıcıları açıp okunabilir girdileri tarayabilir:
+- APK
+- APKS
+- XAPK
+- JAR
+- ZIP
+- AAR
+- AAB
+
+Arşivdeki .yar ve .yara kural kaynakları tarama politikasıdır; yüklenmiş kullanıcı içeriği gibi taranmaz. Diğer okunabilir arşiv girdileri geçici alana çıkarılarak incelenebilir. İç içe desteklenen arşivler de yinelemeli biçimde ele alınır.
+
+3. İÇ İÇE ARŞİV VE GÜVENLİK BÜTÇELERİ
+
+Çeri'nin mevcut YARA-X uygulamasında iç içe arşiv derinliği en fazla 4 seviyedir. Bir arşivden açılan toplam veri için 4 GiB güvenlik bütçesi vardır. Geçici depolamada ayrıca cihazın kullanılabilir boş alanı dikkate alınır ve yaklaşık 32 MiB boş alan korunur.
+
+Bu sınırlar ZIP bombası ve aşırı disk kullanımına karşı koruma sağlar. Derinlik veya genişletilmiş veri sınırına ulaşıldığında atlanan girdiler temiz kabul edilmez; rapor KISMİ KAPSAM olarak işaretlenir. Sonraki küçük girdiler için güvenli bütçe kaldıysa tarama devam edebilir.
+
+4. ŞİFRELİ, BOZUK VE OKUNAMAYAN ARŞİV GİRDİLERİ
+
+Şifreli, bozuk, açılamayan veya okunamayan arşiv girdileri tamamen incelenmiş sayılmaz. Çeri bu girdileri temiz kabul etmez. Rapor, okunamayan girdi sayısını, güvenli açma sınırına takılan öğeleri ve genişletme/derinlik sınırlarını kapsam uyarısı olarak gösterebilir.
+
+7Z, RAR, TAR, GZ, TGZ, XZ ve BZ2 gibi mevcut uygulamada iç girdileri açılmayan kapsayıcılar için ham kapsayıcı baytları taranabilir; ancak iç dosyaların ayrı ayrı tarandığı varsayılmamalıdır. Bu biçimler YARA-X açısından kısmi kapsam olarak değerlendirilir.
+
+5. BÜYÜK DOSYALAR VE DÜŞÜK KAYNAK PROFİLİ
+
+Mevcut Çeri kodunda normal cihazlarda arşiv dışı YARA-X aday dosya sınırı 256 MiB, düşük kaynak profilinde 64 MiB'dir. Bu sınırın üzerindeki arşiv dışı adaylarda YARA-X atlanabilir ve kapsam eksik olarak raporlanır. Bu durum SHA-256'nın da atlandığı anlamına gelmez: derin taramada erişilebilir dosyaların SHA-256 hesaplaması ayrı bir aşamadır ve YARA-X boyut sınırıyla aynı şey değildir.
+
+6. APK, APKS, XAPK VE SPLIT APK
+
+APK Android uygulama paketidir. APKS ve XAPK gibi biçimler birden fazla APK veya ek paket içeriği barındırabilir. Kurulu uygulamalarda base APK ve split APK kaynakları ayrı dosyalar olabilir. Çeri'nin mevcut politika kodunda split APK kaynakları hash/YARA incelemesine tabi tutulur; paket düzeyindeki manifest yetenek analizi yalnızca uygun koşullardaki base APK için yürütülür.
+
+Bir arşiv veya APK içinde SHA-256 değeri doğrulanmış tehdit kaydıyla tam eşleşen bir içerik bulunursa bu eşleşme, YARA eşleşmesinden bağımsız kanıt olarak ele alınır. Arşiv girdisinin eşleşmesi de yol ve girdi adıyla raporlanabilir.
+
+7. RAPORLAMA KURALI
+
+Arşiv açılamadı, şifreli, bozuk, desteklenmeyen biçimde, iç içe derinlik sınırını aştı, genişletme bütçesi aşıldı veya YARA-X boyut sınırı nedeniyle taranamadıysa bu dosya/arşiv temiz diye sunulmamalıdır. Kullanıcıya hangi kapsamın tamamlandığı ve hangi girdilerin doğrulanamadığı açıkça anlatılmalıdır.
+
+KAYNAK
+Çeri uygulama politikası: CepKalkanAndroid PR #21, YaraNativeEngine.kt, DeviceStorageScanner.kt ve FileSafety.kt.

@@ -9,11 +9,13 @@ import android.app.ActivityManager
 import android.os.Build
 import android.os.storage.StorageManager
 import android.os.SystemClock
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructStat
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Locale
@@ -23,6 +25,18 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+
+private const val DEVICE_SCAN_MAX_FINDINGS = 150
+private const val DEVICE_SCAN_MAX_COVERAGE_DIAGNOSTICS = 512
+
+private fun formatScanBytes(bytes: Long): String {
+    val safeBytes = bytes.coerceAtLeast(0L)
+    return when {
+        safeBytes < 1024L -> "$safeBytes bayt"
+        safeBytes < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", safeBytes / 1024.0)
+        else -> String.format(Locale.ROOT, "%.2f MB", safeBytes / (1024.0 * 1024.0))
+    }
+}
 
 enum class DeviceScanStage { COUNTING, SCANNING }
 
@@ -46,7 +60,26 @@ data class DeviceScanProgress(
     val appsTotal: Int,
     val workerCount: Int = 1,
     val hashBufferMb: Int = 2,
-    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT
+    val memoryBudgetPercent: Int = ScanTuning.MEMORY_BUDGET_PERCENT,
+    val apkPathsDiscovered: Int = 0,
+    val apkPathsProcessed: Int = 0,
+    val apkPathsSha256Verified: Int = 0,
+    val filesSha256Verified: Int = 0,
+    val yaraFilesScanned: Int = 0,
+    val yaraCacheHits: Int = 0,
+    val yaraFilesInProgress: Int = 0,
+    val yaraArchiveEntriesScanned: Int = 0,
+    val yaraBytesProcessed: Long = 0L
+)
+
+data class ConfirmedThreatFile(
+    val absolutePath: String,
+    val fileName: String,
+    val sha256: String,
+    val sizeBytes: Long,
+    val installedPackageName: String? = null,
+    val matchedSha256: String = sha256,
+    val matchedEntryName: String? = null
 )
 
 data class DeviceScanSummary(
@@ -82,75 +115,165 @@ data class DeviceScanSummary(
     val storeInstalledAppsSkipped: Int = 0,
     val preinstalledSystemApksHashed: Int = 0,
     val storeInstalledAppsHashed: Int = 0,
-    val verifiedSamsungUpdatedApksHashed: Int = 0
+    val verifiedSamsungUpdatedApksHashed: Int = 0,
+    val lowResourceProfile: Boolean = false,
+    val yaraCoverageIncompleteCount: Int = 0,
+    val directoryAccessErrors: Int = 0,
+    val accessDeniedErrors: Int = 0,
+    val ioReadErrors: Int = 0,
+    val changedFileErrors: Int = 0,
+    val otherReadErrors: Int = 0,
+    val quickExcludedDirectoryCount: Int = 0,
+    val quickExcludedDirectoryExamples: List<String> = emptyList(),
+    val installedApkPathsDiscovered: Int = 0,
+    val installedApkSourceErrors: Int = 0,
+    val installedApkSplitEnumerationErrors: Int = 0,
+    val coverageDiagnostics: List<String> = emptyList(),
+    val coverageDiagnosticsOmitted: Int = 0,
+    val confirmedThreats: List<ConfirmedThreatFile> = emptyList(),
+    val appsProcessed: Int = 0,
+    val apkPathsProcessed: Int = 0,
+    val yaraFilesScanned: Int = 0,
+    val yaraCacheHits: Int = 0,
+    val yaraArchiveEntriesScanned: Int = 0,
+    val yaraBytesProcessed: Long = 0L
 ) {
     val isPartial: Boolean
-        get() = cancelled || !storageInventoryComplete
+        get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
+            yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0 ||
+            filesSkippedQuick > 0 || systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0 ||
+            quickExcludedDirectoryCount > 0
 
     fun report(): String = buildString {
-        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (storageInventoryComplete) "Erişilebilir depolama taraması tamamlandı" else "Tarama tamamlanamadı; bazı alanlara erişilemedi")
+        appendLine(if (cancelled) "Tarama kullanıcı tarafından durduruldu" else if (isPartial) "Tarama tamamlandı; kapsamın bir bölümü doğrulanamadı" else "Erişilebilir depolama taraması tamamlandı")
+        appendLine("Tarama türü: " + if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN")
+        appendLine("Not: Dosya ve veri sayaçları bu modda gerçekten dolaşılan depolama kapsamını gösterir.")
         appendLine("Yüklü uygulama: $appsSeen")
-        appendLine("SHA-256 kontrol edilen kurulu uygulama APK kaynağı/split (önbellek dahil): $appsHashed")
-        appendLine("Fabrika/sistem uygulamalarına ait APK kaynağı veya split sayısı: $preinstalledSystemApks")
-        appendLine("Derin taramada SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
-        appendLine("Google Play / Samsung Galaxy Store üzerinden kurulan uygulamalar hızlı modda atlandı: $storeInstalledAppsSkipped")
-        appendLine("Derin taramada SHA-256 + APK analizi yapılan mağaza kaynaklı APK/split: $storeInstalledAppsHashed")
-        appendLine("SHA-256 + YARA-X kontrol edilen Samsung Update Center ve doğrulanmış Samsung imzalı APK/split: $verifiedSamsungUpdatedApksHashed")
-        appendLine("Fabrika/sistem ve doğrulanmış Samsung güncelleme APK'larında yalnızca izin beyanına dayalı APK risk kararı verilmez; hash ve YARA-X kontrolü sürer.")
-        appendLine("Mağaza kaynağı veya Samsung imzası temiz garantisi değildir; bilinen zararlı SHA-256 eşleşmesi tüm kaynaklarda tehdit sayılır.")
-        if (systemApksSkippedQuick > 0) {
-            appendLine("Kurulu sistem uygulaması APK kaynağı hızlı modda yeniden hash edilmedi: $systemApksSkippedQuick")
-        }
-        appendLine("Tarama türü: " + (if (mode == DeviceScanMode.QUICK) "HIZLI" else "DERİN"))
+        appendLine("Uygulama envanterinden geçirilen paket: $appsProcessed/$appsSeen")
+        appendLine("İşleme alınan kurulu APK kaynak/split yolu: $apkPathsProcessed/$installedApkPathsDiscovered")
         appendLine("Depolamada bulunan dosya: $filesSeen")
-        appendLine("Depolamadaki SHA-256 doğrulanan dosya (önbellek dahil): $filesHashed")
-        appendLine("Kurulu uygulama APK kaynak/split SHA-256 doğrulaması (önbellek dahil): $appsHashed")
-        appendLine("Toplam SHA-256 doğrulaması (depolama + uygulama APK kaynakları): ${filesHashed + appsHashed}")
-        if (mode == DeviceScanMode.QUICK) {
-            appendLine("Hızlı modda tam içerik hash'i atlanan dosya: $filesSkippedQuick")
-            appendLine("Hızlı mod; indirilenler, belgeler, APK paketleri ve çalıştırılabilir dosyalara öncelik verir. Fotoğraf/video/müzik dosyalarının tamamını tam içerik hash'ine tabi tutmaz.")
-        } else {
-            appendLine("Derin mod; Android tarafından erişime açılan depolama dosyalarını ve kurulu uygulama APK kaynaklarını tam SHA-256 ile kontrol eder.")
-        }
-        appendLine("Önceki taramadan güvenle doğrulanan dosya: $cacheHits")
-        appendLine("Keşfedilen dosyaların toplam boyutu: ${discoveredBytes / (1024L * 1024L)} MB")
-        appendLine("SHA-256/başlık için bu taramada okunan veri: ${contentBytesRead / (1024L * 1024L)} MB")
-        appendLine("Not: YARA-X'in bellek eşlemeli APK/arşiv taramaları bu bayt sayacına dahil değildir.")
+        appendLine("SHA-256 doğrulanan depolama dosyası: $filesHashed")
+        appendLine("SHA-256 doğrulanan kurulu APK kaynağı/split: $appsHashed")
+        appendLine("Sistem APK kaynağı/split toplamı: $preinstalledSystemApks")
+        appendLine("Hızlı modda atlanan önceden yüklenmiş sistem uygulaması (paket): $systemApksSkippedQuick")
+        appendLine("Hızlı modda güvenilir mağaza kaynağı nedeniyle atlanan uygulama: $storeInstalledAppsSkipped")
+        appendLine("SHA-256 + YARA-X kontrol edilen sistem APK kaynağı/split: $preinstalledSystemApksHashed")
+        appendLine("SHA-256 kontrol edilen mağaza kaynaklı APK/split: $storeInstalledAppsHashed")
+        appendLine("Doğrulanmış Samsung güncellemesi APK kaynak/split kontrolü: $verifiedSamsungUpdatedApksHashed")
+        appendLine("Mağaza kaynağı veya Samsung imzası temiz garantisi değildir; bilinen zararlı SHA-256 eşleşmesi tüm kaynaklarda tehdit sayılır.")
+        appendLine("Keşfedilen kurulu APK kaynak/split yolu: $installedApkPathsDiscovered")
+        appendLine("Eksik/okunamayan kurulu APK ana kaynağı: $installedApkSourceErrors")
+        appendLine("Split APK listesi alınamayan uygulama: $installedApkSplitEnumerationErrors")
+        appendLine("Toplam SHA-256 doğrulaması: ${filesHashed + appsHashed}")
+        appendLine("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): $cacheHits")
+        appendLine("Tarama kapsamında keşfedilen veri: ${discoveredBytes / (1024L * 1024L)} MB")
+        appendLine("Bu taramada SHA-256/başlık kontrolü için okunan veri: ${formatScanBytes(contentBytesRead)}")
+        appendLine("Not: YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir.")
         appendLine("Bilinen tehdit eşleşmesi: $matches")
         appendLine("YARA-X: " + YaraNativeEngine.status())
-        appendLine("APK otomatik sınıflandırma (kurulu kaynaklar ve depolamadaki APK'lar): $apkThreats tehdit, $apkSuspicious yüksek risk sinyali, $apkReview inceleme önerisi, $apkNoKnownThreat bilinen tehdit bulunamadı, $apkUnverified doğrulanamadı")
-        appendLine("APK dosya adı veya uzantısı nedeniyle tek başına tehdit sayılmaz.")
-        appendLine("Dosya uzantısı/içerik inceleme bulgusu: $reviewExtensions")
-        appendLine("YARA kural eşleşmesi (tek tek kural sonucu): $yaraRuleMatches")
-        appendLine("YARA tarama hatası: $yaraScanErrors")
-        appendLine("Okuma/erişim hatası: $readErrors")
+        appendLine("YARA-X tarama hatası: $yaraScanErrors")
+        appendLine("YARA-X yeni dosya tarama çağrısı: $yaraFilesScanned")
+        appendLine("YARA-X önbelleğinden yeniden kullanılan ham sonuç: $yaraCacheHits")
+        appendLine("YARA-X arşiv girdisi incelenen: $yaraArchiveEntriesScanned")
+        appendLine("YARA-X dosya/arşiv içeriğinde işlenen veri: ${formatScanBytes(yaraBytesProcessed)}")
+        appendLine("Toplam dosya/metadata hatası: $readErrors")
+        appendLine("İzin reddi: $accessDeniedErrors")
+        appendLine("G/Ç (I/O) hatası: $ioReadErrors")
+        appendLine("Tarama sırasında değişen dosya: $changedFileErrors")
+        appendLine("Diğer sınıflandırılmış okuma hatası: $otherReadErrors")
+        appendLine("Klasör dolaşımı/erişim hatası: $directoryAccessErrors")
+        appendLine("Not: İzin/G/Ç/değişen/diğer sayaçları toplam dosya/metadata hata sayacının alt sınıflandırmalarıdır. Klasör erişim sayacı aynı olayı ayrıca sayabilir; bu sayaçları toplayarak benzersiz hata sayısı elde etmeyin.")
+        appendLine("Not: YARA-X hata sayısı ile kısmi kapsam sayısı aynı dosya için birlikte artabilir; bu iki sayacın toplamı benzersiz dosya sayısı değildir.")
+        if (findings.size >= DEVICE_SCAN_MAX_FINDINGS) appendLine("Not: Ayrıntı listesi için $DEVICE_SCAN_MAX_FINDINGS kayıtlık üst sınır kullanılır; sayaçlar toplamı gösterir.")
         appendLine("Geçen süre: ${elapsedMillis / 1000L} saniye")
-        appendLine("SHA-256 tarama işçisi: $workerCount")
-        appendLine("Her işçinin okuma tamponu: $hashBufferMb MB")
-        appendLine("Tarama RAM çalışma bütçesi üst sınırı: %$memoryBudgetPercent (bellek zorla tahsis edilmez)")
-        appendLine("Tespit edilen depolama birimleri: ${storageVolumes.size}")
-        storageVolumes.forEach { appendLine(" - $it") }
-        if (!storageInventoryComplete) appendLine("Erişilebilir dosya ağacının tamamı bu oturumda dolaşılamadı.")
-        if (findings.isNotEmpty()) {
+        if (mode == DeviceScanMode.QUICK && quickExcludedDirectoryCount > 0) {
+            appendLine("Hızlı modda alt içeriği dolaşılmayan medya klasörü: $quickExcludedDirectoryCount")
+            appendLine("KAPSAM UYARISI: Hızlı mod medya klasörlerinin altındaki dosyaları saymadı veya incelemedi; tam depolama kapsamı için DERİN tarama gerekir.")
+            quickExcludedDirectoryExamples.take(8).forEach { appendLine("Hızlı modda atlanan klasör: $it") }
+        }
+        if (mode == DeviceScanMode.QUICK && filesSkippedQuick > 0) {
+            appendLine("Hızlı modda tam içerik kontrolü yapılmayan sıradan dosya: $filesSkippedQuick")
+            appendLine("KAPSAM UYARISI: Hızlı modda içerik kontrolü atlanan dosyalar temiz kabul edilmedi.")
+        }
+        if (mode == DeviceScanMode.QUICK && (systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0)) {
+            appendLine("KAPSAM UYARISI: Hızlı modda APK içeriği/hash kontrolü atlanan uygulama paketleri temiz kabul edilmedi.")
+        }
+        if (yaraCoverageIncompleteCount > 0) {
+            appendLine("KAPSAM UYARISI: $yaraCoverageIncompleteCount dosya/arşiv YARA-X tarafından bütünüyle incelenemedi. Bu öğeler temiz kabul edilmedi.")
+        }
+        if (!storageInventoryComplete) {
+            appendLine("KAPSAM UYARISI: Android'in erişime açtığı dosya ağacının tamamı dolaşılamadı. Tarama temiz olarak değerlendirilmemelidir.")
+        }
+        if (readErrors > 0 || yaraScanErrors > 0) {
+            appendLine("KAPSAM UYARISI: Okunamayan veya analiz edilemeyen içerik var. Bu içerikler temiz kabul edilmedi.")
+        }
+        if (lowResourceProfile) {
+            appendLine("Düşük kaynak profili etkin; işlemci ve bellek güvenliği için dinamik kaynak yönetimi kullanıldı.")
+        }
+        val threats = confirmedThreats.distinctBy { Triple(it.absolutePath, it.matchedSha256, it.matchedEntryName) }
+        if (threats.isNotEmpty()) {
             appendLine()
-            appendLine("BULGULAR")
-            findings.forEach { appendLine(it) }
+            appendLine("DOĞRULANMIŞ TEHDİTLER")
+            threats.forEach { threat ->
+                appendLine("TEHDİT: ${threat.fileName}${threat.matchedEntryName?.let { "!/$it" } ?: ""} · ${threat.sizeBytes} bayt · eşleşen SHA-256 ${threat.matchedSha256}")
+                appendLine("Konum: ${threat.absolutePath}")
+            }
+        } else if (isPartial) {
+            appendLine("KAPSAM SINIRLI: Erişilebilen ve analiz edilebilen içerikte doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı; okunamayan, atlanan veya kısmi analizli içerik temiz kabul edilmedi.")
+        } else {
+            appendLine("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı.")
         }
         appendLine()
-        appendLine("TARAMA KAPSAMI: Dahili depolama, bağlı SD kart/USB depolama ve Android’in listelemeye izin verdiği yüklü uygulama APK’ları. Android/data, Android/obb ve diğer uygulamaların özel verileri kapsam dışıdır. Hızlı mod fotoğraf, video, ses ve sıradan veri dosyalarının tamamını okumaz; bunlardaki hash tabanlı tehdit eşleşmeleri gözden kaçabilir. En kapsamlı kontrol için Derin Tarama kullanılmalıdır. Değişmeyen dosyaların SHA-256 sonuçları kalıcı SQLite önbelleğinde saklanır.")
+        appendLine("Not: Temiz dosyalar, sıradan izinler ve düşük güvenli YARA eşleşmeleri ana kullanıcı raporunda gösterilmez. Şifreli, bozuk, desteklenmeyen veya erişilemeyen içerik varsa tarama kapsamı kısmi kabul edilir.")
+        val legacyCoverageDetails = findings.filter {
+            it.startsWith("YARA-X KAPSAM NOTU:") ||
+                it.startsWith("YARA-X TARAMA HATASI:") ||
+                it.startsWith("ERİŞİM HATASI:") ||
+                it.startsWith("KLASÖR TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("GİRDİ TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU:") ||
+                it.startsWith("BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ:") ||
+                it.startsWith("SEMBOLİK BAĞLANTI") ||
+                it.startsWith("KLASÖR DOLAŞIM HATASI:") ||
+                it.startsWith("GİRDİ METADATA HATASI:") ||
+                it.startsWith("DOSYA/KLASÖR YOLU GÜVENLİK SINIRI:")
+        }
+        val coverageDetails = (coverageDiagnostics + legacyCoverageDetails).distinct()
+        if (coverageDetails.isNotEmpty() || coverageDiagnosticsOmitted > 0) {
+            appendLine()
+            appendLine("KAPSAM TANILAMA AYRINTILARI")
+            coverageDetails.forEach { appendLine(it) }
+            if (coverageDiagnosticsOmitted > 0) {
+                appendLine("Bellek sınırı nedeniyle kaydedilemeyen kapsam tanılama ayrıntısı: $coverageDiagnosticsOmitted")
+            }
+        }
+        appendLine("Kapsam: Android'in erişime açtığı dahili/harici ortak depolama ve görünür kurulu APK kaynakları. Diğer uygulamaların özel verileri ve Android'in koruduğu alanlar kapsam dışıdır.")
     }
 }
 
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
     private const val HEADER_BUFFER_SIZE = 16
-    private const val MAX_FINDINGS = 150
+    private const val MAX_FINDINGS = DEVICE_SCAN_MAX_FINDINGS
 
 
     private val reviewExtensions = setOf(".apks", ".xapk", ".dex", ".jar", ".sh", ".js", ".exe", ".bat", ".ps1", ".so", ".bin", ".zip", ".rar", ".7z")
     private val hexChars = "0123456789abcdef".toCharArray()
 
-    private data class HashOutcome(val hash: String?, val complete: Boolean, val bytesRead: Long, val executableHeader: Boolean, val yaraResult: YaraScanResult = YaraScanResult(emptyList()))
+    private data class HashOutcome(
+        val hash: String?,
+        val complete: Boolean,
+        val bytesRead: Long,
+        val executableHeader: Boolean,
+        val yaraResult: YaraScanResult = YaraScanResult(emptyList()),
+        val yaraCachePayload: YaraScanResult? = null,
+        val yaraCacheHit: Boolean = false
+    )
+    private data class YaraWorkOutcome(
+        val result: YaraScanResult,
+        val rawCachePayload: YaraScanResult? = null,
+        val cacheHit: Boolean = false
+    )
     private data class HashWorkerResources(
         val digest: MessageDigest,
         val buffer: ByteArray,
@@ -168,13 +291,38 @@ object DeviceStorageScanner {
         onProgress: (DeviceScanProgress) -> Unit = {}
     ): DeviceScanSummary {
         val startedAt = SystemClock.elapsedRealtime()
-        val knownHashes = ThreatHashStore.load(context.filesDir)
+        val knownHashes = ThreatHashStore.loadForThreatDetection(context.filesDir)
         val cache = ScanHashCache(context)
+        val yaraRulesFingerprint = YaraNativeEngine.ruleSetFingerprint(context)
+        val yaraEngineVersion = YaraNativeEngine.CACHE_ENGINE_VERSION
+        val knownHashFingerprint = MessageDigest.getInstance("SHA-256").run {
+            knownHashes.sorted().forEach { value ->
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                update(bytes.size.toString().toByteArray(Charsets.UTF_8))
+                update(0.toByte())
+                update(bytes)
+                update(0.toByte())
+            }
+            digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
         val visitedDirectories = HashSet<String>()
+        var quickExcludedDirectoryCount = 0
+        val quickExcludedDirectoryExamples = linkedSetOf<String>()
         val findings = mutableListOf<String>()
-        val yaraEngineReady = YaraNativeEngine.initialize(context)
+        val coverageDiagnostics = mutableListOf<String>()
+        var coverageDiagnosticsOmitted = 0
 
         val filesSeen = AtomicInteger(0)
+        val filesSha256Verified = AtomicInteger(0)
+        val installedApkSha256Verified = AtomicInteger(0)
+        val appsProcessed = AtomicInteger(0)
+        val apkPathsDiscoveredProgress = AtomicInteger(0)
+        val apkPathsProcessed = AtomicInteger(0)
+        val yaraFilesScanned = AtomicInteger(0)
+        val yaraCacheHits = AtomicInteger(0)
+        val yaraFilesInProgress = AtomicInteger(0)
+        val yaraArchiveEntriesScanned = AtomicInteger(0)
+        val yaraBytesProcessed = AtomicLong(0L)
         var filesHashed = 0
         var filesSkippedQuick = 0
         var appsSeen = 0
@@ -195,6 +343,8 @@ object DeviceStorageScanner {
         var review = 0
         var yaraRuleMatches = 0
         var yaraScanErrors = 0
+        var yaraCoverageIncompleteCount = 0
+        val confirmedThreats = mutableListOf<ConfirmedThreatFile>()
         var readErrors = 0
         val contentBytesRead = AtomicLong(0L)
         var discoveredBytes = 0L
@@ -216,6 +366,10 @@ object DeviceStorageScanner {
         runCatching { activityManager.getMemoryInfo(memorySnapshot) }
         val totalRamBytes = memorySnapshot.totalMem.coerceAtLeast(1L)
         val availableRamBytes = memorySnapshot.availMem.coerceAtLeast(1L)
+        val lowResourceDevice = ScanTuning.isLowResourceDevice(
+            totalRamBytes = totalRamBytes,
+            lowRamDevice = activityManager.isLowRamDevice
+        )
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
@@ -229,7 +383,8 @@ object DeviceStorageScanner {
             availableRamBytes = availableRamBytes,
             lowMemory = memorySnapshot.lowMemory,
             thermalStatus = thermalStatus,
-            powerSaveMode = powerSaveMode
+            powerSaveMode = powerSaveMode,
+            lowRamDevice = lowResourceDevice
         )
         // Dynamically devote a substantial share of currently available RAM to
         // reusable buffers, divided across active workers. The OS retains priority.
@@ -237,7 +392,9 @@ object DeviceStorageScanner {
         val availableRamBudget = availableRamBytes * 2L / 3L
         val scanMemoryBudgetBytes = minOf(totalRamBudget, availableRamBudget)
         val activeWorkerCount = AtomicInteger(initialWorkerCount)
-        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(scanMemoryBudgetBytes, initialWorkerCount)
+        val hashBufferSizeBytes = ScanTuning.hashBufferSizeBytes(
+            scanMemoryBudgetBytes, initialWorkerCount, lowResourceDevice
+        )
         val hashBufferMb = hashBufferSizeBytes / (1024 * 1024)
         // Allocate each large buffer once per worker thread and reuse it for all files.
         val hashWorkerResources = ThreadLocal.withInitial {
@@ -246,28 +403,99 @@ object DeviceStorageScanner {
                 ByteArray(hashBufferSizeBytes)
             )
         }
+        val hashThreadFactory = java.util.concurrent.ThreadFactory { task ->
+            Thread({
+                if (lowResourceDevice) {
+                    // Keep long-running hashing/YARA work below the UI and interactive app threads.
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                }
+                task.run()
+            }, if (lowResourceDevice) "Ceri-LowRam-Scan" else "Ceri-Scan")
+        }
         val hashExecutor = ThreadPoolExecutor(
-            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
+            initialWorkerCount, initialWorkerCount, 30L, TimeUnit.SECONDS,
+            LinkedBlockingQueue(), hashThreadFactory
         )
         val progressLock = Any()
         var lastTuningAt = startedAt
         var cancelled = false
         var storageInventoryComplete = false
-        var inventoryHadErrors = false
+        var directoryTraversalIncomplete = false
+        var directoryAccessErrors = 0
+        var accessDeniedErrors = 0
+        var ioReadErrors = 0
+        var changedFileErrors = 0
+        var otherReadErrors = 0
+        var installedApkPathsDiscovered = 0
+        var installedApkSourceErrors = 0
+        var installedApkSplitEnumerationErrors = 0
 
         fun elapsed(): Long = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
         fun addFinding(value: String) {
             if (findings.size < MAX_FINDINGS) findings.add(value)
         }
-        fun recordYaraResult(file: File, result: YaraScanResult) {
+        fun addCoverageDiagnostic(value: String) {
+            if (value.isBlank() || coverageDiagnostics.contains(value)) return
+            if (coverageDiagnostics.size < DEVICE_SCAN_MAX_COVERAGE_DIAGNOSTICS) {
+                coverageDiagnostics.add(value)
+            } else {
+                coverageDiagnosticsOmitted++
+            }
+        }
+        fun recordReadError(error: Throwable? = null, fileChanged: Boolean = false) {
+            readErrors++
+            if (fileChanged) {
+                changedFileErrors++
+                return
+            }
+            var cause = error
+            while (cause?.cause != null && cause.cause !== cause) cause = cause.cause
+            when (cause) {
+                is SecurityException -> accessDeniedErrors++
+                is ErrnoException -> when (cause.errno) {
+                    OsConstants.EACCES, OsConstants.EPERM -> accessDeniedErrors++
+                    OsConstants.EIO -> ioReadErrors++
+                    OsConstants.ENOENT, OsConstants.ENOTDIR -> changedFileErrors++
+                    else -> otherReadErrors++
+                }
+                is IOException -> ioReadErrors++
+                else -> otherReadErrors++
+            }
+        }
+        fun isTransientMissingEntryError(error: Throwable?): Boolean {
+            var cause = error
+            while (cause?.cause != null && cause.cause !== cause) cause = cause.cause
+            return cause is ErrnoException &&
+                (cause.errno == OsConstants.ENOENT || cause.errno == OsConstants.ENOTDIR)
+        }
+        fun recordYaraResult(file: File, result: YaraScanResult, containerHash: String? = null, installedPackageName: String? = null) {
+            if (result.coverageIncomplete) yaraCoverageIncompleteCount++
+            if (containerHash != null) result.knownHashMatches.forEach { embedded ->
+                matches++
+                if (confirmedThreats.none { it.absolutePath == file.absolutePath && it.matchedSha256 == embedded.sha256 }) {
+                    confirmedThreats += ConfirmedThreatFile(
+                        absolutePath = file.absolutePath,
+                        fileName = file.name,
+                        sha256 = containerHash,
+                        sizeBytes = file.length(),
+                        installedPackageName = installedPackageName,
+                        matchedSha256 = embedded.sha256,
+                        matchedEntryName = embedded.entryName
+                    )
+                }
+                addFinding("TEHDİT TESPİT EDİLDİ: ${file.name}!/${embedded.entryName} — arşiv içeriği SHA-256 bilinen zararlı göstergeyle eşleşti.")
+            }
             result.skippedReason?.let { reason ->
-                addFinding("YARA-X KAPSAM NOTU: " + file.name.take(120) + " — " + reason)
+                val detail = "YARA-X KAPSAM NOTU: ${file.name} (${file.absolutePath.take(240)}) — $reason"
+                addCoverageDiagnostic(detail)
+                addFinding(detail)
             }
             result.error?.takeIf { it.isNotBlank() }?.let { error ->
                 yaraScanErrors++
-                addFinding("YARA-X TARAMA HATASI: " + file.name.take(120) +
-                    " | Hata: " + error.take(240) +
-                    ". Bu dosya için YARA sonucu doğrulanamadı.")
+                val detail = "YARA-X TARAMA HATASI: ${file.name} (${file.absolutePath.take(240)}) | Hata: " +
+                    error.take(240) + ". Bu dosya için YARA sonucu doğrulanamadı."
+                addCoverageDiagnostic(detail)
+                addFinding(detail)
             }
             result.matches.filterNot { it.severity.equals("test", ignoreCase = true) }.forEach { match ->
                 yaraRuleMatches++
@@ -275,9 +503,6 @@ object DeviceStorageScanner {
                     " | Seviye: " + match.severity + (match.sourceName?.let { " | İçerik: " + it } ?: "") +
                     ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
             }
-        }
-        if (!yaraEngineReady) {
-            addFinding("YARA-X etkinleştirilemedi: " + YaraNativeEngine.status())
         }
         fun countDiscovered(size: Long) {
             if (size > 0L) discoveredBytes = safeAdd(discoveredBytes, size)
@@ -301,7 +526,8 @@ object DeviceStorageScanner {
                         availableRamBytes = liveMemory.availMem.coerceAtLeast(0L),
                         lowMemory = liveMemory.lowMemory,
                         thermalStatus = liveThermal,
-                        powerSaveMode = livePowerSave
+                        powerSaveMode = livePowerSave,
+                        lowRamDevice = lowResourceDevice
                     )
                     val previousWorkers = activeWorkerCount.get()
                     if (tunedWorkers > previousWorkers) {
@@ -351,11 +577,20 @@ object DeviceStorageScanner {
                         cpuCores = cpuCores,
                         etaMillis = null,
                         elapsedMillis = spent,
-                        appsDone = appsHashed,
+                        appsDone = appsProcessed.get(),
                         appsTotal = appsSeen,
                         workerCount = activeWorkerCount.get(),
                         hashBufferMb = hashBufferMb,
-                        memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT
+                        memoryBudgetPercent = ScanTuning.MEMORY_BUDGET_PERCENT,
+                        apkPathsDiscovered = apkPathsDiscoveredProgress.get(),
+                        apkPathsProcessed = apkPathsProcessed.get(),
+                        apkPathsSha256Verified = installedApkSha256Verified.get(),
+                        filesSha256Verified = filesSha256Verified.get(),
+                        yaraFilesScanned = yaraFilesScanned.get(),
+                        yaraCacheHits = yaraCacheHits.get(),
+                        yaraFilesInProgress = yaraFilesInProgress.get(),
+                        yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
+                        yaraBytesProcessed = yaraBytesProcessed.get()
                     )
                 )
             }
@@ -374,7 +609,12 @@ object DeviceStorageScanner {
             } else {
                 stat.st_mtime * 1000L
             }
-            return "${stat.st_size}|$modifiedMillis|${stat.st_ino}|${stat.st_ctime}"
+            // Include filesystem identity and allocation metadata as additional change signals.
+            // Android 8 exposes second-resolution timestamps; the 24-hour full re-hash
+            // policy limits how long an unchanged metadata fingerprint can be trusted.
+            return "${stat.st_dev}|${stat.st_ino}|${stat.st_mode}|${stat.st_nlink}|" +
+                "${stat.st_uid}|${stat.st_gid}|${stat.st_rdev}|${stat.st_size}|" +
+                "$modifiedMillis|${stat.st_ctime}|${stat.st_blocks}"
         }
         // Tek tamponu tarama boyunca yeniden kullan: her dosyada bellek ayırma
         // ve ikinci BufferedInputStream tamponu oluşturma maliyetini önler.
@@ -395,8 +635,110 @@ object DeviceStorageScanner {
         }
 
 
-        fun fullHash(file: File): HashOutcome {
-            // Digest and 16 MiB buffer are private to this worker and reused for each file.
+        fun scanYara(
+            file: File,
+            sha256: String,
+            pathKey: String,
+            fingerprint: String,
+            installedPackageName: String?
+        ): YaraWorkOutcome {
+            if (!YaraNativeEngine.isCandidate(file)) {
+                return YaraWorkOutcome(YaraScanResult(emptyList()))
+            }
+            val packageContext = YaraNativeEngine.cachePolicyContext(
+                installedPackageName,
+                lowResourceQuickMode = lowResourceDevice && mode == DeviceScanMode.QUICK
+            )
+            val cachedRaw = if (yaraRulesFingerprint != null) {
+                cache.getYaraResult(
+                    pathKey = pathKey,
+                    fingerprint = fingerprint,
+                    sha256 = sha256,
+                    rulesFingerprint = yaraRulesFingerprint,
+                    engineVersion = yaraEngineVersion,
+                    knownHashFingerprint = knownHashFingerprint,
+                    packageContext = packageContext
+                )
+            } else null
+
+            if (cachedRaw != null) {
+                yaraCacheHits.incrementAndGet()
+                return YaraWorkOutcome(
+                    result = YaraNativeEngine.scanFile(
+                        context, file, sha256,
+                        lowResourceMode = lowResourceDevice,
+                        quickMode = mode == DeviceScanMode.QUICK,
+                        installedPackageName = installedPackageName,
+                        knownHashes = knownHashes,
+                        cachedRawResult = cachedRaw
+                    ),
+                    cacheHit = true
+                ).also { publish() }
+            }
+
+            yaraFilesInProgress.incrementAndGet()
+            publish(force = true)
+            var rawCachePayload: YaraScanResult? = null
+            var previousEntries = 0
+            var previousBytes = 0L
+            val result = try {
+                YaraNativeEngine.scanFile(
+                    context, file, sha256,
+                    lowResourceMode = lowResourceDevice,
+                    quickMode = mode == DeviceScanMode.QUICK,
+                    installedPackageName = installedPackageName,
+                    knownHashes = knownHashes,
+                    onRawResult = { rawCachePayload = it },
+                    onProgress = { yaraProgress ->
+                        val entryDelta = (yaraProgress.scannedEntries - previousEntries).coerceAtLeast(0)
+                        val byteDelta = (yaraProgress.processedBytes - previousBytes).coerceAtLeast(0L)
+                        if (entryDelta > 0) yaraArchiveEntriesScanned.addAndGet(entryDelta)
+                        if (byteDelta > 0L) yaraBytesProcessed.addAndGet(byteDelta)
+                        previousEntries = yaraProgress.scannedEntries
+                        previousBytes = yaraProgress.processedBytes
+                        publish()
+                    }
+                )
+            } finally {
+                yaraFilesInProgress.decrementAndGet()
+                yaraFilesScanned.incrementAndGet()
+                publish(force = true)
+            }
+            return YaraWorkOutcome(result, rawCachePayload, false)
+        }
+
+        fun persistYaraCache(
+            sha256: String,
+            pathKey: String,
+            fingerprint: String,
+            installedPackageName: String?,
+            outcome: YaraWorkOutcome
+        ) {
+            val raw = outcome.rawCachePayload ?: return
+            val rulesFingerprint = yaraRulesFingerprint ?: return
+            if (outcome.cacheHit) return
+            cache.putYaraResult(
+                pathKey = pathKey,
+                fingerprint = fingerprint,
+                sha256 = sha256,
+                rulesFingerprint = rulesFingerprint,
+                engineVersion = yaraEngineVersion,
+                knownHashFingerprint = knownHashFingerprint,
+                packageContext = YaraNativeEngine.cachePolicyContext(
+                    installedPackageName,
+                    lowResourceQuickMode = lowResourceDevice && mode == DeviceScanMode.QUICK
+                ),
+                result = raw
+            )
+        }
+
+        fun fullHash(
+            file: File,
+            pathKey: String,
+            beforeFingerprint: String,
+            installedPackageName: String? = null
+        ): HashOutcome {
+            // Digest and the device-profile-sized buffer are private to this worker and reused for each file.
             val resources = hashWorkerResources.get()
             val contentDigest = resources.digest.apply { reset() }
             val hashBuffer = resources.buffer
@@ -425,17 +767,17 @@ object DeviceStorageScanner {
                 }
             }
             val hash = if (complete) toHex(contentDigest.digest()) else null
-            val yaraResult = if (complete && YaraNativeEngine.isCandidate(file)) {
-                YaraNativeEngine.scanFile(context, file, hash)
-            } else {
-                YaraScanResult(emptyList())
-            }
+            val yaraOutcome = if (complete) {
+                scanYara(file, hash!!, pathKey, beforeFingerprint, installedPackageName)
+            } else null
             return HashOutcome(
                 hash,
                 complete,
                 countRead,
                 complete && isExecutableHeader(prefix, prefixCount),
-                yaraResult
+                yaraOutcome?.result ?: YaraScanResult(emptyList()),
+                yaraOutcome?.rawCachePayload,
+                yaraOutcome?.cacheHit ?: false
             )
         }
         fun recordVerdict(
@@ -443,13 +785,17 @@ object DeviceStorageScanner {
             hash: String,
             isApk: Boolean,
             preinstalledSystemApk: Boolean,
-            skipCapabilityAnalysis: Boolean
+            skipCapabilityAnalysis: Boolean,
+            installedPackageName: String? = null
         ) {
-            if (hash in knownHashes) {
+            if (KnownThreatHashPolicy.matches(hash, knownHashes)) {
                 matches++
                 if (isApk) apkThreats++
                 val target = if (preinstalledSystemApk) "önceden yüklenmiş sistem APK'sı" else file.name.take(160)
                 addFinding("TEHDİT TESPİT EDİLDİ: $target — SHA-256 bilinen zararlı göstergeyle eşleşti.")
+                if (confirmedThreats.none { it.absolutePath == file.absolutePath && it.sha256 == hash }) {
+                    confirmedThreats += ConfirmedThreatFile(file.absolutePath, file.name, hash, file.length(), installedPackageName)
+                }
                 return
             }
             if (!isApk || skipCapabilityAnalysis) return
@@ -488,6 +834,7 @@ object DeviceStorageScanner {
             val installedApk: Boolean,
             val extension: String,
             val isApk: Boolean,
+            val installedPackageName: String?,
             val preinstalledSystemApk: Boolean,
             val trustedStoreInstalledApp: Boolean,
             val verifiedSamsungUpdatedApp: Boolean,
@@ -503,22 +850,29 @@ object DeviceStorageScanner {
                 val outcome = pending.future.get()
                 if (!outcome.complete) {
                     if (isCancelled()) cancelled = true else {
-                        readErrors++
-                        inventoryHadErrors = true
+                        recordReadError()
                     }
                     return
                 }
                 val hash = outcome.hash ?: return
-                val afterFingerprint = try {
-                    fileFingerprint(Os.stat(pending.file.absolutePath))
-                } catch (_: Exception) { null }
-                if (afterFingerprint == null || pending.beforeFingerprint != afterFingerprint) {
-                    readErrors++
-                    inventoryHadErrors = true
+                val afterStat = try {
+                    Os.stat(pending.file.absolutePath)
+                } catch (error: Exception) {
+                    recordReadError(error)
+                    addFinding("APK/DOSYA METADATA DOĞRULANAMADI: ${pending.file.name.take(120)} — hash sonrası dosya metadata bilgisi okunamadı.")
+                    return
+                }
+                val afterFingerprint = fileFingerprint(afterStat)
+                if (pending.beforeFingerprint != afterFingerprint) {
+                    recordReadError(fileChanged = true)
                     addFinding("DOSYA DEĞİŞTİ: ${pending.file.name.take(120)} — tarama sırasında değiştiği için güvenilir hüküm verilmedi.")
                     return
                 }
                 cache.put(pending.pathKey, afterFingerprint, hash)
+                persistYaraCache(
+                    hash, pending.pathKey, afterFingerprint, pending.installedPackageName,
+                    YaraWorkOutcome(outcome.yaraResult, outcome.yaraCachePayload, outcome.yaraCacheHit)
+                )
                 if (outcome.executableHeader && pending.extension !in setOf(
                         ".apk", ".apks", ".xapk", ".dex", ".jar", ".so", ".exe", ".sh", ".bat", ".ps1"
                     )
@@ -526,26 +880,31 @@ object DeviceStorageScanner {
                     review++
                     addFinding("İÇERİK-UZANTI UYUŞMAZLIĞI: ${pending.file.name.take(160)} — dosya adı çalıştırılabilir içerikle uyuşmuyor; inceleme önerilir.")
                 }
-                recordYaraResult(pending.file, outcome.yaraResult)
+                recordYaraResult(pending.file, outcome.yaraResult, hash, pending.installedPackageName)
                 if (pending.installedApk) {
                     appsHashed++
+                    installedApkSha256Verified.incrementAndGet()
                     if (pending.preinstalledSystemApk) preinstalledSystemApksHashed++
                     if (pending.trustedStoreInstalledApp) storeInstalledAppsHashed++
                     if (pending.verifiedSamsungUpdatedApp) verifiedSamsungUpdatedApksHashed++
                 } else {
                     filesHashed++
+                    filesSha256Verified.incrementAndGet()
                 }
                 recordVerdict(
                     pending.file, hash, pending.isApk,
-                    pending.preinstalledSystemApk, pending.skipCapabilityAnalysis
+                    pending.preinstalledSystemApk, pending.skipCapabilityAnalysis,
+                    pending.installedPackageName
                 )
-            } catch (_: SecurityException) {
-                readErrors++
-                inventoryHadErrors = true
-            } catch (_: Exception) {
+            } catch (error: SecurityException) {
+                recordReadError(error)
+                addCoverageDiagnostic("DOSYA ERİŞİM HATASI: ${pending.file.absolutePath} | SecurityException: ${error.message ?: "neden belirtilmedi"}")
+                addFinding("ERİŞİM HATASI: ${pending.file.name.take(120)} okunamadı (SecurityException).")
+            } catch (error: Exception) {
                 if (isCancelled()) cancelled = true else {
-                    readErrors++
-                    inventoryHadErrors = true
+                    recordReadError(error)
+                    addCoverageDiagnostic("DOSYA OKUMA HATASI: ${pending.file.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}")
+                    addFinding("OKUMA HATASI: ${pending.file.name.take(120)} (${error.javaClass.simpleName}).")
                 }
             }
         }
@@ -563,17 +922,15 @@ object DeviceStorageScanner {
             preinstalledSystemApk: Boolean = false,
             trustedStoreInstalledApp: Boolean = false,
             verifiedSamsungUpdatedApp: Boolean = false,
-            skipCapabilityAnalysis: Boolean = false
+            skipCapabilityAnalysis: Boolean = false,
+            installedPackageName: String? = null
         ) {
             if (isCancelled()) { cancelled = true; return }
             // Caller checked the entry type; FileInputStream reports access errors without duplicate metadata calls.
             countDiscovered(initialStat.st_size)
-            // Factory-installed Android/vendor APKs are classified separately. QUICK mode
-            // avoids re-reading these large, OS-managed packages on every routine scan.
-            if (preinstalledSystemApk && mode == DeviceScanMode.QUICK) {
-                systemApksSkippedQuick++
-                return
-            }
+            // Factory-installed and trusted-store APKs still receive SHA-256 + YARA-X
+            // checks in QUICK mode. Their package permission/capability analysis remains
+            // excluded by InstalledApkScanPolicy to avoid noisy system-app findings.
             val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
             val isApk = ext == ".apk"
             if (ext in reviewExtensions) review++
@@ -582,9 +939,8 @@ object DeviceStorageScanner {
             if (!ScanPolicy.shouldHash(mode, ext)) {
                 val header = try {
                     readHeader(file)
-                } catch (_: Exception) {
-                    readErrors++
-                    inventoryHadErrors = true
+                } catch (error: Exception) {
+                    recordReadError(error)
                     return
                 }
                 if (!ScanPolicy.requiresFullHashFromHeader(header)) {
@@ -595,39 +951,60 @@ object DeviceStorageScanner {
 
             val pathKey = cacheKey(file.path)
             val beforeFingerprint = fileFingerprint(initialStat)
-            val oldHash = cache.get(pathKey, beforeFingerprint)
+            // Reuse only a recent complete hash for the exact path and metadata fingerprint.
+            // Expired, migrated, or metadata-changed records fall through to a complete re-hash.
+            val cachedHash = cache.get(pathKey, beforeFingerprint)
+            val oldHash = cachedHash
+                ?.takeIf {
+                    ScanPolicy.isHashCacheEntryFresh(
+                        it.verifiedAtMillis,
+                        System.currentTimeMillis()
+                    )
+                }
+                ?.sha256
             if (oldHash != null) {
-                val cachedYaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                    YaraNativeEngine.scanFile(context, file, oldHash)
+                val cachedYaraOutcome = if (YaraNativeEngine.isCandidate(file)) {
+                    scanYara(file, oldHash, pathKey, beforeFingerprint, installedPackageName)
                 } else null
-                val afterFingerprint = try {
-                    fileFingerprint(Os.stat(file.absolutePath))
-                } catch (_: Exception) { null }
-                if (afterFingerprint == null || beforeFingerprint != afterFingerprint) {
-                    readErrors++
-                    inventoryHadErrors = true
+                val afterStat = try {
+                    Os.stat(file.absolutePath)
+                } catch (error: Exception) {
+                    recordReadError(error)
+                    addFinding("DOSYA METADATA DOĞRULANAMADI: ${file.name.take(120)} — önbellek kontrolü sırasında metadata okunamadı.")
+                    return
+                }
+                val afterFingerprint = fileFingerprint(afterStat)
+                if (beforeFingerprint != afterFingerprint) {
+                    recordReadError(fileChanged = true)
                     addFinding("DOSYA DEĞİŞTİ: ${file.name.take(120)} — önbellek doğrulamasından sonra değiştiği için güvenilir hüküm verilmedi.")
                     return
+                }
+                cachedYaraOutcome?.let {
+                    persistYaraCache(oldHash, pathKey, afterFingerprint, installedPackageName, it)
                 }
                 cacheHits++
                 if (installedApk) {
                     appsHashed++
+                    installedApkSha256Verified.incrementAndGet()
                     if (preinstalledSystemApk) preinstalledSystemApksHashed++
                     if (trustedStoreInstalledApp) storeInstalledAppsHashed++
                     if (verifiedSamsungUpdatedApp) verifiedSamsungUpdatedApksHashed++
                 } else {
                     filesHashed++
+                    filesSha256Verified.incrementAndGet()
                 }
-                cachedYaraResult?.let { recordYaraResult(file, it) }
-                recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis)
+                cachedYaraOutcome?.let { recordYaraResult(file, it.result, oldHash, installedPackageName) }
+                recordVerdict(file, oldHash, isApk, preinstalledSystemApk, skipCapabilityAnalysis, installedPackageName)
                 return
             }
 
             try {
-                val future = hashExecutor.submit<HashOutcome> { fullHash(file) }
+                val future = hashExecutor.submit<HashOutcome> {
+                    fullHash(file, pathKey, beforeFingerprint, installedPackageName)
+                }
                 pendingHashes.addLast(
                     PendingHash(
-                        file, installedApk, ext, isApk, preinstalledSystemApk,
+                        file, installedApk, ext, isApk, installedPackageName, preinstalledSystemApk,
                         trustedStoreInstalledApp, verifiedSamsungUpdatedApp, skipCapabilityAnalysis,
                         pathKey, beforeFingerprint, future
                     )
@@ -635,9 +1012,8 @@ object DeviceStorageScanner {
                 // Keep no more than the selected worker count in flight; waiting on the
                 // oldest item applies back-pressure and avoids an unbounded file queue.
                 drainPendingHashes()
-            } catch (_: Exception) {
-                readErrors++
-                inventoryHadErrors = true
+            } catch (error: Exception) {
+                recordReadError(error)
             }
         }
 
@@ -645,8 +1021,7 @@ object DeviceStorageScanner {
         val applications = try {
             context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         } catch (e: Exception) {
-            readErrors++
-            inventoryHadErrors = true
+            recordReadError(e)
             addFinding("Yüklü uygulama listesi okunamadı: ${e.javaClass.simpleName}")
             emptyList()
         }
@@ -654,11 +1029,35 @@ object DeviceStorageScanner {
         for (app in applications) {
             if (isCancelled()) { cancelled = true; break }
             val apkPaths = ArrayList<String>()
-            try { if (app.sourceDir != null) apkPaths.add(app.sourceDir) } catch (_: Exception) { }
-            try { app.splitSourceDirs?.forEach { apkPaths.add(it) } } catch (_: Exception) { }
+            var baseApkPathError: Exception? = null
+            val baseApkPath = try {
+                app.sourceDir?.takeIf { it.isNotBlank() }
+            } catch (error: Exception) {
+                baseApkPathError = error
+                null
+            }
+            if (baseApkPath != null) {
+                apkPaths.add(baseApkPath)
+            } else {
+                installedApkSourceErrors++
+                recordReadError(baseApkPathError)
+                addCoverageDiagnostic("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
+                addFinding("APK ANA KAYNAĞI EKSİK: ${app.packageName} — kurulu paketin ana APK yolu doğrulanamadı.")
+            }
+            try {
+                app.splitSourceDirs?.filter { it.isNotBlank() }?.forEach { apkPaths.add(it) }
+            } catch (error: Exception) {
+                installedApkSplitEnumerationErrors++
+                recordReadError(error)
+                addCoverageDiagnostic("APK SPLIT LİSTESİ OKUNAMADI: ${app.packageName} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}")
+                addFinding("APK SPLIT LİSTESİ OKUNAMADI: ${app.packageName} — ek APK kaynaklarının kapsamı doğrulanamadı.")
+            }
+            installedApkPathsDiscovered += apkPaths.distinct().size
+            apkPathsDiscoveredProgress.set(installedApkPathsDiscovered)
+            publish()
             val preinstalledSystemApp = AppPackageOriginPolicy.isPreinstalledSystemApp(app.flags)
             if (preinstalledSystemApp) {
-                preinstalledSystemApks += apkPaths.size.coerceAtLeast(1)
+                preinstalledSystemApks += apkPaths.size
             }
             val installer = AppPackageOriginPolicy.installSource(
                 context.packageManager, app.packageName
@@ -676,26 +1075,48 @@ object DeviceStorageScanner {
             if (scanAction == InstalledApkScanAction.SKIP) {
                 if (preinstalledSystemApp) systemApksSkippedQuick++
                 if (trustedStoreInstalledApp) storeInstalledAppsSkipped++
+                appsProcessed.incrementAndGet()
+                publish()
                 continue
             }
             for (path in apkPaths.distinct()) {
                 if (isCancelled()) { cancelled = true; break }
                 val apk = File(path)
-                val apkStat = try { Os.stat(apk.absolutePath) } catch (_: Exception) { null }
-                if (apkStat != null &&
-                    (apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG
-                ) {
+                var apkStatError: Exception? = null
+                val apkStat = try {
+                    Os.stat(apk.absolutePath)
+                } catch (error: Exception) {
+                    apkStatError = error
+                    null
+                }
+                if (apkStat == null) {
+                    installedApkSourceErrors++
+                    recordReadError(apkStatError)
+                    addCoverageDiagnostic("APK KAYNAĞI OKUNAMADI: ${apk.absolutePath} | ${apkStatError?.javaClass?.simpleName ?: "bilinmeyen hata"}: ${apkStatError?.message ?: "ayrıntı yok"}")
+                    addFinding("APK KAYNAĞI OKUNAMADI: ${apk.name.take(120)} — kurulu APK kaynağına erişilemedi.")
+                } else if ((apkStat.st_mode.toInt() and OsConstants.S_IFMT) == OsConstants.S_IFREG) {
                     inspectFile(
                         apk, true, apkStat,
                         preinstalledSystemApk = preinstalledSystemApp,
                         trustedStoreInstalledApp = trustedStoreInstalledApp,
                         verifiedSamsungUpdatedApp = verifiedSamsungUpdatedApp,
-                        skipCapabilityAnalysis = scanAction == InstalledApkScanAction.HASH_AND_YARA
+                        skipCapabilityAnalysis = !InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                            isBaseApk = path == baseApkPath,
+                            action = scanAction
+                        ),
+                        installedPackageName = app.packageName
                     )
+                } else {
+                    installedApkSourceErrors++
+                    recordReadError()
+                    addFinding("APK KAYNAĞI GEÇERSİZ: ${apk.name.take(120)} — normal dosya olarak doğrulanamadı.")
                 }
+                apkPathsProcessed.incrementAndGet()
                 publish()
             }
             if (cancelled) break
+            appsProcessed.incrementAndGet()
+            publish()
         }
 
         // Aşama 2: Dahili depolama, SD kart ve bağlı USB depolama kökleri.
@@ -721,14 +1142,45 @@ object DeviceStorageScanner {
                 // All queued directories are canonicalized at enqueue time.
                 val canonical = dir
                 if (!isInsideStorageRoots(canonical.path, roots)) {
-                    readErrors++
-                    inventoryHadErrors = true
-                    addFinding("Depolama kökü dışına yönlenen klasör bağlantısı atlandı.")
+                    recordReadError()
+                    directoryAccessErrors++
+                    directoryTraversalIncomplete = true
+                    val detail = "KLASÖR DOLAŞIM GÜVENLİK SINIRI: ${canonical.absolutePath} — yol izin verilen depolama köklerinin dışında; takip edilmedi."
+                    addCoverageDiagnostic(detail)
+                    addFinding(detail)
                     continue
                 }
                 if (!visitedDirectories.add(canonical.path)) continue
-                val children = try { canonical.listFiles() } catch (_: Exception) { null }
-                if (children == null) { readErrors++; inventoryHadErrors = true; continue }
+                var directoryListError: Exception? = null
+                val children = try {
+                    canonical.listFiles()
+                } catch (error: Exception) {
+                    directoryListError = error
+                    null
+                }
+                if (children == null) {
+                    val listingFailure = directoryListError
+                        ?: runCatching { Os.stat(canonical.absolutePath) }.exceptionOrNull()
+                        ?: if (!canonical.canRead()) {
+                            SecurityException("Klasör okunabilir değil.")
+                        } else {
+                            IOException("listFiles() okunabilir klasör için null döndürdü.")
+                        }
+                    if (isTransientMissingEntryError(listingFailure)) {
+                        recordReadError(listingFailure, fileChanged = true)
+                        val detail = "KLASÖR TARAMA SIRASINDA KAYBOLDU: ${canonical.absolutePath} — envanter ilerlerken silinmiş veya taşınmış."
+                        addCoverageDiagnostic(detail)
+                        addFinding(detail)
+                    } else {
+                        recordReadError(listingFailure)
+                        directoryAccessErrors++
+                        directoryTraversalIncomplete = true
+                        val detail = "KLASÖR DOLAŞIM HATASI: ${canonical.absolutePath} | ${listingFailure.javaClass.simpleName}: ${listingFailure.message ?: "ayrıntı yok"}"
+                        addCoverageDiagnostic(detail)
+                        addFinding("ERİŞİM HATASI: klasör listelenemedi: ${canonical.name.take(120)} (${listingFailure.javaClass.simpleName}).")
+                    }
+                    continue
+                }
 
                 // listFiles() sırasını koru; tüm girdileri alfabetik sıralamak
                 // büyük klasörlerde ek CPU ve geçici bellek tüketiyordu.
@@ -738,9 +1190,20 @@ object DeviceStorageScanner {
                     // in one call. Normal files no longer need canonicalPath + repeated stat calls.
                     val childStat = try {
                         Os.lstat(child.absolutePath)
-                    } catch (_: Exception) {
-                        readErrors++
-                        inventoryHadErrors = true
+                    } catch (error: Exception) {
+                        if (isTransientMissingEntryError(error)) {
+                            recordReadError(error, fileChanged = true)
+                            val detail = "GİRDİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} — klasör listelendikten sonra silinmiş veya taşınmış."
+                            addCoverageDiagnostic(detail)
+                            addFinding(detail)
+                        } else {
+                            recordReadError(error)
+                            directoryAccessErrors++
+                            directoryTraversalIncomplete = true
+                            val detail = "GİRDİ METADATA HATASI: ${child.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                            addCoverageDiagnostic(detail)
+                            addFinding("ERİŞİM HATASI: ${child.name.take(120)} metadata okunamadı (${error.javaClass.simpleName}).")
+                        }
                         continue
                     }
                     val childType = childStat.st_mode.toInt() and OsConstants.S_IFMT
@@ -750,22 +1213,47 @@ object DeviceStorageScanner {
                     if (isSymlink) {
                         safeChild = try {
                             child.canonicalFile
-                        } catch (_: Exception) {
-                            readErrors++
-                            inventoryHadErrors = true
+                        } catch (error: Exception) {
+                            if (isTransientMissingEntryError(error)) {
+                                recordReadError(error, fileChanged = true)
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} — hedef çözülürken ortadan kalktı."
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
+                            } else {
+                                recordReadError(error)
+                                directoryAccessErrors++
+                                directoryTraversalIncomplete = true
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ ÇÖZÜMLENEMEDİ: ${child.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
+                            }
                             continue
                         }
                         if (!isInsideStorageRoots(safeChild.path, roots)) {
-                            readErrors++
-                            inventoryHadErrors = true
-                            addFinding("Depolama kökü dışına yönlenen bağlantı atlandı: ${child.name.take(120)}")
+                            recordReadError()
+                            directoryAccessErrors++
+                            directoryTraversalIncomplete = true
+                            val detail = "SEMBOLİK BAĞLANTI HEDEFİ GÜVENLİK NEDENİYLE ATLANDI: ${child.absolutePath} -> ${safeChild.absolutePath} — hedef izin verilen depolama köklerinin dışında; takip edilmedi."
+                            addCoverageDiagnostic(detail)
+                            addFinding(detail)
                             continue
                         }
                         effectiveStat = try {
                             Os.stat(safeChild.absolutePath)
-                        } catch (_: Exception) {
-                            readErrors++
-                            inventoryHadErrors = true
+                        } catch (error: Exception) {
+                            if (isTransientMissingEntryError(error)) {
+                                recordReadError(error, fileChanged = true)
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ TARAMA SIRASINDA KAYBOLDU: ${child.absolutePath} -> ${safeChild.absolutePath}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
+                            } else {
+                                recordReadError(error)
+                                directoryAccessErrors++
+                                directoryTraversalIncomplete = true
+                                val detail = "SEMBOLİK BAĞLANTI HEDEFİ METADATA HATASI: ${child.absolutePath} -> ${safeChild.absolutePath} | ${error.javaClass.simpleName}: ${error.message ?: "ayrıntı yok"}"
+                                addCoverageDiagnostic(detail)
+                                addFinding(detail)
+                            }
                             continue
                         }
                     } else {
@@ -773,16 +1261,26 @@ object DeviceStorageScanner {
                         effectiveStat = childStat
                     }
                     if (!isInsideStorageRoots(safeChild.path, roots)) {
-                        readErrors++
-                        inventoryHadErrors = true
-                        addFinding("Depolama kökü dışına yönlenen dosya atlandı: ${child.name.take(120)}")
+                        recordReadError()
+                        directoryAccessErrors++
+                        directoryTraversalIncomplete = true
+                        val detail = "DOSYA/KLASÖR YOLU GÜVENLİK SINIRI NEDENİYLE ATLANDI: ${child.absolutePath} -> ${safeChild.absolutePath} — yol izin verilen depolama köklerinin dışında; takip edilmedi."
+                        addCoverageDiagnostic(detail)
+                        addFinding(detail)
                         continue
                     }
                     val entryType = effectiveStat.st_mode.toInt() and OsConstants.S_IFMT
                     if (entryType == OsConstants.S_IFDIR) {
-                        if (!isBlockedDirectory(safeChild.path) &&
-                            ScanPolicy.shouldDescendInto(mode, safeChild.name)
-                        ) directories.addLast(safeChild)
+                        // Do not apply app-defined exclusions such as Android/data or Android/obb.
+                        // Try every Android-visible directory; permission-denied areas mark the scan partial.
+                        if (ScanPolicy.shouldDescendInto(mode, safeChild.name)) {
+                            directories.addLast(safeChild)
+                        } else if (mode == DeviceScanMode.QUICK) {
+                            quickExcludedDirectoryCount++
+                            if (quickExcludedDirectoryExamples.size < 16) {
+                                quickExcludedDirectoryExamples.add(safeChild.absolutePath)
+                            }
+                        }
                     } else if (entryType == OsConstants.S_IFREG) {
                         filesSeen.incrementAndGet()
                         inspectFile(safeChild, false, effectiveStat)
@@ -791,7 +1289,8 @@ object DeviceStorageScanner {
                 }
                 if (cancelled) break
             }
-            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() && !cancelled && !inventoryHadErrors
+            storageInventoryComplete = roots.isNotEmpty() && directories.isEmpty() &&
+                !cancelled && !directoryTraversalIncomplete && quickExcludedDirectoryCount == 0
         }
 
         drainPendingHashes(force = true)
@@ -833,7 +1332,28 @@ object DeviceStorageScanner {
             storeInstalledAppsSkipped = storeInstalledAppsSkipped,
             preinstalledSystemApksHashed = preinstalledSystemApksHashed,
             storeInstalledAppsHashed = storeInstalledAppsHashed,
-            verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed
+            verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed,
+            lowResourceProfile = lowResourceDevice,
+            yaraCoverageIncompleteCount = yaraCoverageIncompleteCount,
+            directoryAccessErrors = directoryAccessErrors,
+            accessDeniedErrors = accessDeniedErrors,
+            ioReadErrors = ioReadErrors,
+            changedFileErrors = changedFileErrors,
+            otherReadErrors = otherReadErrors,
+            quickExcludedDirectoryCount = quickExcludedDirectoryCount,
+            quickExcludedDirectoryExamples = quickExcludedDirectoryExamples.toList(),
+            installedApkPathsDiscovered = installedApkPathsDiscovered,
+            installedApkSourceErrors = installedApkSourceErrors,
+            installedApkSplitEnumerationErrors = installedApkSplitEnumerationErrors,
+            coverageDiagnostics = coverageDiagnostics.toList(),
+            coverageDiagnosticsOmitted = coverageDiagnosticsOmitted,
+            confirmedThreats = confirmedThreats.toList(),
+            appsProcessed = appsProcessed.get(),
+            apkPathsProcessed = apkPathsProcessed.get(),
+            yaraFilesScanned = yaraFilesScanned.get(),
+            yaraCacheHits = yaraCacheHits.get(),
+            yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
+            yaraBytesProcessed = yaraBytesProcessed.get()
         )
     }
 

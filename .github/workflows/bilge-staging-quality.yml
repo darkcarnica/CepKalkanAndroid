@@ -1,0 +1,85 @@
+name: Bilge Staging 30-Case Quality Test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - "scripts/test_bilge_staging_quality_unit.py"
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-staging-quality.yml"
+  push:
+    branches:
+      - fix/low-ram-scan-stability
+    paths:
+      - "scripts/test_bilge_staging_quality.py"
+      - "scripts/test_bilge_staging_quality_unit.py"
+      - "scripts/test_ceri_cloud_rag.py"
+      - ".github/workflows/bilge-staging-quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bilge-staging-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Offline Bilge quality-gate regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate Bilge quality scripts
+        run: python3 -m py_compile scripts/test_bilge_staging_quality.py scripts/test_ceri_cloud_rag.py scripts/test_bilge_staging_quality_unit.py
+      - name: Run offline Bilge quality-gate regression tests
+        run: python3 -m unittest discover -s scripts -p "test_bilge_staging_quality_unit.py" -v
+
+  # Run the real Staging evidence suite on PRs and branch pushes as well as
+  # manual dispatch. Previously workflow_dispatch-only silently skipped all
+  # 30 cases during normal PR validation.
+  staging-quality:
+    needs: unit-tests
+    name: Run 30 retrieval and safety-evidence cases
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate Staging client credentials
+        shell: bash
+        env:
+          HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$CERI_STAGING_API_KEY" || { echo "::error::Add repository secret CERI_STAGING_API_KEY with the same value as the Hugging Face Staging Space secret CERI_API_KEY. Do not reuse CERI_CLOUD_TEST_API_KEY."; exit 1; }
+          if [[ -z "$HF_STAGING_READ_TOKEN" ]]; then
+            echo "::notice::HF_STAGING_READ_TOKEN is absent; the suite will try the public Staging Space without a Bearer token."
+          fi
+      - name: Run Bilge Staging quality suite
+        shell: bash
+        env:
+          HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
+          PYTHONIOENCODING: utf-8
+          BILGE_REPORT_PATH: bilge-staging-quality-report.json
+        run: python3 -X utf8 scripts/test_bilge_staging_quality.py
+      - name: Upload quality report
+        if: always() && hashFiles('bilge-staging-quality-report.json') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: bilge-staging-quality-report
+          path: bilge-staging-quality-report.json
+          if-no-files-found: error
+          retention-days: 30

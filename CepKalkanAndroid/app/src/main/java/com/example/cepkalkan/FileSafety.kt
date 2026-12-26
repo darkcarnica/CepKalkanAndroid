@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
 import java.security.MessageDigest
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,20 +21,100 @@ object ThreatHashStore {
     private const val MIN_ONLINE_SHA256_HASHES = 50
     private const val MAX_ONLINE_SHA256_HASHES = 100_000
     private const val ONLINE_FILE_NAME = "threat-hashes-online.txt"
+    private const val ANDROID_APK_FILE_NAME = "threat-hashes-android-apk.txt"
     private const val MANUAL_FILE_NAME = "threat-hashes.txt"
+    private const val ANDROID_APK_SCOPE_MARKER =
+        "# Scope: exact file_type=apk records first seen within the last 14 days"
+
     private const val MAX_FEED_AGE_MILLIS = 14L * 24L * 60L * 60L * 1000L
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
     private val databaseLock = Any()
 
     fun file(filesDir: File): File = File(filesDir, MANUAL_FILE_NAME)
     private fun onlineFile(filesDir: File): File = File(filesDir, ONLINE_FILE_NAME)
+    private fun androidApkFile(filesDir: File): File = File(filesDir, ANDROID_APK_FILE_NAME)
 
-    /** SHA-256 entries from both trusted online feed and user-imported list. */
+    /** SHA-256 entries from manual and general IOC sources (informational only for malware verdicts). */
     fun load(filesDir: File): Set<String> = synchronized(databaseLock) {
         val result = LinkedHashSet<String>()
         result.addAll(readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES))
         result.addAll(readHashes(onlineFile(filesDir), MAX_ONLINE_DATABASE_BYTES))
         result
+    }
+
+    /**
+     * Only user-imported hashes and the separately validated MalwareBazaar APK feed
+     * may create a confirmed malware verdict. The generic IOC feed is intentionally excluded.
+     */
+    fun loadForThreatDetection(filesDir: File): Set<String> = synchronized(databaseLock) {
+        val result = LinkedHashSet<String>()
+        result.addAll(readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES))
+        result.addAll(readHashes(androidApkFile(filesDir), MAX_ONLINE_DATABASE_BYTES))
+        result
+    }
+
+    /** Import a server-normalized MalwareBazaar APK feed; Auth-Key never belongs in the app. */
+    fun replaceAndroidApkOnline(filesDir: File, text: String): Int {
+        require(text.toByteArray(Charsets.UTF_8).size in 1..MAX_ONLINE_DATABASE_BYTES) {
+            "Android APK tehdit listesi boş veya 2 MB sınırını aşıyor."
+        }
+        require(text.lineSequence().any { it.trim() == "# Source: MalwareBazaar Community API (abuse.ch)" }) {
+            "Kaynak MalwareBazaar olarak doğrulanmadı; eski Android APK listesi korundu."
+        }
+        require(text.lineSequence().any { it.trim() == ANDROID_APK_SCOPE_MARKER }) {
+            "Liste Android APK kapsamını belirtmiyor; eski liste korundu."
+        }
+        val generatedLine = text.lineSequence().firstOrNull { it.startsWith("# Generated:") }
+            ?: error("Android APK kaynak verisinin oluşturulma tarihi yok.")
+        val generatedText = generatedLine.substringAfter(':').trim().removeSuffix(" UTC").trim()
+        val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        val position = ParsePosition(0)
+        val parsed = parser.parse(generatedText, position)
+        require(parsed != null && position.index == generatedText.length && position.errorIndex < 0) {
+            "Android APK veri tabanının tarih alanı okunamadı."
+        }
+        val generatedAt = parsed.time
+        val now = System.currentTimeMillis()
+        require(generatedAt <= now + DAY_MILLIS) { "Android APK kaynağının tarihi gelecekte görünüyor." }
+        require(now - generatedAt <= MAX_FEED_AGE_MILLIS) { "Android APK kaynağı 14 günden eski; önceki liste korunuyor." }
+
+        val hashes = ArrayList<String>()
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim().lowercase(Locale.ROOT)
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            require(line.matches(Regex("[0-9a-f]{64}"))) {
+                "Android APK listesinde geçersiz SHA-256 satırı var; eski liste korundu."
+            }
+            hashes += line
+        }
+        val unique = hashes.distinct()
+        require(unique.size in 10..MAX_ONLINE_SHA256_HASHES) {
+            "Android APK listesinde yeterli doğrulanmış kayıt yok (${unique.size}); eski liste korundu."
+        }
+        val oldCount = readHashes(androidApkFile(filesDir), MAX_ONLINE_DATABASE_BYTES).size
+        if (oldCount >= 10 && unique.size < oldCount / 4) {
+            error("Yeni Android APK listesi önceki listenin dörtte birinden küçük; eski liste korundu.")
+        }
+        val payload = buildString {
+            appendLine("# Ceri Android APK threat SHA-256 database")
+            appendLine("# Source: MalwareBazaar Community API (abuse.ch)")
+            appendLine(ANDROID_APK_SCOPE_MARKER)
+            appendLine("# Generated: ${formatUtc(generatedAt)}")
+            appendLine("# Downloaded: ${formatUtc(now)}")
+            appendLine("# SHA-256 count: ${unique.size}")
+            unique.forEach { appendLine(it) }
+        }
+        atomicReplace(androidApkFile(filesDir), payload)
+        return unique.size
+    }
+
+    fun shouldRefreshAndroidApkOnline(filesDir: File): Boolean {
+        val database = androidApkFile(filesDir)
+        return !database.isFile || database.length() == 0L ||
+            System.currentTimeMillis() - database.lastModified() >= DAY_MILLIS
     }
 
     fun replace(filesDir: File, text: String): Int {
@@ -68,8 +149,14 @@ object ThreatHashStore {
             timeZone = TimeZone.getTimeZone("UTC")
             isLenient = false
         }
-        val generatedAt = parser.parse(generatedText)?.time
-            ?: error("Kaynak veri tabanının tarihi okunamadı.")
+        val parsePosition = ParsePosition(0)
+        val parsedGeneratedAt = parser.parse(generatedText, parsePosition)
+        require(
+            parsedGeneratedAt != null &&
+                parsePosition.index == generatedText.length &&
+                parsePosition.errorIndex < 0
+        ) { "Kaynak veri tabanının tarihi okunamadı veya tarih alanında fazladan karakter var." }
+        val generatedAt = parsedGeneratedAt.time
         val now = System.currentTimeMillis()
         require(generatedAt <= now + DAY_MILLIS) { "Kaynak veri tabanının tarihi gelecekte görünüyor." }
         require(now - generatedAt <= MAX_FEED_AGE_MILLIS) { "Kaynak veri tabanı 14 günden eski; eski liste korunuyor." }
@@ -99,6 +186,7 @@ object ThreatHashStore {
         val payload = buildString {
             appendLine("# Çeri online threat hash database")
             appendLine("# Source: ThreatCluster Public Feeds / Jam0k Public-Feeds-IOCs")
+            appendLine("# Scope: Generic hash IOC feed; not independently validated as Android-APK-only malware hashes.")
             appendLine("# License: GPL-3.0; attribution retained")
             appendLine("# Generated: $generatedAtText")
             appendLine("# Downloaded: $downloadedAt")
@@ -119,16 +207,21 @@ object ThreatHashStore {
         val manualCount = readHashes(file(filesDir), MAX_MANUAL_DATABASE_BYTES).size
         val online = onlineFile(filesDir)
         val onlineHashes = readHashes(online, MAX_ONLINE_DATABASE_BYTES)
-        if (!online.isFile || onlineHashes.isEmpty()) {
-            return@synchronized "Çevrimiçi tehdit veri tabanı henüz indirilmedi.\nElle eklenen SHA-256 kaydı: $manualCount"
+        val apkFeed = androidApkFile(filesDir)
+        val apkHashes = readHashes(apkFeed, MAX_ONLINE_DATABASE_BYTES)
+        val apkGenerated = if (apkFeed.isFile) apkFeed.useLines { lines -> lines.firstOrNull { it.startsWith("# Generated:") }?.substringAfter(':')?.trim() } else null
+        val genericInfo = if (!online.isFile || onlineHashes.isEmpty()) {
+            "Genel IOC hash listesi: kullanılmıyor / indirilmedi."
+        } else {
+            "Genel IOC hash listesi: ${onlineHashes.size} kayıt; yalnızca yardımcı gösterge, tek başına doğrulanmış zararlı hükmü üretmez."
         }
-        val generated = online.useLines { lines ->
-            lines.firstOrNull { it.startsWith("# Generated:") }?.substringAfter(':')?.trim()
-        } ?: "Bilinmiyor"
-        val downloaded = online.useLines { lines ->
+        if (!apkFeed.isFile || apkHashes.isEmpty()) {
+            return@synchronized "Android APK zararlı yazılım listesi henüz kurulmadı.\nElle eklenen SHA-256 kaydı: $manualCount\n$genericInfo"
+        }
+        val downloaded = apkFeed.useLines { lines ->
             lines.firstOrNull { it.startsWith("# Downloaded:") }?.substringAfter(':')?.trim()
         } ?: "Bilinmiyor"
-        "Çevrimiçi tehdit imzası: ${onlineHashes.size} SHA-256\nKaynak verinin tarihi: $generated\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount"
+        "Android APK zararlı yazılım kaynağı: MalwareBazaar · ${apkHashes.size} SHA-256\nKaynak verinin tarihi: ${apkGenerated ?: "Bilinmiyor"}\nSon indirme: $downloaded\nElle eklenen SHA-256 kaydı: $manualCount\n$genericInfo"
     }
 
     private fun readHashes(file: File, maxBytes: Long): Set<String> {

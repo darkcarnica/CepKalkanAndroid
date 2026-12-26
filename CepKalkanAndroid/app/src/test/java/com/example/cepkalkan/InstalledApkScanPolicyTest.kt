@@ -5,9 +5,9 @@ import org.junit.Test
 
 class InstalledApkScanPolicyTest {
     @Test
-    fun quickScanSkipsLargeFactorySystemApkSources() {
+    fun quickScanChecksFactorySystemApkHashesWithoutPermissionAnalysis() {
         assertEquals(
-            InstalledApkScanAction.SKIP,
+            InstalledApkScanAction.HASH_AND_YARA,
             InstalledApkScanPolicy.action(
                 DeviceScanMode.QUICK,
                 preinstalledSystemApp = true,
@@ -31,9 +31,9 @@ class InstalledApkScanPolicyTest {
     }
 
     @Test
-    fun quickScanKeepsStoreAppSkipForPerformance() {
+    fun quickScanChecksTrustedStoreApkHashesWithoutPermissionAnalysis() {
         assertEquals(
-            InstalledApkScanAction.SKIP,
+            InstalledApkScanAction.HASH_AND_YARA,
             InstalledApkScanPolicy.action(
                 DeviceScanMode.QUICK,
                 preinstalledSystemApp = false,
@@ -74,6 +74,31 @@ class InstalledApkScanPolicyTest {
                 preinstalledSystemApp = false,
                 trustedStoreInstaller = false,
                 verifiedSamsungUpdate = true
+            )
+        )
+    }
+
+    @Test
+    fun onlyBaseApkReceivesPackageCapabilityAnalysis() {
+        assertEquals(
+            true,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = true,
+                action = InstalledApkScanAction.FULL_ANALYSIS
+            )
+        )
+        assertEquals(
+            false,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = false,
+                action = InstalledApkScanAction.FULL_ANALYSIS
+            )
+        )
+        assertEquals(
+            false,
+            InstalledApkScanPolicy.shouldAnalyzeCapabilities(
+                isBaseApk = true,
+                action = InstalledApkScanAction.HASH_AND_YARA
             )
         )
     }

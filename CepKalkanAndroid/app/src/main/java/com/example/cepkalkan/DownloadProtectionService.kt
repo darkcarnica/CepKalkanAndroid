@@ -45,7 +45,16 @@ class DownloadProtectionService : Service() {
         0L,
         TimeUnit.MILLISECONDS,
         ArrayBlockingQueue(MAX_PENDING_TASKS),
-        { task -> Thread(task, "Ceri-FileMonitor").apply { isDaemon = true } },
+        { task ->
+            Thread({
+                if (ScanTuning.isLowResourceDevice(applicationContext)) {
+                    runCatching {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                    }
+                }
+                task.run()
+            }, "Ceri-FileMonitor").apply { isDaemon = true }
+        },
         ThreadPoolExecutor.AbortPolicy()
     )
 
@@ -206,38 +215,25 @@ class DownloadProtectionService : Service() {
             if (!running || fileFingerprint(file) != stableFingerprint) return
 
             val digest = sha256(file, stableFingerprint) ?: return
-            val known = ThreatHashStore.load(filesDir)
-            val knownThreat = digest in known
-
+            val known = ThreatHashStore.loadForThreatDetection(filesDir)
+            val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
             val yaraResult = if (YaraNativeEngine.isCandidate(file)) {
-                if (YaraNativeEngine.initialize(applicationContext)) {
-                    YaraNativeEngine.scanFile(applicationContext, file, digest)
-                } else {
-                    YaraScanResult(emptyList(), YaraNativeEngine.status())
+                YaraNativeEngine.scanFile(
+                    applicationContext, file, digest, lowResourceMode = lowResourceMode,
+                    knownHashes = known
+                )
+            } else null
+            if (!running || fileFingerprint(file) != stableFingerprint) return
+
+            val embeddedThreats = yaraResult?.knownHashMatches.orEmpty()
+            val knownThreat = KnownThreatHashPolicy.matches(digest, known) || embeddedThreats.isNotEmpty()
+            if (knownThreat && running && fileFingerprint(file) == stableFingerprint) {
+                val alert = buildString {
+                    append("SHA-256 doğrulanmış tehdit listesiyle eşleşti: $digest")
+                    embeddedThreats.forEach { append("\nArşiv girdisi: ${it.entryName} · ${it.sha256}") }
                 }
-            } else null
-            if (fileFingerprint(file) != stableFingerprint) return
-            val yaraError = yaraResult?.error?.takeIf { it.isNotBlank() }
-            val yaraMatches = yaraResult?.matches
-                ?.filterNot { it.severity.equals("test", ignoreCase = true) }
-                .orEmpty()
-
-            if (!running || fileFingerprint(file) != stableFingerprint) return
-            val apkAssessment = if (file.extension.equals("apk", true) && !knownThreat) {
-                runCatching { ApkThreatAnalyzer.assess(applicationContext, file, digest, known) }.getOrNull()
-            } else null
-            if (!running || fileFingerprint(file) != stableFingerprint) return
-
-            val alerts = mutableListOf<String>()
-            if (knownThreat) alerts += "SHA-256 bilinen tehdit listesiyle eşleşti"
-            yaraMatches.forEach { alerts += "YARA: " + it.ruleName }
-            if (yaraError != null) alerts += "YARA-X taraması doğrulanamadı: " + yaraError.take(180)
-            when (apkAssessment?.verdict) {
-                ApkVerdict.SUSPICIOUS -> alerts += "APK yüksek risk sinyali: " + apkAssessment.riskReasons.joinToString("; ")
-                ApkVerdict.REVIEW -> alerts += "APK inceleme önerisi: " + apkAssessment.riskReasons.joinToString("; ")
-                else -> Unit
+                notifyFinding(file.name, knownThreat = true, alerts = listOf(alert))
             }
-            if (alerts.isNotEmpty()) notifyFinding(file.name, knownThreat, alerts)
         } catch (_: Exception) {
             // A transient file-provider error must not stop the folder monitor.
         } finally {
@@ -366,6 +362,13 @@ class DownloadProtectionService : Service() {
                 .setAutoCancel(true)
                 .build()
         )
+        if (knownThreat) {
+            ThreatAlertOverlay.showConfirmedThreat(
+                applicationContext,
+                "Çeri: doğrulanmış tehdit bulundu",
+                fileName + "\n" + alerts.joinToString("\n")
+            )
+        }
     }
 
     private fun notifyBulkFileActivity() {

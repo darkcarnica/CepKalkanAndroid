@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -19,7 +22,6 @@ import android.provider.Settings
 import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -28,6 +30,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -47,6 +50,7 @@ class MainActivity : Activity() {
     private val databaseExecutor = Executors.newSingleThreadExecutor()
     private val auditExecutor = Executors.newSingleThreadExecutor()
     private val taskExecutor = Executors.newSingleThreadExecutor()
+    private data class QuarantineCopy(val threat: ConfirmedThreatFile, val storedFile: File)
     @Volatile private var bilgeNativeHandle: Long = 0L
     @Volatile private var bilgeTaskClassifier: BilgeTaskClassifier? = null
     @Volatile private var bilgeDownloadFuture: Future<*>? = null
@@ -74,6 +78,72 @@ class MainActivity : Activity() {
     private lateinit var bilgeModelButton: Button
     @Volatile private var cancelRequested = false
     private var isScanning = false
+    private var scanStatusReceiverRegistered = false
+    private var pendingThreatOverlayEnable = false
+    private var pendingScanStart: Pair<DeviceScanMode, Boolean>? = null
+    private val scanStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            intent ?: return
+            when (intent.action) {
+                ScanForegroundService.ACTION_PROGRESS -> {
+                    val mode = runCatching {
+                        DeviceScanMode.valueOf(intent.getStringExtra(ScanForegroundService.EXTRA_MODE) ?: DeviceScanMode.QUICK.name)
+                    }.getOrDefault(DeviceScanMode.QUICK)
+                    activeScanMode = mode
+                    if (!isScanning) {
+                        showScanRunningUi(mode, intent.getStringExtra(ScanForegroundService.EXTRA_PROGRESS_TEXT).orEmpty(), false)
+                    }
+                    val stage = runCatching {
+                        DeviceScanStage.valueOf(intent.getStringExtra(ScanForegroundService.EXTRA_STAGE) ?: DeviceScanStage.SCANNING.name)
+                    }.getOrDefault(DeviceScanStage.SCANNING)
+                    updateProgress(
+                        DeviceScanProgress(
+                            stage = stage,
+                            filesDone = intent.getIntExtra("filesDone", 0),
+                            totalFiles = 0,
+                            bytesDone = intent.getLongExtra("bytesDone", 0L),
+                            totalBytes = 0L,
+                            percent = null,
+                            bytesPerSecond = intent.getLongExtra("bytesPerSecond", 0L),
+                            filesPerSecond = intent.getLongExtra("filesPerSecond", 0L),
+                            cpuPercentTotal = intent.getIntExtra("cpuPercentTotal", 0),
+                            cpuPercentOneCore = intent.getIntExtra("cpuPercentOneCore", 0),
+                            memoryPssMb = intent.getIntExtra("memoryPssMb", 0),
+                            memoryPercentRam = intent.getIntExtra("memoryPercentRam", 0),
+                            cpuCores = intent.getIntExtra("cpuCores", 1).coerceAtLeast(1),
+                            etaMillis = null,
+                            elapsedMillis = intent.getLongExtra("elapsedMillis", 0L),
+                            appsDone = intent.getIntExtra("appsDone", 0),
+                            appsTotal = intent.getIntExtra("appsTotal", 0),
+                            workerCount = intent.getIntExtra("workerCount", 1),
+                            hashBufferMb = intent.getIntExtra("hashBufferMb", 2),
+                            memoryBudgetPercent = intent.getIntExtra("memoryBudgetPercent", ScanTuning.MEMORY_BUDGET_PERCENT),
+                            apkPathsDiscovered = intent.getIntExtra("apkPathsDiscovered", 0),
+                            apkPathsProcessed = intent.getIntExtra("apkPathsProcessed", 0),
+                            apkPathsSha256Verified = intent.getIntExtra("apkPathsSha256Verified", 0),
+                            filesSha256Verified = intent.getIntExtra("filesSha256Verified", 0),
+                            yaraFilesScanned = intent.getIntExtra("yaraFilesScanned", 0),
+                            yaraCacheHits = intent.getIntExtra("yaraCacheHits", 0),
+                            yaraFilesInProgress = intent.getIntExtra("yaraFilesInProgress", 0),
+                            yaraArchiveEntriesScanned = intent.getIntExtra("yaraArchiveEntriesScanned", 0),
+                            yaraBytesProcessed = intent.getLongExtra("yaraBytesProcessed", 0L)
+                        )
+                    )
+                }
+                ScanForegroundService.ACTION_PHASE -> {
+                    val message = intent.getStringExtra(ScanForegroundService.EXTRA_PROGRESS_TEXT).orEmpty()
+                    if (message.isNotBlank()) {
+                        isScanning = true
+                        status.text = message
+                        progressDetails.text = message
+                    }
+                }
+                ScanForegroundService.ACTION_COMPLETED -> {
+                    ScanForegroundService.consumeCompletedResult(this@MainActivity)?.let(::applyCompletedScan)
+                }
+            }
+        }
+    }
     private var pendingRestoreFile: File? = null
     @Volatile private var isThreatUpdateRunning = false
     private var pendingDownloadProtectionStart = false
@@ -152,7 +222,10 @@ class MainActivity : Activity() {
             })
         }
         header.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(pill("v1.4.1", mint, Color.rgb(15, 50, 55)))
+        val installedVersion = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull()?.let { "v$it" } ?: "v?"
+        header.addView(pill(installedVersion, mint, Color.rgb(15, 50, 55)))
         page.addView(header)
         page.addView(space(25))
 
@@ -344,7 +417,7 @@ class MainActivity : Activity() {
             background = rounded(Color.rgb(86, 38, 52), 13, Color.rgb(143, 66, 80))
             visibility = View.GONE
             setOnClickListener {
-                cancelRequested = true
+                ScanForegroundService.requestStop(this@MainActivity)
                 text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
                 isEnabled = false
                 status.text = "Tarama güvenli şekilde durduruluyor…"
@@ -592,6 +665,9 @@ class MainActivity : Activity() {
         addAction(advancedTools, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
         addAction(advancedTools, "SHA-256 tehdit listesi", "Yerel imza listesini içe aktar") { chooseHashList() }
         addAction(advancedTools, "Karantina kayıtları", "Ayrılmış dosyaları geri yükle veya yönet") { showQuarantine() }
+        addAction(advancedTools, "Doğrulanmış tehdit üst uyarısı", "Yalnızca kesin SHA-256 eşleşmelerinde · İsteğe bağlı") {
+            configureThreatOverlay()
+        }
         addAction(advancedTools, "Otomatik tarama", "Açılışta ve 12 saatlik arka plan kontrolü") {
             toggleAutomaticScans()
         }
@@ -690,12 +766,39 @@ class MainActivity : Activity() {
     private fun formatLastScan(timestamp: Long): String =
         java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(timestamp))
 
+    override fun onStart() {
+        super.onStart()
+        if (!scanStatusReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ScanForegroundService.ACTION_PROGRESS)
+                addAction(ScanForegroundService.ACTION_PHASE)
+                addAction(ScanForegroundService.ACTION_COMPLETED)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                scanStatusReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            scanStatusReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (scanStatusReceiverRegistered) {
+            runCatching { unregisterReceiver(scanStatusReceiver) }
+            scanStatusReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshProtectionBadges()
         if (::databaseStatusText.isInitialized) {
             databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
         }
+        if (::status.isInitialized) restoreScanSession()
     }
 
     private fun refreshProtectionBadges() {
@@ -746,6 +849,52 @@ class MainActivity : Activity() {
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
     }
 
+    private fun configureThreatOverlay() {
+        val systemPermissionGranted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        if (ThreatAlertOverlay.isEnabled(this) && systemPermissionGranted) {
+            AlertDialog.Builder(this)
+                .setTitle("Üst katman tehdit uyarısı")
+                .setMessage("Çeri şu anda yalnızca doğrulanmış SHA-256 tehdit eşleşmelerinde diğer uygulamaların üzerinde uyarı gösterebilir. Bu özelliği kapatmak ister misin?")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Kapat") { _, _ ->
+                    ThreatAlertOverlay.setEnabled(this, false)
+                    Toast.makeText(this, "Üst katman uyarısı kapatıldı.", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+            return
+        }
+        if (!systemPermissionGranted) {
+            ThreatAlertOverlay.setEnabled(this, false)
+        }
+        if (systemPermissionGranted) {
+            ThreatAlertOverlay.setEnabled(this, true)
+            Toast.makeText(this, "Doğrulanmış tehdit üst uyarısı açıldı.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Diğer uygulamaların üzerinde uyarı")
+            .setMessage(
+                "Android, diğer uygulamaların üzerinde pencere göstermek için özel izin ister. " +
+                    "Çeri bu özelliği yalnızca doğrulanmış SHA-256 tehdit eşleşmesinde kullanır; " +
+                    "YARA inceleme bulguları veya sıradan izin riskleri için üst pencere açmaz. " +
+                    "İzin vermezsen normal bildirimler çalışmaya devam eder."
+            )
+            .setNegativeButton("Şimdi değil", null)
+            .setPositiveButton("Android ayarlarını aç") { _, _ ->
+                pendingThreatOverlayEnable = true
+                runCatching {
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                        REQ_OVERLAY
+                    )
+                }.onFailure {
+                    pendingThreatOverlayEnable = false
+                    details.text = "Android üst katman izin ekranı açılamadı: " + (it.message ?: it.javaClass.simpleName)
+                }
+            }
+            .show()
+    }
+
     private fun showAccessExplanation() {
         val message = if (Build.VERSION.SDK_INT >= 30) {
             "Otomatik tarama için Android'in 'Tüm dosyalara erişim' izni gerekiyor. Bu izin, bağlı SD kartın erişilebilir dosyalarını da taramamızı sağlar; Android/data ve diğer uygulamaların özel verilerine erişim vermez. İzin ekranında Çeri için erişimi aç."
@@ -786,6 +935,17 @@ class MainActivity : Activity() {
     @Deprecated("Activity result compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_OVERLAY) {
+            val granted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+            if (pendingThreatOverlayEnable && granted) {
+                ThreatAlertOverlay.setEnabled(this, true)
+                Toast.makeText(this, "Doğrulanmış tehdit üst uyarısı açıldı.", Toast.LENGTH_LONG).show()
+            } else if (pendingThreatOverlayEnable) {
+                Toast.makeText(this, "Üst katman izni verilmedi; tehditler normal bildirimle gösterilir.", Toast.LENGTH_LONG).show()
+            }
+            pendingThreatOverlayEnable = false
+            return
+        }
         if (requestCode == REQ_STORAGE) {
             if (hasStorageAccess()) {
                 if (pendingAutoScanEnable) {
@@ -886,7 +1046,15 @@ class MainActivity : Activity() {
             if (pendingDownloadProtectionStart) {
                 pendingDownloadProtectionStart = false
                 if (granted) startDownloadProtectionService()
-                else details.text = "Bildirim izni verilmedi; indirme izleyicisi başlatılmadı."
+                else details.text = "Bildirim izni verilmedi; indirme koruması için durum bildirimleri görünmeyebilir."
+            }
+            val pendingScan = pendingScanStart
+            if (pendingScan != null) {
+                pendingScanStart = null
+                if (!granted) {
+                    Toast.makeText(this, "Bildirim izni verilmedi. Tarama yine de sürer; ilerleme bildirimi görünmeyebilir.", Toast.LENGTH_LONG).show()
+                }
+                startScan(pendingScan.first, pendingScan.second, requestNotificationPermission = false)
             }
             return
         }
@@ -925,7 +1093,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshThreatDatabase(force: Boolean) {
-        if (!force && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
+        if (!force && !ThreatHashStore.shouldRefreshAndroidApkOnline(filesDir) && !ThreatHashStore.shouldRefreshOnline(filesDir) && !DomainBlocklist.shouldRefreshOnline(this)) {
             databaseStatusText.text = ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this)
             return
         }
@@ -936,12 +1104,14 @@ class MainActivity : Activity() {
         isThreatUpdateRunning = true
         details.text = "Çevrimiçi tehdit veri tabanı kontrol ediliyor…"
         databaseExecutor.execute {
+            val androidApkResult = runCatching { AndroidApkThreatFeedUpdater.update(applicationContext).message }
             val hashResult = runCatching { ThreatFeedUpdater.update(applicationContext).message }
             val domainResult = runCatching { DomainThreatFeedUpdater.update(applicationContext).message }
             val result = buildString {
-                appendLine(hashResult.getOrElse { "SHA-256 kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                appendLine(androidApkResult.getOrElse { "Android APK tehdit kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
+                appendLine(hashResult.getOrElse { "Genel IOC kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
                 appendLine(domainResult.getOrElse { "Alan adı kaynağı güncellenemedi: ${it.message ?: it.javaClass.simpleName}" })
-                if (hashResult.isFailure || domainResult.isFailure) appendLine("Hata durumunda önceki doğrulanmış veri korunur.")
+                if (androidApkResult.isFailure || hashResult.isFailure || domainResult.isFailure) appendLine("Hata durumunda önceki geçerli veri korunur. Genel IOC hash'leri tek başına doğrulanmış zararlı sayılmaz.")
             }
             runOnUiThread {
                 isThreatUpdateRunning = false
@@ -981,11 +1151,6 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleAutomaticScans() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
-        }
         val request = PeriodicWorkRequestBuilder<FolderScanWorker>(12, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -1351,12 +1516,12 @@ class MainActivity : Activity() {
                 }
             }
             CeriTaskIntent.STOP_SCAN -> {
-                if (isScanning) {
-                    cancelRequested = true
+                if (isScanning || ScanForegroundService.isRunning(this)) {
+                    ScanForegroundService.requestStop(this)
                     cancelButton.text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
                     cancelButton.isEnabled = false
                     status.text = "Tarama güvenli şekilde durduruluyor…"
-                    details.text = "Durdurma isteği tarama motoruna iletildi."
+                    details.text = "Durdurma isteği arka plan tarama servisine iletildi."
                 } else {
                     details.text = "Şu anda çalışan bir tarama yok."
                 }
@@ -1408,13 +1573,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startScan(mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK, includeAppAudit: Boolean = false) {
-        if (isScanning) return
-        if (!hasStorageAccess()) { showAccessExplanation(); return }
+    private fun showScanRunningUi(mode: DeviceScanMode, progressText: String, includeAppAudit: Boolean) {
         isScanning = true
         activeScanMode = mode
-        cancelRequested = false
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scanButton.isEnabled = false
         scanModeButton.isEnabled = false
         scanButton.text = if (includeAppAudit) "AKILLI TARAMA SÜRÜYOR…" else if (mode == DeviceScanMode.DEEP) "DERİN TARAMA SÜRÜYOR…" else "HIZLI TARAMA SÜRÜYOR…"
@@ -1422,98 +1583,281 @@ class MainActivity : Activity() {
         cancelButton.isEnabled = true
         cancelButton.text = "TARAMAYI DURDUR"
         progressBar.visibility = View.VISIBLE
-        progressBar.isIndeterminate = false
-        progressBar.progress = 0
-        progressDetails.text = if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
-        status.text = if (includeAppAudit) "Akıllı tarama başlatılıyor…" else if (mode == DeviceScanMode.DEEP) "Derin tarama başlatılıyor…" else "Hızlı tarama başlatılıyor…"
+        progressBar.isIndeterminate = true
+        progressDetails.text = progressText.ifBlank {
+            if (mode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
+        }
+        status.text = if (includeAppAudit) "Akıllı tarama devam ediyor…" else if (mode == DeviceScanMode.DEEP) "Derin tarama devam ediyor…" else "Hızlı tarama devam ediyor…"
         protectionStatusLabel.text = "TARAMA DEVAM EDİYOR"
-        protectionStatusSub.text = if (includeAppAudit) "Dosyalar ve görünür uygulamalar denetleniyor." else "Depolama dosyaları denetleniyor."
-        details.text = if (mode == DeviceScanMode.DEEP) "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak." else "Tüm dosyalar listelenecek; uygulama paketleri, çalıştırılabilir dosyalar, arşivler ve belgeler tam içerik kontrolünden geçecek."
-        executor.execute {
-            val result = try {
-                DeviceStorageScanner.scan(this, { cancelRequested }, mode) { p ->
-                    runOnUiThread { updateProgress(p) }
-                }
-            } catch (e: Exception) { null }
-            var appAuditCompleted = !includeAppAudit
-            var appAuditCancelled = false
-            val appAuditReport = if (includeAppAudit && result != null && !result.cancelled && !cancelRequested) {
-                runOnUiThread {
-                    status.text = "Yüklü uygulamaların güvenlik ayarları inceleniyor…"
-                    progressDetails.text = "Dosya taraması bitti. Görünür uygulama izinleri ve paket ayarları kontrol ediliyor."
-                }
-                runCatching {
-                    val audit = InstalledAppAuditor.audit(applicationContext) { cancelRequested }
-                    appAuditCancelled = audit.cancelled
-                    appAuditCompleted = !audit.cancelled && !cancelRequested
-                    audit.toReport()
-                }.getOrElse {
-                    appAuditCompleted = false
-                    "Yüklü uygulama denetimi tamamlanamadı: " + (it.message ?: it.javaClass.simpleName)
-                }
-            } else null
-            runOnUiThread {
-                isScanning = false
-                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                scanButton.isEnabled = true
-                scanModeButton.isEnabled = true
-                scanButton.text = "YENİDEN AKILLI TARA  →"
-                cancelButton.visibility = View.GONE
-                cancelButton.isEnabled = true
-                // Stop the indeterminate animation on every terminal path (success, partial, cancel, or error).
-                progressBar.isIndeterminate = false
-                if (result == null) {
-                    progressBar.progress = 0
-                    status.text = "Tarama tamamlanamadı"
-                    progressDetails.text = "Tarama sırasında beklenmeyen bir hata oluştu."
-                    details.text = "Tarama sırasında beklenmeyen bir hata oluştu."
-                    protectionStatusLabel.text = "TARAMA BAŞARISIZ"
-                    protectionStatusSub.text = "Ayrıntılar ve hata bilgisi kontrol edilmeli."
-                } else {
-                    val userCancelled = result.cancelled || appAuditCancelled || cancelRequested
-                    val overallPartial = result.isPartial || !appAuditCompleted || userCancelled
-                    status.text = when {
-                        userCancelled -> "Tarama durduruldu"
-                        overallPartial && includeAppAudit -> "Akıllı tarama kısmi tamamlandı"
-                        overallPartial -> "Tarama kısmi tamamlandı"
-                        includeAppAudit -> "Akıllı tarama tamamlandı"
-                        else -> "Depolama taraması tamamlandı"
-                    }
-                    progressBar.progress = if (overallPartial) 0 else 100
-                    progressDetails.text = if (overallPartial) {
-                        if (appAuditCancelled || (includeAppAudit && !appAuditCompleted)) {
-                            "Uygulama denetimi tamamlanmadan durdu veya hata verdi. Ayrıntılar raporda."
-                        } else {
-                            "Bazı klasörler Android tarafından kısıtlanmış veya okunamamış olabilir. Ayrıntılar raporda."
+        protectionStatusSub.text = if (includeAppAudit) "Dosyalar ve görünür uygulamalar arka planda denetleniyor." else "Depolama dosyaları arka planda denetleniyor."
+    }
+
+    private fun restoreScanSession() {
+        val state = ScanForegroundService.readUiState(this)
+        if (state.running) {
+            showScanRunningUi(state.mode, state.progressText, state.includeAppAudit)
+            return
+        }
+        isScanning = false
+        if (state.interrupted) {
+            scanButton.isEnabled = true
+            scanModeButton.isEnabled = true
+            cancelButton.visibility = View.GONE
+            progressBar.isIndeterminate = false
+            progressBar.progress = 0
+            status.text = "Önceki tarama kesintiye uğradı"
+            progressDetails.text = "Android süreci sonlandırmış olabilir. Tamamlanmayan içerikler temiz kabul edilmedi."
+            protectionStatusLabel.text = "TARAMA TAMAMLANMADI"
+            protectionStatusSub.text = "Güvenli sonuç için yeni tarama başlat."
+            details.text = "Önceki arka plan taraması beklenmedik biçimde kesildi. Rapor temiz sonucu olarak değerlendirilmemelidir; yeni tarama başlatabilirsin."
+        }
+        ScanForegroundService.consumeCompletedResult(this)?.let(::applyCompletedScan)
+    }
+
+    private fun applyCompletedScan(result: CompletedScanResult) {
+        isScanning = false
+        scanButton.isEnabled = true
+        scanModeButton.isEnabled = true
+        scanButton.text = "YENİDEN AKILLI TARA  →"
+        cancelButton.visibility = View.GONE
+        cancelButton.isEnabled = true
+        progressBar.isIndeterminate = false
+        val partial = result.partial || result.cancelled || result.failed
+        status.text = when {
+            result.failed -> "Tarama tamamlanamadı"
+            result.cancelled -> "Tarama durduruldu"
+            partial && result.includeAppAudit -> "Akıllı tarama kısmi tamamlandı"
+            partial -> "Tarama kısmi tamamlandı"
+            result.includeAppAudit -> "Akıllı tarama tamamlandı"
+            else -> "Depolama taraması tamamlandı"
+        }
+        progressBar.progress = if (partial) 0 else 100
+        progressDetails.text = when {
+            result.failed -> "Tarama hatası oluştu; kapsam doğrulanamadı."
+            result.cancelled -> "Kullanıcı isteğiyle durduruldu. Tamamlanmayan içerikler temiz kabul edilmedi."
+            partial -> "Bazı klasörler veya analizler tamamlanamadı. Ayrıntılar raporda; eksikler temiz kabul edilmedi."
+            result.mode == DeviceScanMode.QUICK -> "Hızlı tarama tamamlandı. Atlanan içerik bilgileri raporda."
+            else -> "Derin tarama tamamlandı; Android'in erişime açtığı kapsam kontrol edildi."
+        }
+        totalValue.text = (result.bytesRead / (1024L * 1024L)).toString() + " MB"
+        filesValue.text = result.filesSeen.toString()
+        matchValue.text = result.matches.toString()
+        details.text = result.report
+        val completedAt = System.currentTimeMillis()
+        if (!partial) {
+            getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
+        }
+        protectionStatusLabel.text = when {
+            result.confirmedThreats.isNotEmpty() -> "DOĞRULANMIŞ TEHDİT BULUNDU"
+            partial -> "KISMİ TARAMA TAMAMLANDI"
+            else -> "SON TARAMA TAMAMLANDI"
+        }
+        protectionStatusSub.text = if (partial) {
+            "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Doğrulanmış tehdit: " +
+                result.confirmedThreats.size
+        } else {
+            "Son kontrol: " + formatLastScan(completedAt) +
+                " · Doğrulanmış tehdit: " + result.confirmedThreats.size
+        }
+        if (result.confirmedThreats.isNotEmpty() && !isFinishing && !isDestroyed) {
+            promptConfirmedThreatActions(result.confirmedThreats)
+        }
+    }
+
+    private fun startScan(
+        mode: DeviceScanMode = if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK,
+        includeAppAudit: Boolean = false,
+        requestNotificationPermission: Boolean = true
+    ) {
+        if (isScanning || ScanForegroundService.isRunning(this)) return
+        if (!hasStorageAccess()) { showAccessExplanation(); return }
+        if (requestNotificationPermission && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingScanStart = mode to includeAppAudit
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+            return
+        }
+        cancelRequested = false
+        showScanRunningUi(
+            mode,
+            if (mode == DeviceScanMode.DEEP) "Derin tarama servisi başlatılıyor…" else "Hızlı tarama servisi başlatılıyor…",
+            includeAppAudit
+        )
+        details.text = if (mode == DeviceScanMode.DEEP) {
+            "Erişilebilir tüm dosyaların içeriği SHA-256 ile okunacak. Çeri başka bir uygulamaya geçsen de arka planda taramaya devam eder."
+        } else {
+            "Hızlı tarama arka plan servisinde çalışır. Atlanan dosyalar temiz kabul edilmez."
+        }
+        try {
+            ScanForegroundService.start(this, mode, includeAppAudit)
+        } catch (error: Exception) {
+            isScanning = false
+            scanButton.isEnabled = true
+            scanModeButton.isEnabled = true
+            cancelButton.visibility = View.GONE
+            progressBar.isIndeterminate = false
+            status.text = "Arka plan taraması başlatılamadı"
+            progressDetails.text = error.message ?: error.javaClass.simpleName
+            details.text = "Android ön plan tarama servisini başlatmaya izin vermedi. Çeri açıkken yeniden dene; tarama başlatılmadı."
+            protectionStatusLabel.text = "TARAMA BAŞLATILAMADI"
+            protectionStatusSub.text = "Hiçbir dosya taranmadı."
+        }
+    }
+
+    /**
+     * Only exact hash matches from the user-managed list or validated Android APK feed
+     * reach this flow. YARA review matches and permission heuristics never trigger quarantine.
+     */
+    private fun promptConfirmedThreatActions(threats: List<ConfirmedThreatFile>) {
+        val unique = threats.distinctBy { Triple(it.absolutePath, it.matchedSha256, it.matchedEntryName) }
+        if (unique.isEmpty() || isFinishing || isDestroyed) return
+        val lines = unique.take(12).joinToString("\n") { threat ->
+            "• ${threat.fileName}${threat.matchedEntryName?.let { "!/$it" } ?: ""}\n  SHA-256: ${threat.matchedSha256}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Doğrulanmış tehdit bulundu")
+            .setMessage(
+                "Aşağıdaki içerikler doğrulanmış tehdit SHA-256 listesiyle birebir eşleşti. " +
+                    "Çeri temiz dosyaları, sıradan izinleri veya yalnızca YARA inceleme sinyallerini bu listeye eklemez.\n\n" +
+                    lines + (if (unique.size > 12) "\n… ve ${unique.size - 12} tehdit daha" else "") +
+                    "\n\nÖnce özel karantinaya doğrulanmış kopya alınacak. Orijinalleri silmek/kaldırmak için ayrıca onay isteyeceğim."
+            )
+            .setNegativeButton("Şimdilik bırak", null)
+            .setPositiveButton("Karantinaya al") { _, _ ->
+                details.text = "Doğrulanmış tehditler güvenli karantinaya kopyalanıyor…"
+                executor.execute {
+                    val copies = mutableListOf<QuarantineCopy>()
+                    val packageCandidates = unique.mapNotNull { it.installedPackageName }.distinct()
+                    val failures = mutableListOf<String>()
+                    unique.distinctBy { it.absolutePath to it.sha256 }.forEach { threat ->
+                        try {
+                            val source = File(threat.absolutePath)
+                            require(source.isFile && source.canRead()) { "Kaynak dosya okunamıyor: ${threat.fileName}" }
+                            require(sha256File(source) == threat.sha256) {
+                                "Kaynak dosya taramadan sonra değişti: ${threat.fileName}"
+                            }
+                            val directory = File(filesDir, "quarantine")
+                            if (!directory.exists() && !directory.mkdirs()) {
+                                error("Özel karantina klasörü oluşturulamadı.")
+                            }
+                            val safeName = threat.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+                            val stem = "threat-${threat.matchedSha256.take(12)}-$safeName"
+                            var target = File(directory, stem)
+                            if (target.exists()) {
+                                target = File(directory, "${System.currentTimeMillis()}-$stem")
+                            }
+                            require(source.length() <= directory.usableSpace - 32L * 1024L * 1024L) {
+                                "Karantina için yeterli boş alan yok: ${threat.fileName}"
+                            }
+                            val temp = File(directory, target.name + ".tmp")
+                            try {
+                                source.inputStream().use { input ->
+                                    FileOutputStream(temp).use { output -> input.copyTo(output, 64 * 1024) }
+                                }
+                                require(sha256File(temp) == threat.sha256) {
+                                    "Karantina kopyasının SHA-256 doğrulaması başarısız: ${threat.fileName}"
+                                }
+                                require(temp.renameTo(target)) { "Karantina dosyası kaydedilemedi: ${threat.fileName}" }
+                            } finally {
+                                temp.delete()
+                            }
+                            copies += QuarantineCopy(threat, target)
+                        } catch (error: Exception) {
+                            failures += "${threat.fileName}: ${error.message ?: error.javaClass.simpleName}"
                         }
-                    } else if (result.mode == DeviceScanMode.QUICK) {
-                        "Hızlı tarama tamamlandı. Kapsam ve atlanan dosya sayısı sonuç raporunda."
-                    } else {
-                        "Derin tarama tamamlandı; erişilebilir dosyaların tam içerik kontrolü bitti."
                     }
-                    totalValue.text = "${result.contentBytesRead / (1024L * 1024L)} MB"
-                    filesValue.text = result.filesSeen.toString()
-                    matchValue.text = result.matches.toString()
-                    details.text = result.report() + (appAuditReport?.let { "\n\n" + it } ?: "")
-                    val completedAt = System.currentTimeMillis()
-                    if (!overallPartial) {
-                        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
-                            .putLong(KEY_LAST_SCAN_AT, completedAt).apply()
-                    }
-                    protectionStatusLabel.text = when {
-                        result.matches > 0 || result.apkThreats > 0 -> "TEHDİT EŞLEŞMESİ BULUNDU"
-                        overallPartial -> "KISMİ TARAMA TAMAMLANDI"
-                        else -> "SON TARAMA TAMAMLANDI"
-                    }
-                    protectionStatusSub.text = if (overallPartial) {
-                        "Kısmi tarama · Son başarılı tarama kaydı korunuyor · Bilinen hash eşleşmesi: " + result.matches
-                    } else {
-                        "Son kontrol: " + formatLastScan(completedAt) +
-                            " · Bilinen hash eşleşmesi: " + result.matches
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val packages = packageCandidates.filter { packageName -> copies.any { it.threat.installedPackageName == packageName } }
+                        val report = buildString {
+                            appendLine("Karantinaya alınan doğrulanmış kopya: ${copies.size}")
+                            appendLine("Karantina kopyası doğrulanan kullanıcı uygulaması: ${packages.size}")
+                            failures.forEach { appendLine("Karantina başarısız: $it") }
+                        }
+                        details.text = report
+                        promptOriginalThreatRemoval(copies, packages)
                     }
                 }
             }
+            .show()
+    }
+
+    private fun promptOriginalThreatRemoval(copies: List<QuarantineCopy>, packageNames: List<String>) {
+        if (copies.isEmpty() && packageNames.isEmpty()) return
+        val removableFiles = copies.filter { it.threat.installedPackageName == null }
+        val installedApks = copies.filter { it.threat.installedPackageName != null }
+        val fileText = removableFiles.joinToString("\n") { it.threat.fileName }
+        val packageText = (packageNames + installedApks.mapNotNull { it.threat.installedPackageName }).distinct().joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("Orijinalleri kaldırmak istiyor musun?")
+            .setMessage(
+                (if (removableFiles.isNotEmpty()) "Karantina kopyası doğrulanan dosyalar:\n$fileText\n\n" else "") +
+                    (if (packageNames.isNotEmpty()) "Android kaldırma ekranı açılacak paketler:\n$packageText\n\n" else "") +
+                    "Bu ikinci onayı vermeden hiçbir orijinal dosya silinmez ve hiçbir uygulama kaldırılmaz."
+            )
+            .setNegativeButton("Karantinada bırak", null)
+            .setPositiveButton("Onayla ve kaldır") { _, _ ->
+                details.text = "Orijinal dosyalar tekrar hash doğrulamasından geçiriliyor…"
+                executor.execute {
+                    val removed = mutableListOf<String>()
+                    val retained = mutableListOf<String>()
+                    removableFiles.forEach { copy ->
+                        val source = File(copy.threat.absolutePath)
+                        val deleted = runCatching {
+                            source.isFile && sha256File(source) == copy.threat.sha256 && source.delete()
+                        }.getOrDefault(false)
+                        if (deleted) removed += copy.threat.fileName else retained += copy.threat.fileName
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        details.text = buildString {
+                            appendLine("Silinen orijinal dosya: ${removed.size}")
+                            appendLine("Android izni/sağlayıcısı nedeniyle silinemeyen: ${retained.size}")
+                            retained.forEach { appendLine("Orijinal yerinde kaldı: $it") }
+                        }
+                        val confirmedPackages = (packageNames + installedApks.mapNotNull { it.threat.installedPackageName }).distinct()
+                        if (confirmedPackages.isNotEmpty()) promptPackageUninstall(confirmedPackages)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun promptPackageUninstall(packageNames: List<String>) {
+        val removable = packageNames.distinct().filter { packageName ->
+            runCatching {
+                val info = packageManager.getApplicationInfo(packageName, 0)
+                val systemMask = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                    android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                info.flags and systemMask == 0
+            }.getOrDefault(false)
         }
+        val protected = packageNames.distinct() - removable.toSet()
+        val message = buildString {
+            if (removable.isNotEmpty()) appendLine("Kaldırma onayı için bir uygulama seç:")
+            if (protected.isNotEmpty()) appendLine("Sistem uygulaması veya artık kurulu olmayan paket; Çeri normal uygulama yetkisiyle kaldıramaz: ${protected.joinToString()}")
+        }
+        if (removable.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Uygulama işlemi")
+                .setMessage(message.ifBlank { "Kaldırılacak kullanıcı uygulaması bulunamadı." })
+                .setPositiveButton("Tamam", null).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Android uygulama kaldırma")
+            .setMessage(message)
+            .setItems(removable.toTypedArray()) { _, index ->
+                val packageName = removable[index]
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    details.text = "Android kaldırma ekranı açılamadı: $packageName"
+                }
+            }
+            .setNegativeButton("Daha sonra", null)
+            .show()
     }
 
     private fun updateProgress(p: DeviceScanProgress) {
@@ -1521,16 +1865,26 @@ class MainActivity : Activity() {
         when (p.stage) {
             DeviceScanStage.COUNTING -> {
                 progressBar.isIndeterminate = false
-                status.text = "Hızlı tarama hazırlanıyor…"
+                status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama hazırlanıyor…" else "Hızlı tarama hazırlanıyor…"
                 progressDetails.text = "Öncelikli klasörler sıralanıyor."
             }
             DeviceScanStage.SCANNING -> {
                 progressBar.isIndeterminate = true
                 val mbRead = p.bytesDone / (1024L * 1024L)
                 val mbFound = p.totalBytes / (1024L * 1024L)
+                val yaraMb = p.yaraBytesProcessed / (1024L * 1024L)
                 val speed = p.bytesPerSecond / (1024L * 1024L)
-                status.text = if (activeScanMode == DeviceScanMode.DEEP) "Derin tarama · ${p.filesDone} dosya" else "Hızlı tarama · ${p.filesDone} dosya"
-                progressDetails.text = "${mbRead} MB içerik okundu · ${p.filesPerSecond} dosya/sn\nCPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} toplam RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\nKeşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
+                status.text = if (activeScanMode == DeviceScanMode.DEEP) {
+                    "Derin tarama · Uygulama envanteri ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                } else {
+                    "Hızlı tarama · Uygulama envanteri ${p.appsDone}/${p.appsTotal} · Depolama ${p.filesDone}"
+                }
+                progressDetails.text =
+                    "Kurulu APK: ${p.apkPathsProcessed}/${p.apkPathsDiscovered} kaynak/split işleme alındı · SHA-256: ${p.apkPathsSha256Verified}\n" +
+                    "Depolama: ${p.filesDone} dosya dolaşıldı · SHA-256: ${p.filesSha256Verified} · ${mbRead} MB okundu · ${p.filesPerSecond} dosya/sn\n" +
+                    "YARA-X: ${p.yaraFilesScanned} yeni tarama · ${p.yaraCacheHits} önbellek · ${p.yaraFilesInProgress} aktif · ${p.yaraArchiveEntriesScanned} arşiv girdisi · ${yaraMb} MB içerik verisi işlenen\n" +
+                    "CPU: ${p.cpuPercentTotal}% toplam (${p.cpuPercentOneCore}% tek çekirdek) · RAM PSS: ${p.memoryPssMb} MB (%${p.memoryPercentRam} RAM) · ${speed} MB/sn · ${p.workerCount} işçi · ${p.hashBufferMb} MB/işçi · RAM tavanı %${p.memoryBudgetPercent}\n" +
+                    "Keşfedilen: ${mbFound} MB · ${formatDuration(p.elapsedMillis)}"
             }
         }
     }
@@ -1911,6 +2265,12 @@ class MainActivity : Activity() {
     }
 
     private fun inspectApk(uri: Uri): ApkInspectionResult {
+        val lowResourceMode = ScanTuning.isLowResourceDevice(applicationContext)
+        if (lowResourceMode) {
+            runCatching {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            }
+        }
         val temp = File.createTempFile("ceri-inspect-", ".apk", cacheDir)
         val fileName = (uri.lastPathSegment?.substringAfterLast('/') ?: "secilen.apk")
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -1922,13 +2282,15 @@ class MainActivity : Activity() {
             } ?: error("APK okunamadı")
 
             val digest = sha256File(temp)
-            val known = ThreatHashStore.load(filesDir)
-            val threatMatch = digest in known
-            val yaraResult = if (YaraNativeEngine.initialize(applicationContext)) {
-                YaraNativeEngine.scanFile(applicationContext, temp)
-            } else {
-                YaraScanResult(emptyList(), YaraNativeEngine.status())
-            }
+            val known = ThreatHashStore.loadForThreatDetection(filesDir)
+            val exactHashThreatMatch = KnownThreatHashPolicy.matches(digest, known)
+            val yaraResult = YaraNativeEngine.scanFile(
+                applicationContext, temp,
+                lowResourceMode = lowResourceMode,
+                knownHashes = known
+            )
+            val embeddedHashThreats = yaraResult.knownHashMatches
+            val threatMatch = exactHashThreatMatch || embeddedHashThreats.isNotEmpty()
             val actionableYaraMatches = yaraResult.matches.filterNot {
                 it.severity.equals("test", ignoreCase = true)
             }
@@ -1937,7 +2299,7 @@ class MainActivity : Activity() {
             var dex = false
             ZipFile(temp).use { zip ->
                 val e = zip.entries()
-                while (e.hasMoreElements() && entries < 20_000) {
+                while (e.hasMoreElements()) {
                     val name = e.nextElement().name
                     entries++
                     if (name == "AndroidManifest.xml") manifest = true
@@ -1984,25 +2346,22 @@ class MainActivity : Activity() {
             }.distinct().sorted().takeIf { it.isNotEmpty() }?.joinToString(", ")
 
             val report = buildString {
-                appendLine("APK incelemesi")
-                appendLine("Dosya: $fileName")
-                appendLine("SHA-256: $digest")
-                appendLine("Yerel tehdit listesi: ${if (threatMatch) "EŞLEŞME VAR" else "eşleşme yok"}")
-                appendLine("ZIP girdisi: $entries")
-                appendLine("AndroidManifest: $manifest")
-                appendLine("DEX: $dex")
-                appendLine("Paket: ${packageInfo?.packageName ?: "okunamadı"}")
-                appendLine("Sürüm: ${packageInfo?.versionName ?: "bilinmiyor"}")
-                appendLine("İmzalayan sertifika SHA-256: ${signerFingerprint ?: "okunamadı"}")
-                appendLine("İncelemeye değer hassas izin: ${sensitive.size}")
-                sensitive.forEach { appendLine(" - $it") }
-                appendLine("YARA-X motoru: ${if (yaraResult.error == null) "etkin" else "sorun: " + yaraResult.error}")
-                appendLine("YARA-X inceleme eşleşmesi: ${actionableYaraMatches.size}")
-                actionableYaraMatches.forEach { match ->
-                    appendLine(" - ${match.ruleName} (seviye: ${match.severity})" +
-                        (match.sourceName?.let { " · içerik: $it" } ?: ""))
+                appendLine("Çeri APK tarama sonucu")
+                if (threatMatch) {
+                    appendLine("DOĞRULANMIŞ TEHDİT: Dosya veya arşiv girdisi doğrulanmış tehdit SHA-256 listesiyle eşleşti.")
+                    appendLine("Dosya: $fileName")
+                    appendLine("SHA-256: $digest")
+                    embeddedHashThreats.forEach { appendLine("Arşiv girdisi: ${it.entryName} · SHA-256 ${it.sha256}") }
+                } else {
+                    appendLine("Doğrulanmış tehdit SHA-256 eşleşmesi bulunmadı.")
                 }
-                appendLine("Not: YARA eşleşmeleri ve hassas izinler inceleme sinyalidir; tek başına kötü amaçlılık kanıtı değildir. Eşleşme bulunmaması güvenlik garantisi vermez.")
+                if (yaraResult.coverageIncomplete || yaraResult.error != null) {
+                    appendLine("KAPSAM UYARISI: APK içeriğinin tamamı YARA-X tarafından incelenemedi. Dosya temiz kabul edilmedi.")
+                }
+                if (packageInfo == null || !manifest || !dex) {
+                    appendLine("APK yapısı beklenen biçimde doğrulanamadı; bu durum tek başına zararlı olduğu anlamına gelmez.")
+                }
+                appendLine("Sıradan izinler, paket bileşenleri ve düşük güvenli YARA inceleme eşleşmeleri ana kullanıcı raporunda gösterilmez.")
             }
             ApkInspectionResult(report, threatMatch, digest, fileName)
         } catch (e: Exception) {
@@ -2014,14 +2373,13 @@ class MainActivity : Activity() {
 
     private fun promptQuarantine(uri: Uri, result: ApkInspectionResult) {
         AlertDialog.Builder(this)
-            .setTitle("Bilinen tehdit eşleşmesi")
+            .setTitle("Doğrulanmış tehdit eşleşmesi")
             .setMessage(
-                "Seçilen APK'nın SHA-256 değeri çevrimiçi/yerel tehdit listesinde bulundu. " +
-                    "Dosyayı uygulamanın özel karantina alanına kopyalamak ve ardından orijinali silmeyi denemek ister misin? " +
-                    "Yanlış pozitif olasılığı nedeniyle işlem yalnızca onayından sonra yapılır.\n\nSHA-256: ${result.hash}"
+                "Seçilen APK'nın kendisi veya içindeki bir arşiv girdisi doğrulanmış tehdit listesiyle eşleşti. " +
+                    "Önce dosyanın tamamını özel karantinaya kopyalamak ister misin? Orijinali silmek için ayrıca onay isteyeceğim.\n\nSHA-256: ${result.hash}"
             )
             .setNegativeButton("Şimdilik bırak", null)
-            .setPositiveButton("Karantinaya taşı") { _, _ ->
+            .setPositiveButton("Karantinaya al") { _, _ ->
                 details.text = "Dosya özel karantinaya alınıyor…"
                 executor.execute {
                     val message = try {
@@ -2029,7 +2387,44 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {
                         "Karantinaya alma başarısız: ${e.message ?: e.javaClass.simpleName}"
                     }
-                    runOnUiThread { if (!isFinishing && !isDestroyed) details.text = message }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            details.text = message
+                            if (message.startsWith("Doğrulanmış kopya karantinaya alındı:")) {
+                                AlertDialog.Builder(this)
+                                    .setTitle("Orijinali silmek istiyor musun?")
+                                    .setMessage("Doğrulanmış karantina kopyası oluşturuldu. Orijinali silmeden hemen önce SHA-256 yeniden doğrulanacak. Seçtiğin APK'nın orijinalini silmek için ayrıca onay ver.")
+                                    .setNegativeButton("Karantinada bırak", null)
+                                    .setPositiveButton("Orijinali sil") { _, _ ->
+                                        details.text = "Orijinal APK yeniden doğrulanıyor…"
+                                        executor.execute {
+                                            val deleted = runCatching {
+                                                val verification = File.createTempFile("ceri-delete-verify-", ".apk", cacheDir)
+                                                try {
+                                                    contentResolver.openInputStream(uri)?.use { input ->
+                                                        FileOutputStream(verification).use { output -> copyBounded(input, output, MAX_APK) }
+                                                    } ?: error("Orijinal APK yeniden açılamadı.")
+                                                    sha256File(verification) == result.hash &&
+                                                        DocumentsContract.isDocumentUri(this, uri) &&
+                                                        DocumentsContract.deleteDocument(contentResolver, uri)
+                                                } finally {
+                                                    verification.delete()
+                                                }
+                                            }.getOrDefault(false)
+                                            runOnUiThread {
+                                                if (!isFinishing && !isDestroyed) {
+                                                    details.text = if (deleted) {
+                                                        "Orijinal APK tekrar hash doğrulandıktan sonra silindi; karantina kopyası korundu."
+                                                    } else {
+                                                        "Orijinal APK değişmiş olabilir veya Android sağlayıcısı silmeye izin vermedi. Orijinal yerinde kaldı; karantina kopyası korundu."
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }.show()
+                            }
+                        }
+                    }
                 }
             }
             .show()
@@ -2054,20 +2449,7 @@ class MainActivity : Activity() {
             temp.delete()
         }
 
-        val originalDeleted = try {
-            if (DocumentsContract.isDocumentUri(this, uri)) {
-                DocumentsContract.deleteDocument(contentResolver, uri)
-            } else {
-                false
-            }
-        } catch (_: Exception) {
-            false
-        }
-        return if (originalDeleted) {
-            "Dosya özel karantinaya taşındı. Orijinal dosya silindi. Karantina kopyası: ${target.name}"
-        } else {
-            "Dosyanın doğrulanmış kopyası özel karantinaya alındı; ancak Android dosya sağlayıcısı orijinali silmeye izin vermedi. Orijinal dosya ayrıca duruyor. Karantina kopyası: ${target.name}"
-        }
+        return "Doğrulanmış kopya karantinaya alındı: ${target.name}"
     }
 
     private fun showQuarantine() {
@@ -2197,6 +2579,7 @@ class MainActivity : Activity() {
         private const val REQ_DOMAIN_LIST = 207
         private const val REQ_YARA_RULES = 208
         private const val REQ_VPN = 209
+        private const val REQ_OVERLAY = 210
         private const val MAX_APK = 200L * 1024L * 1024L
     }
 }
