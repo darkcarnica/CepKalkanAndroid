@@ -41,8 +41,10 @@ jobs:
       - name: Run offline Bilge quality-gate regression tests
         run: python3 -m unittest discover -s scripts -p "test_bilge_staging_quality_unit.py" -v
 
+  # Run the real Staging evidence suite on PRs and branch pushes as well as
+  # manual dispatch. Previously workflow_dispatch-only silently skipped all
+  # 30 cases during normal PR validation.
   staging-quality:
-    if: github.event_name == 'workflow_dispatch'
     needs: unit-tests
     name: Run 30 retrieval and safety-evidence cases
     runs-on: ubuntu-latest
