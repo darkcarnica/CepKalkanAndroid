@@ -664,6 +664,7 @@ object DeviceStorageScanner {
                     result = YaraNativeEngine.scanFile(
                         context, file, sha256,
                         lowResourceMode = lowResourceDevice,
+                        quickMode = mode == DeviceScanMode.QUICK,
                         installedPackageName = installedPackageName,
                         knownHashes = knownHashes,
                         cachedRawResult = cachedRaw
@@ -681,6 +682,7 @@ object DeviceStorageScanner {
                 YaraNativeEngine.scanFile(
                     context, file, sha256,
                     lowResourceMode = lowResourceDevice,
+                    quickMode = mode == DeviceScanMode.QUICK,
                     installedPackageName = installedPackageName,
                     knownHashes = knownHashes,
                     onRawResult = { rawCachePayload = it },

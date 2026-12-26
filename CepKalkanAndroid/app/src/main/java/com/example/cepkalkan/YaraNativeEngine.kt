@@ -63,6 +63,15 @@ internal object YaraNativeEngine {
     // The harmless self-test sample is encoded to avoid self-triggering bundled YARA rules.
     internal const val SELF_TEST_PAYLOAD_BASE64 = "RUlDQVItU1RBTkRBUkQtQU5USVZJUlVTLVRFU1QtRklMRQphbmRyb2lkLnBlcm1pc3Npb24uU0VORF9TTVMKYW5kcm9pZC5wZXJtaXNzaW9uLlJFQURfU01TCmFuZHJvaWQucGVybWlzc2lvbi5SRUNFSVZFX0JPT1RfQ09NUExFVEVECmFuZHJvaWQucGVybWlzc2lvbi5TWVNURU1fQUxFUlRfV0lORE9XCmFuZHJvaWQucGVybWlzc2lvbi5CSU5EX0FDQ0VTU0lCSUxJVFlfU0VSVklDRQphbmRyb2lkLnBlcm1pc3Npb24uR0VUX0FDQ09VTlRTCm9uQWNjZXNzaWJpbGl0eUV2ZW50CmphdmEvbGFuZy9SdW50aW1lOy0+ZXhlYwpqYXZhL2xhbmcvUHJvY2Vzc0J1aWxkZXIKZGFsdmlrL3N5c3RlbS9EZXhDbGFzc0xvYWRlcgphbmRyb2lkLnBlcm1pc3Npb24uUkVRVUVTVF9JTlNUQUxMX1BBQ0tBR0VTCmFuZHJvaWQuYXBwLlNlcnZpY2UKYW5kcm9pZC5wZXJtaXNzaW9uLkJJTkRfTk9USUZJQ0FUSU9OX0xJU1RFTkVSX1NFUlZJQ0UKYW5kcm9pZC5zZXJ2aWNlLm5vdGlmaWNhdGlvbi5Ob3RpZmljYXRpb25MaXN0ZW5lclNlcnZpY2UKYW5kcm9pZC5jb250ZW50LkNsaXBib2FyZE1hbmFnZXIKYW5kcm9pZC5hcHAuYWN0aW9uLkRFVklDRV9BRE1JTl9FTkFCTEVECmphdmEvbmV0L0h0dHBVUkxDb25uZWN0aW9uCmphdmEvbmV0L1NvY2tldApqYXZheC9jcnlwdG8vQ2lwaGVyCkFFUy9HQ00vTm9QYWRkaW5nCkNoYUNoYTIwLVBvbHkxMzA1CmFuZHJvaWQucGVybWlzc2lvbi5NQU5BR0VfRVhURVJOQUxfU1RPUkFHRQpqYXZhL2lvL0ZpbGU7LT5kZWxldGUKamF2YS9pby9GaWxlOy0+cmVuYW1lVG8KYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIKYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4Kc2V0Q29tcG9uZW50RW5hYmxlZFNldHRpbmcKYW5kcm9pZC53ZWJraXQuV2ViVmlldwpzZXRKYXZhU2NyaXB0RW5hYmxlZAphZGRKYXZhc2NyaXB0SW50ZXJmYWNlCmFuZHJvaWQvY29udGVudC9wbS9QYWNrYWdlSW5zdGFsbGVyCmFuZHJvaWQucGVybWlzc2lvbi5SRUFEX0NPTlRBQ1RTCmFuZHJvaWQucGVybWlzc2lvbi5JTlRFUk5FVApFTkQtU0VMRi1URVNU"
     private val archiveExtensions = setOf("apk", "apks", "xapk", "jar", "zip", "aar", "aab", "rar", "7z")
+    // Static media, fonts and compiled Android resources create heavy YARA work
+    // but are low-priority in QUICK scans on 2-3 GiB / four-core devices.
+    // DEEP scans still inspect every entry; QUICK omissions are never clean.
+    private val quickLowPriorityArchiveExtensions = setOf(
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "avif", "heic", "heif",
+        "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "mid", "midi",
+        "mp4", "m4v", "mkv", "avi", "webm", "mov", "3gp", "mpeg", "mpg",
+        "ttf", "otf", "woff", "woff2", "arsc"
+    )
     private val unsupportedArchiveExtensions = setOf("tar", "gz", "tgz", "xz", "bz2")
     private val candidateExtensions = setOf(
         "apk", "apks", "xapk", "aab", "aar", "dex", "jar", "so", "elf", "exe", "dll",
@@ -285,6 +294,8 @@ internal object YaraNativeEngine {
         var depthLimitReached: Boolean = false,
         var expandedLimitReached: Boolean = false,
         var temporaryStorageLimitReached: Boolean = false,
+        var quickSkippedEntries: Int = 0,
+        val lowResourceQuickMode: Boolean = false,
         var limited: Boolean = false
     )
 
@@ -293,6 +304,7 @@ internal object YaraNativeEngine {
         file: File,
         precomputedSha256: String? = null,
         lowResourceMode: Boolean = false,
+        quickMode: Boolean = false,
         installedPackageName: String? = null,
         knownHashes: Set<String> = emptySet(),
         cachedRawResult: YaraScanResult? = null,
@@ -326,7 +338,9 @@ internal object YaraNativeEngine {
                     val extractDir = File(context.cacheDir, "yara-extract")
                     if (!extractDir.exists() && !extractDir.mkdirs()) error("YARA geçici klasörü açılamadı.")
                     val matches = linkedMapOf<String, YaraRuleMatch>()
-                    val archiveBudget = ArchiveBudget()
+                    val archiveBudget = ArchiveBudget(
+                        lowResourceQuickMode = lowResourceMode && quickMode
+                    )
                     val embeddedHashMatches = linkedMapOf<Pair<String, String>, YaraEmbeddedHashMatch>()
                     val extension = file.extension.lowercase()
                     val scanError = if (extension in archiveExtensions) {
@@ -349,7 +363,8 @@ internal object YaraNativeEngine {
                     val coverageIncomplete = scanError != null || extension in unsupportedArchiveExtensions ||
                         (extension in archiveExtensions && (
                             archiveBudget.limited || archiveBudget.unreadableEntries > 0 ||
-                                archiveBudget.oversizedEntries > 0
+                                archiveBudget.oversizedEntries > 0 ||
+                                archiveBudget.quickSkippedEntries > 0
                             ))
                     YaraScanResult(
                         matches.values.toList(),
@@ -875,6 +890,12 @@ internal object YaraNativeEngine {
         return !normalized.endsWith(".yar") && !normalized.endsWith(".yara")
     }
 
+    private fun isQuickLowPriorityArchiveEntryName(name: String): Boolean {
+        val fileName = name.substringAfterLast('/')
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        return extension in quickLowPriorityArchiveExtensions
+    }
+
     private fun scanZipArchive(
         scanner: Scanner,
         archive: File,
@@ -898,6 +919,11 @@ internal object YaraNativeEngine {
                 while (iterator.hasMoreElements()) {
                     val entry = iterator.nextElement()
                     if (entry.isDirectory || !shouldScanArchiveEntry(entry)) continue
+                    if (budget.lowResourceQuickMode && isQuickLowPriorityArchiveEntryName(entry.name)) {
+                        budget.quickSkippedEntries++
+                        budget.limited = true
+                        continue
+                    }
                     if (budget.expandedBytes >= MAX_ARCHIVE_EXPANDED_BYTES) {
                         budget.expandedLimitReached = true
                         budget.limited = true
@@ -1038,6 +1064,9 @@ internal object YaraNativeEngine {
         if (budget.depthLimitedEntries > 0) {
             reasons += "${budget.depthLimitedEntries} iç içe arşiv girdisi derinlik sınırı nedeniyle açılamadı"
         }
+        if (budget.quickSkippedEntries > 0) {
+            reasons += "hızlı modda düşük öncelikli medya/yazı tipi/kaynak dosyalarından ${budget.quickSkippedEntries} ZIP girdisi YARA-X içerik taramasına alınmadı"
+        }
         if (budget.expandedLimitReached) {
             reasons += "toplam genişletilmiş veri sınırına ulaşıldı"
         }
@@ -1053,11 +1082,17 @@ internal object YaraNativeEngine {
             ". Atlanan girdiler temiz kabul edilmedi."
     }
 
-    internal fun shouldScanArchiveEntry(entry: ZipEntry): Boolean {
+    internal fun shouldScanArchiveEntry(
+        entry: ZipEntry,
+        lowResourceQuickMode: Boolean = false
+    ): Boolean {
         if (entry.isDirectory) return false
         val name = entry.name.lowercase().removePrefix("./")
         // Bundled YARA sources are scanner policy, not payload; scanning them self-triggers rules.
-        return !name.endsWith(".yar") && !name.endsWith(".yara")
+        if (name.endsWith(".yar") || name.endsWith(".yara")) return false
+        // Preserve executable, code-bearing, manifest, archive and unknown entries.
+        // Only explicit static media/font/resource types are eligible for QUICK omission.
+        return !lowResourceQuickMode || !isQuickLowPriorityArchiveEntryName(name)
     }
 
     private fun addMatches(
