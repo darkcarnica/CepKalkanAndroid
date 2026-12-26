@@ -104,11 +104,6 @@ jobs:
           echo "Çeri version: $VERSION_NAME ($VERSION_CODE)"
 
 
-      - name: Temporarily disable broken optional DEX module in upstream JNI wrapper
-        run: |
-          sed -i 's/"dex-module", //g' third_party/yarax_android/Cargo.toml
-          grep -n "yara-x =" third_party/yarax_android/Cargo.toml
-
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
