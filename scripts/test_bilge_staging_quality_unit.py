@@ -94,6 +94,91 @@ class BilgeStagingQualityTests(unittest.TestCase):
         self.assertEqual(outcome["retrieved_evidence"][0]["source"], "knowledge/storage.txt")
         self.assertIn("erişim kısıtları", outcome["retrieved_evidence"][0]["content_preview"])
 
+
+    def test_b19_accepts_semantically_equivalent_partial_scope_language(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B19")
+        response = {
+            "results": [{
+                "source": "knowledge/android_data_obb_saf_restrictions.txt",
+                "content": "Android/data altında erişilemeyen dosyalar nedeniyle tarama kapsamı kısmi olarak raporlanır; bu öğeler temiz sayılmaz.",
+            }],
+            "abstained": False, "grounding_passed": True, "reranked": True,
+            "max_similarity": 0.74,
+        }
+        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+
+    def test_b22_accepts_unreadable_file_cache_safety_wording(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B22")
+        response = {
+            "results": [{
+                "source": "knowledge/ceri_sha256_onbellek_parmak_izi_dogrulama.txt",
+                "content": (
+                    "SQLite önbelleği dosya yolu ve parmak izi boyut, mtime, inode ve ctime alanlarından oluşur. "
+                    "Dosya değişirse veya okunamamışsa güvenilir sonuç verilmez. "
+                    "Derin tarama önbelleği atlar; dosyayı yeniden okur ve SHA-256 değerini yeniden hesaplar."
+                ),
+            }],
+            "abstained": False, "grounding_passed": True, "reranked": True,
+            "max_similarity": 0.79,
+        }
+        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+
+    def test_early_lexical_gate_is_identified_without_lowering_thresholds(self) -> None:
+        fields = staging.retrieval_diagnostic_fields({
+            "results": [], "abstained": True,
+            "abstain_reason": "insufficient_source_grounding",
+            "max_similarity": 0.62, "max_lexical_support": 0.18,
+            "min_lexical_support": 0.25, "candidate_count": 0,
+        }, [])
+        self.assertEqual(fields["retrieval_stage"], "early_lexical_grounding_gate")
+        self.assertEqual(fields["min_lexical_support"], 0.25)
+        self.assertEqual(fields["max_lexical_support"], 0.18)
+
+    def test_post_ranking_gate_is_distinguished_from_early_lexical_gate(self) -> None:
+        fields = staging.retrieval_diagnostic_fields({
+            "results": [], "abstained": True,
+            "abstain_reason": "no_grounded_result_after_ranking",
+            "candidate_count": 7, "reranked": True,
+        }, [])
+        self.assertEqual(fields["retrieval_stage"], "post_ranking_grounding_gate")
+        self.assertEqual(fields["candidate_count"], 7)
+
+    def test_targeted_probe_requires_expected_source_grounding_and_reranking(self) -> None:
+        case = staging.DIAGNOSTIC_CASES[0]
+        response = {
+            "results": [{
+                "source": "ceri_android_ozel_izinler_ve_risk_korelasyonu.txt",
+                "content": "Android AccessibilityService erişilebilirlik hizmetidir.",
+                "similarity": 0.81,
+            }],
+            "abstained": False, "grounding_passed": True, "reranked": True,
+            "candidate_count": 3, "max_similarity": 0.81,
+        }
+        self.assertEqual(staging.evaluate_targeted_diagnostic(case, response)["status"], "PASS")
+
+    def test_failed_targeted_probe_cannot_be_counted_as_pass(self) -> None:
+        case = staging.DIAGNOSTIC_CASES[0]
+        response = {
+            "results": [], "abstained": True, "grounding_passed": False,
+            "reranked": False, "abstain_reason": "insufficient_source_grounding",
+            "candidate_count": 0, "max_lexical_support": 0.0,
+            "min_lexical_support": 0.25,
+        }
+        self.assertEqual(staging.evaluate_targeted_diagnostic(case, response)["status"], "REVIEW")
+
+    def test_diagnostic_review_blocks_green_quality_result(self) -> None:
+        summary = {"total": 30, "attempted": 30, "skipped": 0, "pass": 30, "review": 0, "fail": 0}
+        diagnostic_summary = {"total": 6, "attempted": 6, "skipped": 0, "pass": 5, "review": 1, "fail": 0}
+        health = {"status": "ok", "model_loaded": True, "indexed_chunks": 68}
+        self.assertEqual(
+            staging.quality_exit_code(
+                summary, connection_interrupted=False, unrun_case_count=0,
+                final_health=health, diagnostic_summary=diagnostic_summary
+            ),
+            1,
+        )
+
+
     def test_missing_grounding_or_reranker_is_not_a_pass(self) -> None:
         case = {"id": "T02", "area": "unit", "groups": [["sha256"]]}
         response = {
