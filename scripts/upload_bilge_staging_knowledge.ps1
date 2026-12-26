@@ -29,9 +29,9 @@ if (($actualFiles -join [Environment]::NewLine) -ne ($expectedFiles -join [Envir
 $deploySelected = $false
 try {
     Write-Host "Hugging Face Staging deploy tokeni seciliyor..."
-    & hf auth switch --token-name ceri-staging-deploy
+    & hf auth switch --token-name bilge-staging-secrets
     if ($LASTEXITCODE -ne 0) {
-        throw "ceri-staging-deploy tokeni secilemedi. Yukleme yapilmadi."
+        throw "bilge-staging-secrets tokeni secilemedi. Yukleme yapilmadi."
     }
     $deploySelected = $true
 
