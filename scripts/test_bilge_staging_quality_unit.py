@@ -121,7 +121,8 @@ class BilgeStagingQualityTests(unittest.TestCase):
             "abstained": False, "grounding_passed": True, "reranked": True,
             "max_similarity": 0.79,
         }
-        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+        outcome = staging.evaluate(case, response)
+        self.assertEqual(outcome["status"], "PASS", outcome["reason"])
 
     def test_early_lexical_gate_is_identified_without_lowering_thresholds(self) -> None:
         fields = staging.retrieval_diagnostic_fields({
