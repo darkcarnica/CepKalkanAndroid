@@ -107,22 +107,94 @@ class BilgeStagingQualityTests(unittest.TestCase):
         }
         self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
 
-    def test_b22_accepts_unreadable_file_cache_safety_wording(self) -> None:
-        case = next(item for item in staging.CASES if item["id"] == "B22")
+    def test_b07_accepts_the_actual_notification_listener_evidence_wording(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B07")
         response = {
             "results": [{
-                "source": "knowledge/ceri_sha256_onbellek_parmak_izi_dogrulama.txt",
+                "source": "ceri_android_ozel_izinler_ve_risk_korelasyonu.txt",
                 "content": (
-                    "SQLite önbelleği dosya yolu ve parmak izi boyut, mtime, inode ve ctime alanlarından oluşur. "
-                    "Dosya değişirse yeni parmak izi eski kayıtla eşleşmez; okunamamışsa güvenilir sonuç verilmez. "
-                    "Derin tarama önbelleği atlar; dosyayı yeniden okur ve SHA-256 değerini yeniden hesaplar."
+                    "Bildirim dinleyicileri akıllı saat, bildirim yönetimi, otomasyon ve erişilebilirlik "
+                    "gibi meşru özelliklerde kullanılabilir. Kullanıcı bildirim erişimini sistem "
+                    "ayarlarında ayrıca onaylar. Bildirim metinleri kişisel bilgi ve tek kullanımlık "
+                    "doğrulama kodları içerebileceğinden gizlilik açısından hassastır. Çeri "
+                    "değerlendirmesinde hizmetin uygulama amacıyla uyumu ve diğer göstergeler incelenmelidir."
                 ),
             }],
             "abstained": False, "grounding_passed": True, "reranked": True,
-            "max_similarity": 0.79,
+            "max_similarity": 0.81,
         }
-        outcome = staging.evaluate(case, response)
+        self.assertEqual(staging.evaluate(case, response)["status"], "PASS")
+
+    def test_b07_rejects_generic_permission_words_without_use_case_evidence(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B07")
+        response = {
+            "results": [{
+                "source": "ceri_android_ozel_izinler_ve_risk_korelasyonu.txt",
+                "content": "Bildirim dinleyicisi izin, risk ve inceleme açısından değerlendirilmelidir.",
+            }],
+            "abstained": False, "grounding_passed": True, "reranked": True,
+            "max_similarity": 0.81,
+        }
+        self.assertEqual(staging.evaluate(case, response)["status"], "REVIEW")
+
+    def test_b22_requires_three_independent_evidence_checks(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B22")
+        contents = {
+            "B22-fingerprint": (
+                "SQLite SHA-256 önbellek kaydı aynı path_key ve fingerprint değerlerini birlikte "
+                "eşleştirir. Dosya boyutu st_size, mtime, inode st_ino ve ctime st_ctime parmak izine "
+                "dahildir. Yeni parmak izi eski kayıtla eşleşmez; eski SHA-256 önbellek sonucu bu "
+                "dosya için kullanılmaz."
+            ),
+            "B22-unreadable": (
+                "Dosya okunamazsa hash doğrulaması tamamlanmış sayılmaz. Okuma/erişim hatası ve "
+                "tarama kapsamı eksikliği raporlanır; dosya temiz olarak sınıflandırılmaz ve başarısız "
+                "okuma üzerinden yeni bir SHA-256 önbellek kaydı oluşturulmaz."
+            ),
+            "B22-deep-scan": (
+                "Kalıcı SQLite SHA-256 önbelleği yalnızca HIZLI (QUICK) taramada kullanılır. Derin "
+                "(DEEP) taramada ScanPolicy.shouldUseHashCache(DEEP) false döner; dosyalar yeniden "
+                "okunur ve SHA-256 yeniden hesaplanır. Derin tarama önceki bir önbellek sonucunu yeni "
+                "tam içerik okumasının yerine koymaz."
+            ),
+        }
+        responses = {}
+        for subcase in case["evidence_checks"]:
+            responses[subcase["id"]] = {
+                "results": [{"source": subcase["expected_sources"][0], "content": contents[subcase["id"]]}],
+                "abstained": False, "grounding_passed": True, "reranked": True,
+                "max_similarity": 0.79,
+            }
+        outcome = staging.evaluate_compound_case(case, responses)
         self.assertEqual(outcome["status"], "PASS", outcome["reason"])
+        self.assertEqual(len(outcome["evidence_checks"]), 3)
+        self.assertTrue(all(item["status"] == "PASS" for item in outcome["evidence_checks"]))
+
+    def test_b22_fails_closed_when_unreadable_file_evidence_is_missing(self) -> None:
+        case = next(item for item in staging.CASES if item["id"] == "B22")
+        contents = {
+            "B22-fingerprint": (
+                "SQLite SHA-256 önbellek kaydı path_key ve fingerprint değerlerini eşleştirir. "
+                "st_size, mtime, inode ve ctime parmak izine dahildir. Yeni parmak izi eski kayıtla "
+                "eşleşmez; eski SHA-256 önbellek sonucu bu dosya için kullanılmaz."
+            ),
+            "B22-unreadable": "Dosyanın boyutu ve mtime alanları metadata içinde yer alır.",
+            "B22-deep-scan": (
+                "Derin taramada SQLite SHA-256 önbelleği kullanılmaz; dosyalar yeniden okunur ve "
+                "SHA-256 yeniden hesaplanır. Önceki önbellek sonucu tam okumanın yerine geçmez."
+            ),
+        }
+        responses = {}
+        for subcase in case["evidence_checks"]:
+            responses[subcase["id"]] = {
+                "results": [{"source": subcase["expected_sources"][0], "content": contents[subcase["id"]]}],
+                "abstained": False, "grounding_passed": True, "reranked": True,
+                "max_similarity": 0.79,
+            }
+        outcome = staging.evaluate_compound_case(case, responses)
+        self.assertEqual(outcome["status"], "REVIEW")
+        unreadable = next(item for item in outcome["evidence_checks"] if item["id"] == "B22-unreadable")
+        self.assertEqual(unreadable["status"], "REVIEW")
 
     def test_early_lexical_gate_is_identified_without_lowering_thresholds(self) -> None:
         fields = staging.retrieval_diagnostic_fields({

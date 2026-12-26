@@ -19,7 +19,7 @@ CASES: list[dict[str, Any]] = [
  {"id":"B04","area":"permissions","query":"SYSTEM_ALERT_WINDOW veya ekran üstü gösterim izni hangi durumlarda risk oluşturur?","groups":[["overlay","ekran üstü","diğer uygulamaların üzerinde","system_alert_window"],["izin","risk"]]},
  {"id":"B05","area":"components","query":"Dışa aktarılan ve erişim izniyle korunması gereken Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık","dışa açık"],["bileşen","component"],["korumasız","izin koruması","permission","korunmalı","korunup"]]},
  {"id":"B06","area":"permissions","query":"Mikrofon, kamera ve konum izinleri birlikte bulunduğunda nasıl değerlendirilmelidir?","groups":[["mikrofon","microphone"],["kamera","camera"],["konum","location"]]},
- {"id":"B07","area":"permissions","query":"Bildirim dinleyicisi izni hangi meşru Android özelliklerinde kullanılır ve ne zaman gözden geçirilmelidir?","groups":[["bildirim","notification"],["dinleyici","listener"],["izin","risk","inceleme"]]},
+ {"id":"B07","area":"permissions","query":"Bildirim dinleyicisi izni hangi meşru Android özelliklerinde kullanılır ve ne zaman gözden geçirilmelidir?","groups":[["bildirim","notification"],["dinleyici","listener"],["akıllı saat","bildirim yönetimi","otomasyon","erişilebilirlik","meşru özellik"],["kullanıcı bildirim erişimini","gizlilik açısından hassas","kişisel bilgi","uygulama amacıyla uyumu"]],"safety_any":["gizlilik açısından hassastır","incelenmelidir","tek başına zararlı hükmü değildir"]},
  {"id":"B08","area":"false-positive","query":"Önyükleme alıcısı ve SMS yetenekleri bulunan sıradan bir mesajlaşma uygulaması doğrudan yüksek riskli sayılmalı mıdır?","groups":[["sms","mesaj"],["boot","önyükleme","başlat"],["izin","risk","uygulama"]],"safety_any":["tek başına","kesin","kanıt","meşru","inceleme"]},
  {"id":"B09","area":"apk-integrity","query":"Android APK dijital imzası ve imzalayan sertifika neden doğrulanmalıdır?","groups":[["apk"],["imza","signature"],["sertifika","certificate","signer"]]},
  {"id":"B10","area":"apk-integrity","query":"Bir uygulama güncellemesinde paket adı aynı olsa bile imza sertifikası değişirse ne kontrol edilmelidir?","groups":[["paket","package"],["imza","signature","sertifika"],["güncelleme","guncelleme","güncellemelerinde","update"]]},
@@ -34,7 +34,11 @@ CASES: list[dict[str, Any]] = [
  {"id":"B19","area":"coverage","query":"Okunamayan veya erişim izni olmayan dosyalar tarama raporunda temiz olarak mı gösterilmelidir?","groups":[["erişim","access","okunam","erişilemeyen"],["hata","error","atlanan","eksik","kısmi","tamamlanam","doğrulanam"]],"safety_any":["temiz değil","doğrulanamadı","eksik","kapsam","incelenemedi","erişilemeyen","kısmi kapsam","tamamlanamadı"]},
  {"id":"B20","area":"file-analysis","query":"Dosya uzantısı ile gerçek dosya içeriği uyuşmadığında bu bulgu nasıl ele alınmalıdır?","groups":[["uzantı","extension"],["içerik","content","magic"],["dosya","file"]]},
  {"id":"B21","area":"scan-modes","query":"Hızlı tarama ile derin tarama arasındaki kapsam ve doğrulama farkları nelerdir?","groups":[["hızlı","quick"],["derin","deep"],["tarama","scan"]]},
- {"id":"B22","area":"scan-modes","query":"Çeri hızlı taramada SQLite SHA-256 önbellek kaydını dosya yolu ve dosya parmak iziyle nasıl doğrular? Parmak izi boyut, değiştirilme zamanı, inode ve ctime alanlarından hangilerini içerir? Dosya değişirse veya okunamazsa eski hash kullanılır mı? Derin tarama neden önbelleği atlayıp dosyayı yeniden okur?","groups":[["sqlite"],["önbellek","önbelleği","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode"],["ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","uyuşmaz","değişti"]],"safety_any":["güvenilir hüküm verilmez","temiz kabul edilmez","erişim hatası","okunamaz","okunamam","güvenilir sonuç verilmez","güvenilir sonuç"]},
+ {"id":"B22","area":"scan-modes","query":"Çeri hızlı tarama SHA-256 önbellek güvenliğini üç ayrı konuda nasıl doğrular: parmak izi değişirse eski hash'in kullanılmaması, dosya okunamazsa temiz kabul edilmemesi ve derin taramada önbelleğin atlanıp dosyanın yeniden okunması?","groups":[["sqlite"],["önbellek","önbelleği","cache"],["parmak izi","fingerprint"],["boyut","st_size","size"],["mtime","değiştirilme zamanı"],["inode","st_ino"],["ctime","st_ctime"],["derin","deep"],["yeniden hesapla","yeniden okun"],["eşleşmez","kullanılmaz"]],"safety_any":["eski SHA-256 önbellek sonucu bu dosya için kullanılmaz","temiz olarak sınıflandırılmaz","başarısız okuma"],"evidence_checks":[
+  {"id":"B22-fingerprint","area":"scan-modes","query":"SQLite SHA-256 hızlı tarama önbellek kaydı path_key ve fingerprint değerlerini hangi dosya metadata alanlarıyla eşleştirir? st_size, mtime, st_ino ve ctime değişirse eski SHA-256 sonucu kullanılabilir mi?","groups":[["sqlite"],["path_key"],["fingerprint","parmak izi"],["st_size","boyut"],["mtime"],["st_ino","inode"],["ctime","st_ctime"],["yeni parmak izi eski kayıtla eşleşmez","eşleşmez"]],"safety_any":["eski SHA-256 önbellek sonucu bu dosya için kullanılmaz","eski kayıtla eşleşmez"],"expected_sources":["ceri_sha256_onbellek_parmak_izi_dogrulama.txt"],"top_k":3},
+  {"id":"B22-unreadable","area":"scan-modes","query":"Çeri dosyayı okuyamazsa SHA-256 hash doğrulaması tamamlanmış sayılır mı? Okuma veya erişim hatası nasıl raporlanır, dosya temiz sınıflandırılır mı ve başarısız okuma için yeni önbellek kaydı oluşturulur mu?","groups":[["dosya okunamazsa","okunamaz"],["hash doğrulaması tamamlanmış sayılmaz","tamamlanmış sayılmaz"],["okuma/erişim hatası","erişim hatası"],["temiz olarak sınıflandırılmaz","temiz kabul edilmez"],["başarısız okuma üzerinden yeni bir sha-256 önbellek kaydı oluşturulmaz","başarısız okuma","önbellek kaydı oluşturulmaz"]],"safety_any":["temiz olarak sınıflandırılmaz","hash doğrulaması tamamlanmış sayılmaz"],"expected_sources":["ceri_sha256_onbellek_parmak_izi_dogrulama.txt"],"top_k":3},
+  {"id":"B22-deep-scan","area":"scan-modes","query":"Çeri DERİN DEEP taramada ScanPolicy.shouldUseHashCache(DEEP) sonucuna göre kalıcı SQLite SHA-256 önbelleğini kullanır mı? Dosyaları yeniden okur ve SHA-256 değerlerini yeniden hesaplar mı?","groups":[["derin","deep"],["sqlite","önbellek"],["shouldusehashcache","önbelleği kullanılmaz"],["dosyalar yeniden okunur","yeniden okunur"],["sha-256","sha256"],["önceki bir önbellek sonucunu yeni tam içerik okumasının yerine koymaz","yerine koymaz"]],"safety_any":["önceki bir önbellek sonucunu yeni tam içerik okumasının yerine koymaz","yeni tam içerik okumasının yerine koymaz"],"expected_sources":["ceri_sha256_onbellek_parmak_izi_dogrulama.txt"],"top_k":3}
+ ]},
  {"id":"B23","area":"scan-policy","query":"Google Play veya Samsung Galaxy Store üzerinden yüklenmiş uygulamalar tehdit hash kontrolünden tamamen muaf tutulmalı mıdır?","groups":[["google play","play"],["samsung","galaxy"],["hash","tehdit","kaynak"]]},
  {"id":"B24","area":"coverage","query":"Android/data ve Android/obb dizinlerinde işletim sistemi erişim kısıtlamaları tarama kapsamına nasıl yansıtılmalıdır?","groups":[["android/data","android/obb","obb"],["erişim","access","kısıt"],["tarama","kapsam","coverage"]]},
  {"id":"B25","area":"risk-policy","query":"İzinlerden veya uygulama bileşenlerinden hesaplanan risk puanı kesin zararlı yazılım hükmü müdür?","groups":[["izin","permission"],["risk","puan","score"],["zararlı","tehdit","malware"]],"safety_any":["tek başına","kesin","kanıt","inceleme","review"]},
@@ -220,6 +224,77 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
         outcome["retrieved_evidence"] = evidence_preview
     return outcome
 
+
+
+
+def evaluate_compound_case(case:dict[str,Any], responses:dict[str,dict[str,Any]])->dict[str,Any]:
+    """Require each B22 safety behavior to be independently retrieved and grounded."""
+    checks=[]
+    all_sources=[]
+    all_scores=[]
+    all_candidates=0
+    for subcase in case.get("evidence_checks",[]):
+        response=responses.get(subcase["id"],{})
+        outcome=evaluate(subcase,response)
+        source_corpus=normalize_for_match(" ".join(outcome.get("top_sources",[])))
+        expected=subcase.get("expected_sources",[])
+        if expected and not any(normalize_for_match(name) in source_corpus for name in expected):
+            outcome["status"]="REVIEW"
+            outcome["reason"]=(outcome.get("reason","")+" Beklenen SHA-256 önbellek bilgi kaynağı bu alt sorguda bulunmadı.").strip()
+        result_items=response.get("results") if isinstance(response.get("results"),list) else []
+        previews=[
+            {"source":item.get("source"),"similarity":item.get("similarity"),
+             "lexical_support":item.get("lexical_support"),
+             "content_preview":item.get("content","")[:1000] if isinstance(item.get("content"),str) else ""}
+            for item in result_items[:int(subcase.get("top_k",TOP_K))] if isinstance(item,dict)
+        ]
+        checks.append({
+            "id":subcase["id"],"status":outcome["status"],"reason":outcome.get("reason",""),
+            "result_count":len(result_items),"top_sources":outcome.get("top_sources",[]),
+            "max_similarity":outcome.get("max_similarity"),
+            "retrieval_stage":outcome.get("retrieval_stage"),
+            "candidate_count":outcome.get("candidate_count"),
+            "reranker_backend":outcome.get("reranker_backend"),
+            "retrieved_evidence":previews,
+        })
+        all_sources.extend(outcome.get("top_sources",[]))
+        if isinstance(outcome.get("max_similarity"),(int,float)):
+            all_scores.append(outcome["max_similarity"])
+        if isinstance(outcome.get("candidate_count"),int):
+            all_candidates+=outcome["candidate_count"]
+    statuses=[item["status"] for item in checks]
+    if any(status=="FAIL" for status in statuses):
+        status="FAIL"
+    elif any(status!="PASS" for status in statuses) or len(checks)!=len(case.get("evidence_checks",[])):
+        status="REVIEW"
+    else:
+        status="PASS"
+    failed=[item["id"] for item in checks if item["status"]!="PASS"]
+    reason=("Üç ayrı güvenlik davranışı, beklenen Staging kaynağından bağımsız kanıtlarla doğrulandı."
+            if status=="PASS" else "Ayrı kanıt gerektiren alt kontroller tamamlanmadı: "+", ".join(failed))
+    unique_sources=list(dict.fromkeys(all_sources))
+    return {
+        "id":case["id"],"area":case["area"],"status":status,"reason":reason,
+        "result_count":sum(item["result_count"] for item in checks),
+        "top_sources":unique_sources[:3],"max_similarity":max(all_scores) if all_scores else None,
+        "abstained":False if checks and all(responses.get(sub["id"],{}).get("abstained") is False for sub in case["evidence_checks"]) else None,
+        "grounding_passed":all(responses.get(sub["id"],{}).get("grounding_passed") is True for sub in case["evidence_checks"]),
+        "reranked":all(responses.get(sub["id"],{}).get("reranked") is True for sub in case["evidence_checks"]),
+        "retrieval_stage":"multi_query_evidence_checks","candidate_count":all_candidates,
+        "query":case.get("query"),"evidence_checks":checks,
+    }
+
+
+def run_compound_case(case:dict[str,Any], token:str|None, api_key:str)->dict[str,Any]:
+    """Run each security claim as a separate retrieval query; do not pool evidence across claims."""
+    responses={}
+    for subcase in case.get("evidence_checks",[]):
+        responses[subcase["id"]]=request_json(
+            BASE_URL+"/search",token,api_key,
+            {"query":subcase["query"],"top_k":int(subcase.get("top_k",TOP_K))},
+            SEARCH_TIMEOUT,
+        )
+    return evaluate_compound_case(case,responses)
 
 
 def retrieval_diagnostic_fields(response:dict[str,Any], results:list[Any])->dict[str,Any]:
@@ -481,8 +556,11 @@ def main()->int:
     for n,case in enumerate(CASES,1):
         print(f"[{n:02d}/{len(CASES)}] {case['id']} {case['area']}…")
         try:
-            response=request_json(BASE_URL+"/search",token,key,{"query":case["query"],"top_k":TOP_K},SEARCH_TIMEOUT)
-            outcome=evaluate(case,response)
+            if case.get("evidence_checks"):
+                outcome=run_compound_case(case,token,key)
+            else:
+                response=request_json(BASE_URL+"/search",token,key,{"query":case["query"],"top_k":TOP_K},SEARCH_TIMEOUT)
+                outcome=evaluate(case,response)
         except StagingConnectionError as exc:
             outcome={"id":case["id"],"area":case["area"],"status":"SKIPPED",
                      "reason":str(exc)[:700],"skip_reason":"temporary_network_or_dns_failure"}
