@@ -114,7 +114,7 @@ class BilgeStagingQualityTests(unittest.TestCase):
                 "source": "knowledge/ceri_sha256_onbellek_parmak_izi_dogrulama.txt",
                 "content": (
                     "SQLite önbelleği dosya yolu ve parmak izi boyut, mtime, inode ve ctime alanlarından oluşur. "
-                    "Dosya değişirse veya okunamamışsa güvenilir sonuç verilmez. "
+                    "Dosya değişirse yeni parmak izi eski kayıtla eşleşmez; okunamamışsa güvenilir sonuç verilmez. "
                     "Derin tarama önbelleği atlar; dosyayı yeniden okur ve SHA-256 değerini yeniden hesaplar."
                 ),
             }],
