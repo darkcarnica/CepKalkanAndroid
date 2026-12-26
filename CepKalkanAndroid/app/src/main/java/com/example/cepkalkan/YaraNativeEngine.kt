@@ -1118,7 +1118,7 @@ internal object YaraNativeEngine {
             reasons += "${budget.depthLimitedEntries} iç içe arşiv girdisi derinlik sınırı nedeniyle açılamadı"
         }
         if (budget.quickSkippedEntries > 0) {
-            reasons += "hızlı modda düşük öncelikli medya/yazı tipi/kaynak dosyalarından ${budget.quickSkippedEntries} ZIP girdisi YARA-X içerik taramasına alınmadı"
+            reasons += "hızlı modda düşük öncelikli medya/yazı tipi/kaynak dosyalarından ${budget.quickSkippedEntries} arşiv girdisi YARA-X içerik taramasına alınmadı"
         }
         if (budget.expandedLimitReached) {
             reasons += "toplam genişletilmiş veri sınırına ulaşıldı"

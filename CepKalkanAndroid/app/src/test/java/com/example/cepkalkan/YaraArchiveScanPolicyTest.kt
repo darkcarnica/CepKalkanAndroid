@@ -70,7 +70,7 @@ class YaraArchiveScanPolicyTest {
             limited = true
         )
         val note = YaraNativeEngine.archiveCoverageNote("sample.apk", budget)
-        assertTrue(note.orEmpty().contains("3 ZIP girdisi"))
+        assertTrue(note.orEmpty().contains("3 arşiv girdisi"))
         assertTrue(note.orEmpty().contains("Atlanan girdiler temiz kabul edilmedi"))
     }
 
