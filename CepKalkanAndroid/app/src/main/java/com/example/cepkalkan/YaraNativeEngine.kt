@@ -114,6 +114,16 @@ internal object YaraNativeEngine {
     internal fun isWithinArchiveEntrySizeLimit(entrySizeBytes: Long): Boolean =
         entrySizeBytes < 0L || entrySizeBytes <= MAX_ARCHIVE_EXPANDED_BYTES
 
+    /** Separates cached full scans from the intentionally partial low-resource QUICK archive policy. */
+    internal fun cachePolicyContext(installedPackageName: String?, lowResourceQuickMode: Boolean): String {
+        val archivePolicy = if (lowResourceQuickMode) {
+            "low-resource-quick-static-filter-v1"
+        } else {
+            "full-archive-members-v1"
+        }
+        return "${installedPackageName.orEmpty()}|archive-policy:$archivePolicy"
+    }
+
     internal fun isSupportedArchiveFormat(extension: String): Boolean =
         extension.lowercase() in archiveExtensions
 

@@ -48,6 +48,33 @@ class YaraArchiveScanPolicyTest {
     }
 
     @Test
+    fun lowResourceQuickCacheCannotBeReusedAsAFullDeepScanResult() {
+        val quickContext = YaraNativeEngine.cachePolicyContext(
+            installedPackageName = "com.example.sample",
+            lowResourceQuickMode = true
+        )
+        val deepContext = YaraNativeEngine.cachePolicyContext(
+            installedPackageName = "com.example.sample",
+            lowResourceQuickMode = false
+        )
+        assertTrue(quickContext != deepContext)
+        assertTrue(quickContext.contains("low-resource-quick-static-filter-v1"))
+        assertTrue(deepContext.contains("full-archive-members-v1"))
+    }
+
+    @Test
+    fun quickArchiveCoverageExplainsSkippedStaticEntries() {
+        val budget = YaraNativeEngine.ArchiveBudget(
+            quickSkippedEntries = 3,
+            lowResourceQuickMode = true,
+            limited = true
+        )
+        val note = YaraNativeEngine.archiveCoverageNote("sample.apk", budget)
+        assertTrue(note.orEmpty().contains("3 ZIP girdisi"))
+        assertTrue(note.orEmpty().contains("Atlanan girdiler temiz kabul edilmedi"))
+    }
+
+    @Test
     fun bundledRuleSourcesStayExcludedFromPayloadScanning() {
         assertFalse(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("rules/ceri.yar")))
         assertFalse(

@@ -645,7 +645,10 @@ object DeviceStorageScanner {
             if (!YaraNativeEngine.isCandidate(file)) {
                 return YaraWorkOutcome(YaraScanResult(emptyList()))
             }
-            val packageContext = installedPackageName.orEmpty()
+            val packageContext = YaraNativeEngine.cachePolicyContext(
+                installedPackageName,
+                lowResourceQuickMode = lowResourceDevice && mode == DeviceScanMode.QUICK
+            )
             val cachedRaw = if (yaraRulesFingerprint != null) {
                 cache.getYaraResult(
                     pathKey = pathKey,
@@ -721,7 +724,10 @@ object DeviceStorageScanner {
                 rulesFingerprint = rulesFingerprint,
                 engineVersion = yaraEngineVersion,
                 knownHashFingerprint = knownHashFingerprint,
-                packageContext = installedPackageName.orEmpty(),
+                packageContext = YaraNativeEngine.cachePolicyContext(
+                    installedPackageName,
+                    lowResourceQuickMode = lowResourceDevice && mode == DeviceScanMode.QUICK
+                ),
                 result = raw
             )
         }
