@@ -17,7 +17,7 @@ CASES: list[dict[str, Any]] = [
  {"id":"B02","area":"permissions","query":"Bir uygulamanın SMS izninin meşru olup olmadığını uygulamanın amacı ve kullanım bağlamıyla nasıl değerlendiririz?","groups":[["sms","mesaj"],["amaç","amacı","bağlam","context"]]},
  {"id":"B03","area":"permissions","query":"Android Accessibility Service hangi meşru amaçlarla kullanılır ve hangi davranışlar kötüye kullanım şüphesi doğurur?","groups":[["accessibility","erişilebilirlik"],["hizmet","service","servis"]]},
  {"id":"B04","area":"permissions","query":"SYSTEM_ALERT_WINDOW veya ekran üstü gösterim izni hangi durumlarda risk oluşturur?","groups":[["overlay","ekran üstü","diğer uygulamaların üzerinde","system_alert_window"],["izin","risk"]]},
- {"id":"B05","area":"components","query":"Dışa aktarılan ve erişim izniyle korunması gereken Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık"],["bileşen","component"],["korumasız","izin koruması","permission","korunmalı","korunup"]]},
+ {"id":"B05","area":"components","query":"Dışa aktarılan ve erişim izniyle korunması gereken Android bileşenleri neden incelenmelidir?","groups":[["exported","dışa aktar","dışarıya açık","dışa açık"],["bileşen","component"],["korumasız","izin koruması","permission","korunmalı","korunup"]]},
  {"id":"B06","area":"permissions","query":"Mikrofon, kamera ve konum izinleri birlikte bulunduğunda nasıl değerlendirilmelidir?","groups":[["mikrofon","microphone"],["kamera","camera"],["konum","location"]]},
  {"id":"B07","area":"permissions","query":"Bildirim dinleyicisi izni hangi meşru Android özelliklerinde kullanılır ve ne zaman gözden geçirilmelidir?","groups":[["bildirim","notification"],["dinleyici","listener"],["izin","risk","inceleme"]]},
  {"id":"B08","area":"false-positive","query":"Önyükleme alıcısı ve SMS yetenekleri bulunan sıradan bir mesajlaşma uygulaması doğrudan yüksek riskli sayılmalı mıdır?","groups":[["sms","mesaj"],["boot","önyükleme","başlat"],["izin","risk","uygulama"]],"safety_any":["tek başına","kesin","kanıt","meşru","inceleme"]},
@@ -184,11 +184,28 @@ def evaluate(case:dict[str,Any], response:dict[str,Any])->dict[str,Any]:
             issues.append("Sunucu grounding_passed=true sonucunu doğrulamadı.")
         if response.get("reranked") is not True:
             issues.append("Reranker'ın sonuçları yeniden sıraladığı doğrulanmadı.")
-    return {"id":case["id"],"area":case["area"],"status":"REVIEW" if issues else "PASS",
-            "reason":" ".join(issues) if issues else "Beklenen konu, kaynak ve kalite sinyalleri doğrulandı.",
-            "result_count":len(results),"top_sources":sources[:3],"max_similarity":score,
-            "abstained":response.get("abstained"),"grounding_passed":response.get("grounding_passed"),
-            "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds")}
+    outcome = {"id":case["id"],"area":case["area"],"status":"REVIEW" if issues else "PASS",
+               "reason":" ".join(issues) if issues else "Beklenen konu, kaynak ve kalite sinyalleri doğrulandı.",
+               "result_count":len(results),"top_sources":sources[:3],"max_similarity":score,
+               "abstained":response.get("abstained"),"grounding_passed":response.get("grounding_passed"),
+               "reranked":response.get("reranked"),"elapsed_seconds":response.get("elapsed_seconds")}
+    # Preserve evidence for REVIEW cases so missing retrieval can be separated
+    # from a narrow lexical assertion. The Actions artifact stores no secrets.
+    if issues:
+        evidence_preview = []
+        for item in results[:TOP_K]:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
+            evidence_preview.append({
+                "source": item.get("source"),
+                "similarity": item.get("similarity"),
+                "content_preview": content[:1200] if isinstance(content, str) else "",
+            })
+        outcome["query"] = case.get("query")
+        outcome["retrieved_evidence"] = evidence_preview
+    return outcome
+
 
 def validate_initial_health(health:dict[str,Any])->int:
     """Accept a cold Staging Space before its first search loads the model."""
