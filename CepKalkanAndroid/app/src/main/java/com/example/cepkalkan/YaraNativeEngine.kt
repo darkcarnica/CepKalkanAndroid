@@ -39,7 +39,8 @@ internal data class YaraScanResult(
     val error: String? = null,
     val skippedReason: String? = null,
     val coverageIncomplete: Boolean = false,
-    val knownHashMatches: List<YaraEmbeddedHashMatch> = emptyList()
+    val knownHashMatches: List<YaraEmbeddedHashMatch> = emptyList(),
+    val cacheablePartial: Boolean = false
 )
 
 /**
@@ -307,7 +308,14 @@ internal object YaraNativeEngine {
         var quickSkippedEntries: Int = 0,
         val lowResourceQuickMode: Boolean = false,
         var limited: Boolean = false
-    )
+    ) {
+        /** Only deterministic QUICK-policy omissions may be cached while remaining partial. */
+        val isCacheableQuickPartial: Boolean
+            get() = lowResourceQuickMode && quickSkippedEntries > 0 && limited &&
+                unreadableEntries == 0 && unsupportedEntries == 0 && oversizedEntries == 0 &&
+                depthLimitedEntries == 0 && !depthLimitReached && !expandedLimitReached &&
+                !temporaryStorageLimitReached
+    }
 
     fun scanFile(
         context: Context,
@@ -381,7 +389,8 @@ internal object YaraNativeEngine {
                         error = scanError,
                         skippedReason = coverageNote,
                         coverageIncomplete = coverageIncomplete,
-                        knownHashMatches = embeddedHashMatches.values.toList()
+                        knownHashMatches = embeddedHashMatches.values.toList(),
+                        cacheablePartial = scanError == null && archiveBudget.isCacheableQuickPartial
                     )
                 } catch (error: Throwable) {
                     YaraScanResult(

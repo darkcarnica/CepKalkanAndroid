@@ -63,6 +63,31 @@ class YaraArchiveScanPolicyTest {
     }
 
     @Test
+    fun onlyQuickStaticResourceOmissionsQualifyForPartialResultCaching() {
+        val policyOnly = YaraNativeEngine.ArchiveBudget(
+            quickSkippedEntries = 2,
+            lowResourceQuickMode = true,
+            limited = true
+        )
+        assertTrue(policyOnly.isCacheableQuickPartial)
+
+        val unreadable = YaraNativeEngine.ArchiveBudget(
+            quickSkippedEntries = 2,
+            unreadableEntries = 1,
+            lowResourceQuickMode = true,
+            limited = true
+        )
+        assertFalse(unreadable.isCacheableQuickPartial)
+
+        val fullScan = YaraNativeEngine.ArchiveBudget(
+            quickSkippedEntries = 2,
+            lowResourceQuickMode = false,
+            limited = true
+        )
+        assertFalse(fullScan.isCacheableQuickPartial)
+    }
+
+    @Test
     fun quickArchiveCoverageExplainsSkippedStaticEntries() {
         val budget = YaraNativeEngine.ArchiveBudget(
             quickSkippedEntries = 3,

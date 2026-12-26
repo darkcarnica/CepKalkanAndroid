@@ -15,6 +15,7 @@ internal object YaraScanResultCacheCodec {
         append("E|").append(encodeField(result.error)).append('\n')
         append("S|").append(encodeField(result.skippedReason)).append('\n')
         append("C|").append(if (result.coverageIncomplete) "1" else "0").append('\n')
+        append("P|").append(if (result.cacheablePartial) "1" else "0").append('\n')
         result.matches.forEach { match ->
             append("M|")
                 .append(encodeField(match.ruleName)).append('|')
@@ -39,6 +40,8 @@ internal object YaraScanResultCacheCodec {
         var sawError = false
         var sawSkipped = false
         var sawCoverage = false
+        var cacheablePartial = false
+        var sawPartial = false
         val matches = mutableListOf<YaraRuleMatch>()
         val knownHashMatches = mutableListOf<YaraEmbeddedHashMatch>()
 
@@ -65,6 +68,15 @@ internal object YaraScanResultCacheCodec {
                         }
                         sawCoverage = true
                     }
+                    "P" -> {
+                        require(fields.size == 2 && !sawPartial)
+                        cacheablePartial = when (fields[1]) {
+                            "0" -> false
+                            "1" -> true
+                            else -> throw IllegalArgumentException("Invalid partial-cache flag")
+                        }
+                        sawPartial = true
+                    }
                     "M" -> {
                         require(fields.size == 4)
                         val ruleName = decodeField(fields[1]) ?: throw IllegalArgumentException("Missing rule name")
@@ -82,14 +94,24 @@ internal object YaraScanResultCacheCodec {
                 }
             }
             require(sawError && sawSkipped && sawCoverage)
-            YaraScanResult(matches, errorMessage, skippedReason, coverageIncomplete, knownHashMatches)
+            YaraScanResult(
+                matches,
+                errorMessage,
+                skippedReason,
+                coverageIncomplete,
+                knownHashMatches,
+                cacheablePartial
+            )
         }.getOrNull()
     }
 
-    fun isCacheable(result: YaraScanResult): Boolean =
-        result.error.isNullOrBlank() &&
-            result.skippedReason.isNullOrBlank() &&
-            !result.coverageIncomplete
+    fun isCacheable(result: YaraScanResult): Boolean {
+        if (!result.error.isNullOrBlank()) return false
+        val complete = result.skippedReason.isNullOrBlank() && !result.coverageIncomplete
+        val deterministicQuickPartial = result.coverageIncomplete &&
+            result.cacheablePartial && !result.skippedReason.isNullOrBlank()
+        return complete || deterministicQuickPartial
+    }
 
     /** Avoid storing cache rows that cannot be decoded within the bounded payload limit. */
     fun encodeForCache(result: YaraScanResult): String? {

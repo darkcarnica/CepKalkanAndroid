@@ -52,6 +52,37 @@ class YaraScanResultCacheCodecTest {
     }
 
     @Test
+    fun deterministicLowResourceQuickPartialCanBeCachedWithoutBecomingClean() {
+        val result = YaraScanResult(
+            matches = listOf(YaraRuleMatch("Needs_Review", "review")),
+            skippedReason = "YARA-X KISMİ KAPSAM: hızlı modda statik kaynaklar YARA-X'e alınmadı.",
+            coverageIncomplete = true,
+            cacheablePartial = true
+        )
+        assertTrue(YaraScanResultCacheCodec.isCacheable(result))
+        val restored = YaraScanResultCacheCodec.decode(
+            YaraScanResultCacheCodec.encodeForCache(result)!!
+        )
+        assertEquals(result, restored)
+        assertTrue(restored!!.coverageIncomplete)
+        assertTrue(restored.cacheablePartial)
+    }
+
+    @Test
+    fun otherIncompleteResultsRemainUncacheable() {
+        val error = YaraScanResult(emptyList(), error = "read error")
+        val unexplainedPartial = YaraScanResult(
+            emptyList(),
+            skippedReason = "some other content was skipped",
+            coverageIncomplete = true
+        )
+        assertFalse(YaraScanResultCacheCodec.isCacheable(error))
+        assertFalse(YaraScanResultCacheCodec.isCacheable(unexplainedPartial))
+        assertNull(YaraScanResultCacheCodec.encodeForCache(error))
+        assertNull(YaraScanResultCacheCodec.encodeForCache(unexplainedPartial))
+    }
+
+    @Test
     fun incompleteAndFailedResultsAreNeverPersistedAsReusableCacheEntries() {
         assertTrue(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList())))
         assertFalse(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList(), error = "timeout")))
