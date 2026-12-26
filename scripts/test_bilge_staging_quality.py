@@ -56,11 +56,25 @@ class StagingConnectionError(RuntimeError):
     """Temporary network/DNS failure; not a retrieval-quality failure."""
 
 
-def request_json(url: str, token: str, api_key: str|None=None,
+def build_request_headers(token: str|None, api_key: str|None=None) -> dict[str,str]:
+    """Add Hugging Face auth only for a private Space; public Spaces need no read token."""
+    headers={"Accept":"application/json"}
+    if token:
+        headers["Authorization"]=f"Bearer {token}"
+    if api_key:
+        headers["X-Ceri-Api-Key"]=api_key
+    return headers
+
+
+def resolve_staging_api_key(staging_key: str, cloud_key: str) -> str:
+    """Prefer the Staging-specific key, falling back to the existing verified cloud key."""
+    return staging_key.strip() or cloud_key.strip()
+
+
+def request_json(url: str, token: str|None, api_key: str|None=None,
                  payload: dict[str,Any]|None=None, timeout: int=CONNECT_TIMEOUT) -> dict[str,Any]:
     data=None if payload is None else json.dumps(payload,ensure_ascii=False).encode("utf-8")
-    headers={"Accept":"application/json","Authorization":f"Bearer {token}"}
-    if api_key: headers["X-Ceri-Api-Key"]=api_key
+    headers=build_request_headers(token,api_key)
     if data is not None: headers["Content-Type"]="application/json; charset=utf-8"
 
     # Rebuild the request for each attempt. Retry only transient network/DNS and
@@ -218,12 +232,16 @@ def write_report(report:dict[str,Any],path:str)->None:
 
 def main()->int:
     utf8()
-    token=os.environ.get("HF_STAGING_READ_TOKEN","").strip()
-    key=os.environ.get("CERI_STAGING_API_KEY","").strip()
-    if not token: raise RuntimeError("HF_STAGING_READ_TOKEN tanımlı değil.")
-    if not key: raise RuntimeError("CERI_STAGING_API_KEY tanımlı değil.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{20,512}",key): raise RuntimeError("CERI_STAGING_API_KEY URL-safe 20-512 karakter olmalı.")
-    if not token.startswith("hf_"): raise RuntimeError("HF_STAGING_READ_TOKEN biçimi geçersiz görünüyor; hf_ token bekleniyor.")
+    token=os.environ.get("HF_STAGING_READ_TOKEN","").strip() or None
+    key=resolve_staging_api_key(
+        os.environ.get("CERI_STAGING_API_KEY",""),
+        os.environ.get("CERI_CLOUD_TEST_API_KEY",""),
+    )
+    if not key: raise RuntimeError("CERI_STAGING_API_KEY veya mevcut CERI_CLOUD_TEST_API_KEY tanımlı değil.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,512}",key): raise RuntimeError("Staging istemci API anahtarı URL-safe 20-512 karakter olmalı.")
+    if token and not token.startswith("hf_"): raise RuntimeError("HF_STAGING_READ_TOKEN biçimi geçersiz görünüyor; hf_ token bekleniyor.")
+    if not token:
+        print("INFO: HF_STAGING_READ_TOKEN yok; Staging Space herkese açıksa anonim health/retrieval erişimi deneniyor.")
 
     print("Bilge Staging sağlık kontrolü…")
     health=request_json(BASE_URL+"/health",token)
