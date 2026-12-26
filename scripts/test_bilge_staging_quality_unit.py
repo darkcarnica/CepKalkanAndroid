@@ -21,9 +21,9 @@ class BilgeStagingQualityTests(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Bearer hf_read_token")
         self.assertEqual(headers["X-Ceri-Api-Key"], "client_key")
 
-    def test_staging_api_key_falls_back_to_verified_cloud_key(self) -> None:
-        self.assertEqual(staging.resolve_staging_api_key("", "cloud_key"), "cloud_key")
-        self.assertEqual(staging.resolve_staging_api_key("staging_key", "cloud_key"), "staging_key")
+    def test_staging_api_key_never_falls_back_to_production_cloud_key(self) -> None:
+        self.assertEqual(staging.resolve_staging_api_key("staging_key"), "staging_key")
+        self.assertEqual(staging.resolve_staging_api_key(""), "")
 
     def test_startup_failure_report_marks_every_case_skipped(self) -> None:
         report = staging.build_startup_failure_report("HTTP 404 from private Staging Space", 1.5)
