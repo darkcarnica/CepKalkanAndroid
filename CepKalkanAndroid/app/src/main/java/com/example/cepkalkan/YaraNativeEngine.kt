@@ -48,10 +48,10 @@ internal data class YaraScanResult(
  * Rules are compiled once and each scanner worker gets an independent native scanner.
  */
 internal object YaraNativeEngine {
-    // Pinned third_party/yarax_android submodule revision plus the Android Pulley backend.
-    // Bump this identity whenever the native YARA-X wrapper/backend changes.
+    // Pinned native wrapper plus the Android Pulley backend and enabled YARA-X modules.
+    // Change this identity whenever native modules, features, or wrapper behavior changes.
     internal const val CACHE_ENGINE_VERSION =
-        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley/streaming-archives-v2"
+        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley+dex-module/streaming-archives-v3"
 
     // Leave the native scanner timeout unset. In the pinned YARA-X JNI implementation,
     // setTimeout(0) installs a zero-second deadline and immediately returns Timeout.
