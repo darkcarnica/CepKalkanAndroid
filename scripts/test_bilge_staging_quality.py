@@ -89,6 +89,13 @@ def request_json(url: str, token: str|None, api_key: str|None=None,
             break
         except urllib.error.HTTPError as exc:
             detail=exc.read(600).decode("utf-8",errors="replace")
+            if exc.code == 404 and ".hf.space" in url:
+                raise RuntimeError(
+                    "Staging HF Space returned HTTP 404. Verify the Space URL and visibility; "
+                    "private Spaces return 404 to users without access. Configure "
+                    "HF_STAGING_READ_TOKEN with read access to the Space, or correct BASE_URL. "
+                    f"Response: {detail[:240]}"
+                ) from exc
             if exc.code in (429,502,503,504) and attempt < max_attempts-1:
                 delay=2 ** (attempt + 1)
                 print(f"Transient HTTP {exc.code}; {delay}s sonra yeniden deneniyor ({attempt+2}/{max_attempts}).")
@@ -218,6 +225,33 @@ def quality_exit_code(
     return 0
 
 
+def build_startup_failure_report(error: str, elapsed_seconds: float = 0.0) -> dict[str,Any]:
+    """Record every planned case as skipped when Staging cannot pass health preflight."""
+    reason = f"Staging sağlık kontrolü tamamlanamadı; vaka çalıştırılmadı: {error[:700]}"
+    outcomes = [
+        {"id": case["id"], "area": case["area"], "status": "SKIPPED", "reason": reason}
+        for case in CASES
+    ]
+    return {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "base_url": BASE_URL,
+        "failure_stage": "initial_health",
+        "initial_health": {"available": False, "error": error[:700]},
+        "final_health": {"available": False, "not_attempted": True},
+        "health_issues": [error[:700]],
+        "duration_seconds": round(elapsed_seconds, 2),
+        "summary": {"total": len(CASES), "attempted": 0, "skipped": len(CASES),
+                    "pass": 0, "review": 0, "fail": 0},
+        "cases": outcomes,
+        "unrun_case_ids": [case["id"] for case in CASES],
+        "connection_interrupted": False,
+        "interpretation": (
+            "Staging health preflight failed before any query ran. All 30 cases are SKIPPED/UNRUN; "
+            "this is not a passing result and provides no retrieval-quality claim."
+        ),
+    }
+
+
 def write_report(report:dict[str,Any],path:str)->None:
     Path(path).write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     summary_path=os.environ.get("GITHUB_STEP_SUMMARY")
@@ -243,12 +277,23 @@ def main()->int:
     if not token:
         print("INFO: HF_STAGING_READ_TOKEN yok; Staging Space herkese açıksa anonim health/retrieval erişimi deneniyor.")
 
+    start=time.time()
     print("Bilge Staging sağlık kontrolü…")
-    health=request_json(BASE_URL+"/health",token)
-    chunks=validate_initial_health(health)
+    try:
+        health=request_json(BASE_URL+"/health",token)
+        chunks=validate_initial_health(health)
+    except Exception as exc:
+        error=str(exc)
+        report=build_startup_failure_report(error,time.time()-start)
+        report_path=os.environ.get("BILGE_REPORT_PATH","bilge-staging-quality-report.json")
+        write_report(report,report_path)
+        print(f"BLOCKED: {error}")
+        print("RESULT: 0 PASS, 0 REVIEW, 0 FAIL, 30 SKIPPED, 30 UNRUN / 30 planned.")
+        print(f"Diagnostic report written: {report_path}")
+        return 2
     print(f"Health PASS: sürüm={health.get('service_version')}, chunks={chunks}, files={health.get('knowledge_files')}, reranker={health.get('reranker_status')}")
 
-    start=time.time(); outcomes=[]; connection_interrupted=False
+    outcomes=[]; connection_interrupted=False
     for n,case in enumerate(CASES,1):
         print(f"[{n:02d}/{len(CASES)}] {case['id']} {case['area']}…")
         try:
