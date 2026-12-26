@@ -7,8 +7,13 @@ import android.content.pm.PackageManager
 import java.io.File
 
 internal object KnownThreatHashPolicy {
-    fun matches(sha256: String, knownHashes: Set<String>): Boolean =
-        sha256.lowercase(java.util.Locale.ROOT) in knownHashes
+    fun matches(sha256: String, knownHashes: Set<String>): Boolean {
+        // A trusted-list hit is conclusive only for a syntactically valid full SHA-256.
+        if (sha256.length != 64 || sha256.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) {
+            return false
+        }
+        return sha256.lowercase(java.util.Locale.ROOT) in knownHashes
+    }
 }
 
 enum class ApkVerdict {
