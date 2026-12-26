@@ -67,13 +67,6 @@ jobs:
           # extra API 37 packages needed by the shared Çeri build configuration.
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Disable broken optional DEX module in upstream JNI wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          sed -i 's/"dex-module", //g' third_party/yarax_android/Cargo.toml
-          grep -n 'yara-x =' third_party/yarax_android/Cargo.toml
-
       - name: Prepare optional YARA-X annotation metadata
         shell: bash
         run: |
