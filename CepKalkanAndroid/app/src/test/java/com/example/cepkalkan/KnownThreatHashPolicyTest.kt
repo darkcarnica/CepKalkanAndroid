@@ -60,5 +60,9 @@ class KnownThreatHashPolicyTest {
         assertTrue(KnownThreatHashPolicy.matches(known.uppercase(), setOf(known)))
         assertFalse(KnownThreatHashPolicy.matches("cd".repeat(31) + "ce", setOf(known)))
         assertFalse(KnownThreatHashPolicy.matches("not-a-hash", setOf(known)))
+        // Even a malformed trusted-list row must never turn a non-SHA-256 value into a verdict.
+        val malformed = "zz".repeat(32)
+        assertFalse(KnownThreatHashPolicy.matches(malformed, setOf(malformed)))
+        assertFalse(KnownThreatHashPolicy.matches("a".repeat(63), setOf("a".repeat(63))))
     }
 }
