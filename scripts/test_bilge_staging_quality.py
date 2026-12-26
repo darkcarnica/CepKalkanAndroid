@@ -66,9 +66,9 @@ def build_request_headers(token: str|None, api_key: str|None=None) -> dict[str,s
     return headers
 
 
-def resolve_staging_api_key(staging_key: str, cloud_key: str) -> str:
-    """Prefer the Staging-specific key, falling back to the existing verified cloud key."""
-    return staging_key.strip() or cloud_key.strip()
+def resolve_staging_api_key(staging_key: str) -> str:
+    """Use only the dedicated Staging key; never substitute the production cloud key."""
+    return staging_key.strip()
 
 
 def request_json(url: str, token: str|None, api_key: str|None=None,
@@ -89,6 +89,14 @@ def request_json(url: str, token: str|None, api_key: str|None=None,
             break
         except urllib.error.HTTPError as exc:
             detail=exc.read(600).decode("utf-8",errors="replace")
+            if exc.code == 401 and url.endswith("/search"):
+                raise RuntimeError(
+                    "HTTP 401: Staging rejected X-Ceri-Api-Key. GitHub secret "
+                    "CERI_STAGING_API_KEY must exactly match the Hugging Face Staging "
+                    "Space secret CERI_API_KEY; do not reuse the production "
+                    "CERI_CLOUD_TEST_API_KEY. "
+                    f"Response: {detail[:240]}"
+                ) from exc
             if exc.code == 404 and ".hf.space" in url:
                 raise RuntimeError(
                     "Staging HF Space returned HTTP 404. Verify the Space URL and visibility; "
@@ -267,11 +275,13 @@ def write_report(report:dict[str,Any],path:str)->None:
 def main()->int:
     utf8()
     token=os.environ.get("HF_STAGING_READ_TOKEN","").strip() or None
-    key=resolve_staging_api_key(
-        os.environ.get("CERI_STAGING_API_KEY",""),
-        os.environ.get("CERI_CLOUD_TEST_API_KEY",""),
-    )
-    if not key: raise RuntimeError("CERI_STAGING_API_KEY veya mevcut CERI_CLOUD_TEST_API_KEY tanımlı değil.")
+    key=resolve_staging_api_key(os.environ.get("CERI_STAGING_API_KEY",""))
+    if not key:
+        raise RuntimeError(
+            "CERI_STAGING_API_KEY GitHub Actions secret is missing. It must exactly match "
+            "the CERI_API_KEY secret configured in the Hugging Face Staging Space; "
+            "do not use CERI_CLOUD_TEST_API_KEY."
+        )
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,512}",key): raise RuntimeError("Staging istemci API anahtarı URL-safe 20-512 karakter olmalı.")
     if token and not token.startswith("hf_"): raise RuntimeError("HF_STAGING_READ_TOKEN biçimi geçersiz görünüyor; hf_ token bekleniyor.")
     if not token:
