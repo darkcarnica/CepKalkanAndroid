@@ -56,20 +56,23 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Validate Staging credentials are configured
+      - name: Validate Staging client credentials
         shell: bash
         env:
           HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
-          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY || secrets.CERI_CLOUD_TEST_API_KEY }}
         run: |
           set -euo pipefail
-          test -n "$HF_STAGING_READ_TOKEN" || { echo "::error::Add repository secret HF_STAGING_READ_TOKEN."; exit 1; }
-          test -n "$CERI_STAGING_API_KEY" || { echo "::error::Add repository secret CERI_STAGING_API_KEY."; exit 1; }
+          test -n "$CERI_STAGING_API_KEY" || { echo "::error::Add repository secret CERI_STAGING_API_KEY or CERI_CLOUD_TEST_API_KEY."; exit 1; }
+          if [[ -z "$HF_STAGING_READ_TOKEN" ]]; then
+            echo "::notice::HF_STAGING_READ_TOKEN is absent; the suite will try the public Staging Space without a Bearer token."
+          fi
       - name: Run Bilge Staging quality suite
         shell: bash
         env:
           HF_STAGING_READ_TOKEN: ${{ secrets.HF_STAGING_READ_TOKEN }}
-          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY }}
+          CERI_STAGING_API_KEY: ${{ secrets.CERI_STAGING_API_KEY || secrets.CERI_CLOUD_TEST_API_KEY }}
+          CERI_CLOUD_TEST_API_KEY: ${{ secrets.CERI_CLOUD_TEST_API_KEY }}
           PYTHONIOENCODING: utf-8
           BILGE_REPORT_PATH: bilge-staging-quality-report.json
         run: python3 -X utf8 scripts/test_bilge_staging_quality.py
