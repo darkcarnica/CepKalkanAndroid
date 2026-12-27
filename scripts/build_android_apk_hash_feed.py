@@ -16,7 +16,7 @@ from pathlib import Path
 
 API_URL = "https://mb-api.abuse.ch/api/v1/"
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-FIRST_SEEN_RE = re.compile(r"^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$")
+FIRST_SEEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 MIN_HASHES = 10
 MAX_HASHES = 100_000
 MAX_AGE_DAYS = 14
