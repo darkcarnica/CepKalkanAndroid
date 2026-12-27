@@ -40,7 +40,9 @@ internal data class YaraScanResult(
     val skippedReason: String? = null,
     val coverageIncomplete: Boolean = false,
     val knownHashMatches: List<YaraEmbeddedHashMatch> = emptyList(),
-    val cacheablePartial: Boolean = false
+    val cacheablePartial: Boolean = false,
+    val archiveEntriesScanned: Int = 0,
+    val contentBytesProcessed: Long = 0L
 )
 
 /**
@@ -51,7 +53,7 @@ internal object YaraNativeEngine {
     // Pinned native wrapper plus the Android Pulley backend and enabled YARA-X modules.
     // Change this identity whenever native modules, features, or wrapper behavior changes.
     internal const val CACHE_ENGINE_VERSION =
-        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley+dex-module/streaming-archives-v3"
+        "RevEngiSquad/yarax_android@b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe+pulley+dex-module/streaming-archives-v4-cache-coverage-v1"
 
     // Leave the native scanner timeout unset. In the pinned YARA-X JNI implementation,
     // setTimeout(0) installs a zero-second deadline and immediately returns Timeout.
@@ -390,7 +392,13 @@ internal object YaraNativeEngine {
                         skippedReason = coverageNote,
                         coverageIncomplete = coverageIncomplete,
                         knownHashMatches = embeddedHashMatches.values.toList(),
-                        cacheablePartial = scanError == null && archiveBudget.isCacheableQuickPartial
+                        cacheablePartial = scanError == null && archiveBudget.isCacheableQuickPartial,
+                        archiveEntriesScanned = archiveBudget.scannedEntries.coerceAtLeast(0),
+                        contentBytesProcessed = if (extension in archiveExtensions) {
+                            archiveBudget.processedBytes.coerceAtLeast(0L)
+                        } else {
+                            file.length().coerceAtLeast(0L)
+                        }
                     )
                 } catch (error: Throwable) {
                     YaraScanResult(

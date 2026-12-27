@@ -69,7 +69,9 @@ data class DeviceScanProgress(
     val yaraCacheHits: Int = 0,
     val yaraFilesInProgress: Int = 0,
     val yaraArchiveEntriesScanned: Int = 0,
-    val yaraBytesProcessed: Long = 0L
+    val yaraBytesProcessed: Long = 0L,
+    val yaraCachedArchiveEntriesRepresented: Int = 0,
+    val yaraCachedContentBytesRepresented: Long = 0L
 )
 
 data class ConfirmedThreatFile(
@@ -136,7 +138,9 @@ data class DeviceScanSummary(
     val yaraFilesScanned: Int = 0,
     val yaraCacheHits: Int = 0,
     val yaraArchiveEntriesScanned: Int = 0,
-    val yaraBytesProcessed: Long = 0L
+    val yaraBytesProcessed: Long = 0L,
+    val yaraCachedArchiveEntriesRepresented: Int = 0,
+    val yaraCachedContentBytesRepresented: Long = 0L
 ) {
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
@@ -174,8 +178,10 @@ data class DeviceScanSummary(
         appendLine("YARA-X tarama hatası: $yaraScanErrors")
         appendLine("YARA-X yeni dosya tarama çağrısı: $yaraFilesScanned")
         appendLine("YARA-X önbelleğinden yeniden kullanılan ham sonuç: $yaraCacheHits")
-        appendLine("YARA-X arşiv girdisi incelenen: $yaraArchiveEntriesScanned")
-        appendLine("YARA-X dosya/arşiv içeriğinde işlenen veri: ${formatScanBytes(yaraBytesProcessed)}")
+        appendLine("YARA-X bu taramada yeni incelenen arşiv girdisi: $yaraArchiveEntriesScanned")
+        appendLine("YARA-X bu taramada işlenen içerik verisi: ${formatScanBytes(yaraBytesProcessed)}")
+        appendLine("YARA-X önbelleğinden kapsamı temsil edilen arşiv girdisi: $yaraCachedArchiveEntriesRepresented")
+        appendLine("YARA-X önbelleğinden kapsamı temsil edilen içerik verisi: ${formatScanBytes(yaraCachedContentBytesRepresented)}")
         appendLine("Toplam dosya/metadata hatası: $readErrors")
         appendLine("İzin reddi: $accessDeniedErrors")
         appendLine("G/Ç (I/O) hatası: $ioReadErrors")
@@ -323,6 +329,8 @@ object DeviceStorageScanner {
         val yaraFilesInProgress = AtomicInteger(0)
         val yaraArchiveEntriesScanned = AtomicInteger(0)
         val yaraBytesProcessed = AtomicLong(0L)
+        val yaraCachedArchiveEntriesRepresented = AtomicInteger(0)
+        val yaraCachedContentBytesRepresented = AtomicLong(0L)
         var filesHashed = 0
         var filesSkippedQuick = 0
         var appsSeen = 0
@@ -590,7 +598,9 @@ object DeviceStorageScanner {
                         yaraCacheHits = yaraCacheHits.get(),
                         yaraFilesInProgress = yaraFilesInProgress.get(),
                         yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
-                        yaraBytesProcessed = yaraBytesProcessed.get()
+                        yaraBytesProcessed = yaraBytesProcessed.get(),
+                        yaraCachedArchiveEntriesRepresented = yaraCachedArchiveEntriesRepresented.get(),
+                        yaraCachedContentBytesRepresented = yaraCachedContentBytesRepresented.get()
                     )
                 )
             }
@@ -663,6 +673,8 @@ object DeviceStorageScanner {
 
             if (cachedRaw != null) {
                 yaraCacheHits.incrementAndGet()
+                yaraCachedArchiveEntriesRepresented.addAndGet(cachedRaw.archiveEntriesScanned.coerceAtLeast(0))
+                yaraCachedContentBytesRepresented.addAndGet(cachedRaw.contentBytesProcessed.coerceAtLeast(0L))
                 return YaraWorkOutcome(
                     result = YaraNativeEngine.scanFile(
                         context, file, sha256,
@@ -704,6 +716,13 @@ object DeviceStorageScanner {
                 yaraFilesScanned.incrementAndGet()
                 publish(force = true)
             }
+            // Progress callbacks can be sparse for skipped-only archive members. Reconcile
+            // against the final raw result so the completed scan still reports exact totals.
+            val unreportedEntries = (result.archiveEntriesScanned - previousEntries).coerceAtLeast(0)
+            val unreportedBytes = (result.contentBytesProcessed - previousBytes).coerceAtLeast(0L)
+            if (unreportedEntries > 0) yaraArchiveEntriesScanned.addAndGet(unreportedEntries)
+            if (unreportedBytes > 0L) yaraBytesProcessed.addAndGet(unreportedBytes)
+            publish(force = true)
             return YaraWorkOutcome(result, rawCachePayload, false)
         }
 
@@ -1353,7 +1372,9 @@ object DeviceStorageScanner {
             yaraFilesScanned = yaraFilesScanned.get(),
             yaraCacheHits = yaraCacheHits.get(),
             yaraArchiveEntriesScanned = yaraArchiveEntriesScanned.get(),
-            yaraBytesProcessed = yaraBytesProcessed.get()
+            yaraBytesProcessed = yaraBytesProcessed.get(),
+            yaraCachedArchiveEntriesRepresented = yaraCachedArchiveEntriesRepresented.get(),
+            yaraCachedContentBytesRepresented = yaraCachedContentBytesRepresented.get()
         )
     }
 

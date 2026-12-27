@@ -30,7 +30,11 @@ class DeviceScanSummaryCoverageTest {
         storeInstalledAppsSkipped: Int = 0,
         preinstalledSystemApksHashed: Int = 0,
         storeInstalledAppsHashed: Int = 0,
-        verifiedSamsungUpdatedApksHashed: Int = 0
+        verifiedSamsungUpdatedApksHashed: Int = 0,
+        yaraArchiveEntriesScanned: Int = 0,
+        yaraBytesProcessed: Long = 0L,
+        yaraCachedArchiveEntriesRepresented: Int = 0,
+        yaraCachedContentBytesRepresented: Long = 0L
     ) = DeviceScanSummary(
         mode = DeviceScanMode.DEEP,
         filesSeen = 10,
@@ -74,7 +78,11 @@ class DeviceScanSummaryCoverageTest {
         storeInstalledAppsSkipped = storeInstalledAppsSkipped,
         preinstalledSystemApksHashed = preinstalledSystemApksHashed,
         storeInstalledAppsHashed = storeInstalledAppsHashed,
-        verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed
+        verifiedSamsungUpdatedApksHashed = verifiedSamsungUpdatedApksHashed,
+        yaraArchiveEntriesScanned = yaraArchiveEntriesScanned,
+        yaraBytesProcessed = yaraBytesProcessed,
+        yaraCachedArchiveEntriesRepresented = yaraCachedArchiveEntriesRepresented,
+        yaraCachedContentBytesRepresented = yaraCachedContentBytesRepresented
     )
 
     @Test
@@ -201,6 +209,21 @@ class DeviceScanSummaryCoverageTest {
         assertTrue(report.contains("Bu taramada SHA-256/başlık kontrolü için okunan veri: 240.0 KB"))
         assertTrue(report.contains("Önceki SHA-256 önbelleğinden yeniden kullanılan kayıt (dosya + APK): 78"))
         assertTrue(report.contains("YARA-X dosya/arşiv içeriği taraması bu okuma sayacına dahil değildir"))
+    }
+
+    @Test
+    fun yaraCacheRepresentedCoverageIsNotMixedWithWorkPerformedInThisScan() {
+        val report = summary(
+            yaraArchiveEntriesScanned = 5,
+            yaraBytesProcessed = 8192L,
+            yaraCachedArchiveEntriesRepresented = 23,
+            yaraCachedContentBytesRepresented = 65_536L
+        ).report()
+
+        assertTrue(report.contains("YARA-X bu taramada yeni incelenen arşiv girdisi: 5"))
+        assertTrue(report.contains("YARA-X bu taramada işlenen içerik verisi: 8.0 KB"))
+        assertTrue(report.contains("YARA-X önbelleğinden kapsamı temsil edilen arşiv girdisi: 23"))
+        assertTrue(report.contains("YARA-X önbelleğinden kapsamı temsil edilen içerik verisi: 64.0 KB"))
     }
 
     @Test

@@ -7,7 +7,7 @@ package com.example.cepkalkan
  * alter record boundaries. Unknown or damaged payloads are treated as cache misses.
  */
 internal object YaraScanResultCacheCodec {
-    private const val HEADER = "CERI_YARA_CACHE_V1"
+    private const val HEADER = "CERI_YARA_CACHE_V2"
     private const val MAX_PAYLOAD_CHARS = 2_000_000
 
     fun encode(result: YaraScanResult): String = buildString {
@@ -16,6 +16,8 @@ internal object YaraScanResultCacheCodec {
         append("S|").append(encodeField(result.skippedReason)).append('\n')
         append("C|").append(if (result.coverageIncomplete) "1" else "0").append('\n')
         append("P|").append(if (result.cacheablePartial) "1" else "0").append('\n')
+        append("A|").append(result.archiveEntriesScanned).append('\n')
+        append("B|").append(result.contentBytesProcessed).append('\n')
         result.matches.forEach { match ->
             append("M|")
                 .append(encodeField(match.ruleName)).append('|')
@@ -42,6 +44,10 @@ internal object YaraScanResultCacheCodec {
         var sawCoverage = false
         var cacheablePartial = false
         var sawPartial = false
+        var archiveEntriesScanned = 0
+        var sawArchiveEntries = false
+        var contentBytesProcessed = 0L
+        var sawContentBytes = false
         val matches = mutableListOf<YaraRuleMatch>()
         val knownHashMatches = mutableListOf<YaraEmbeddedHashMatch>()
 
@@ -77,6 +83,20 @@ internal object YaraScanResultCacheCodec {
                         }
                         sawPartial = true
                     }
+                    "A" -> {
+                        require(fields.size == 2 && !sawArchiveEntries)
+                        archiveEntriesScanned = fields[1].toIntOrNull()
+                            ?: throw IllegalArgumentException("Invalid archive-entry count")
+                        require(archiveEntriesScanned >= 0)
+                        sawArchiveEntries = true
+                    }
+                    "B" -> {
+                        require(fields.size == 2 && !sawContentBytes)
+                        contentBytesProcessed = fields[1].toLongOrNull()
+                            ?: throw IllegalArgumentException("Invalid processed-byte count")
+                        require(contentBytesProcessed >= 0L)
+                        sawContentBytes = true
+                    }
                     "M" -> {
                         require(fields.size == 4)
                         val ruleName = decodeField(fields[1]) ?: throw IllegalArgumentException("Missing rule name")
@@ -93,20 +113,24 @@ internal object YaraScanResultCacheCodec {
                     else -> throw IllegalArgumentException("Unknown YARA cache record")
                 }
             }
-            require(sawError && sawSkipped && sawCoverage)
+            require(sawError && sawSkipped && sawCoverage && sawPartial)
+            require(sawArchiveEntries && sawContentBytes)
             YaraScanResult(
-                matches,
-                errorMessage,
-                skippedReason,
-                coverageIncomplete,
-                knownHashMatches,
-                cacheablePartial
+                matches = matches,
+                error = errorMessage,
+                skippedReason = skippedReason,
+                coverageIncomplete = coverageIncomplete,
+                knownHashMatches = knownHashMatches,
+                cacheablePartial = cacheablePartial,
+                archiveEntriesScanned = archiveEntriesScanned,
+                contentBytesProcessed = contentBytesProcessed
             )
         }.getOrNull()
     }
 
     fun isCacheable(result: YaraScanResult): Boolean {
         if (!result.error.isNullOrBlank()) return false
+        if (result.archiveEntriesScanned < 0 || result.contentBytesProcessed < 0L) return false
         val complete = result.skippedReason.isNullOrBlank() && !result.coverageIncomplete
         val deterministicQuickPartial = result.coverageIncomplete &&
             result.cacheablePartial && !result.skippedReason.isNullOrBlank()

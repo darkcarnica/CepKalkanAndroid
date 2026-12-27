@@ -17,7 +17,9 @@ class YaraScanResultCacheCodecTest {
             skippedReason = "coverage note: şifreli içerik",
             knownHashMatches = listOf(
                 YaraEmbeddedHashMatch("assets/payload.bin", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-            )
+            ),
+            archiveEntriesScanned = 17,
+            contentBytesProcessed = 12_345_678L
         )
 
         assertEquals(original, YaraScanResultCacheCodec.decode(YaraScanResultCacheCodec.encode(original)))
@@ -32,7 +34,9 @@ class YaraScanResultCacheCodecTest {
     @Test
     fun damagedOrUnknownPayloadIsACacheMiss() {
         assertNull(YaraScanResultCacheCodec.decode("old-format"))
-        assertNull(YaraScanResultCacheCodec.decode("CERI_YARA_CACHE_V1\nM|zz|00|~"))
+        assertNull(YaraScanResultCacheCodec.decode("CERI_YARA_CACHE_V1\nE|~\nS|~\nC|0\nP|0\n"))
+        assertNull(YaraScanResultCacheCodec.decode("CERI_YARA_CACHE_V2\nE|~\nS|~\nC|0\nP|0\nA|-1\nB|0\n"))
+        assertNull(YaraScanResultCacheCodec.decode("CERI_YARA_CACHE_V2\nE|~\nS|~\nC|0\nP|0\nA|0\nB|-1\n"))
     }
 
     @Test
@@ -57,7 +61,9 @@ class YaraScanResultCacheCodecTest {
             matches = listOf(YaraRuleMatch("Needs_Review", "review")),
             skippedReason = "YARA-X KISMİ KAPSAM: hızlı modda statik kaynaklar YARA-X'e alınmadı.",
             coverageIncomplete = true,
-            cacheablePartial = true
+            cacheablePartial = true,
+            archiveEntriesScanned = 3,
+            contentBytesProcessed = 4096L
         )
         assertTrue(YaraScanResultCacheCodec.isCacheable(result))
         val restored = YaraScanResultCacheCodec.decode(
@@ -66,6 +72,8 @@ class YaraScanResultCacheCodecTest {
         assertEquals(result, restored)
         assertTrue(restored!!.coverageIncomplete)
         assertTrue(restored.cacheablePartial)
+        assertEquals(3, restored.archiveEntriesScanned)
+        assertEquals(4096L, restored.contentBytesProcessed)
     }
 
     @Test
@@ -88,5 +96,14 @@ class YaraScanResultCacheCodecTest {
         assertFalse(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList(), error = "timeout")))
         assertFalse(YaraScanResultCacheCodec.isCacheable(YaraScanResult(emptyList(), coverageIncomplete = true)))
         assertNull(YaraScanResultCacheCodec.encodeForCache(YaraScanResult(emptyList(), error = "timeout")))
+    }
+    @Test
+    fun negativeScopeMetricsAreNotCacheable() {
+        assertFalse(YaraScanResultCacheCodec.isCacheable(
+            YaraScanResult(emptyList(), archiveEntriesScanned = -1)
+        ))
+        assertFalse(YaraScanResultCacheCodec.isCacheable(
+            YaraScanResult(emptyList(), contentBytesProcessed = -1L)
+        ))
     }
 }
