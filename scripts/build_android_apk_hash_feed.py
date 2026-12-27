@@ -16,6 +16,7 @@ from pathlib import Path
 
 API_URL = "https://mb-api.abuse.ch/api/v1/"
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+FIRST_SEEN_RE = re.compile(r"^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$")
 MIN_HASHES = 10
 MAX_HASHES = 100_000
 MAX_AGE_DAYS = 14
@@ -25,7 +26,7 @@ SCOPE_MARKER = "# Scope: exact file_type=apk records first seen within the last 
 
 def parse_first_seen(value: object) -> dt.datetime | None:
     """MalwareBazaar timestamps are UTC in YYYY-MM-DD HH:MM:SS format."""
-    if not isinstance(value, str):
+    if not isinstance(value, str) or FIRST_SEEN_RE.fullmatch(value) is None:
         return None
     try:
         return dt.datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(
