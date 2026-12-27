@@ -119,6 +119,16 @@ class MalwareBazaarFeedTest(unittest.TestCase):
             self.assertIn("generated ", stdout.getvalue())
             self.assertEqual(10, sum(1 for line in lines if len(line) == 64))
 
+    def test_first_seen_requires_exact_utc_timestamp_shape_and_full_field(self):
+        from scripts.build_android_apk_hash_feed import parse_first_seen
+
+        self.assertIsNotNone(parse_first_seen("2026-12-23 09:05:07"))
+        self.assertIsNone(parse_first_seen("2026-2-23 09:05:07"))
+        self.assertIsNone(parse_first_seen("2026-12-23 9:05:07"))
+        self.assertIsNone(parse_first_seen("2026-12-23 09:05:07Z"))
+        self.assertIsNone(parse_first_seen("2026-12-23 09:05:07 trailing"))
+        self.assertIsNone(parse_first_seen("2026-13-23 09:05:07"))
+
     def test_non_ok_query_status_fails_closed(self):
         with patch(
             "urllib.request.urlopen",
