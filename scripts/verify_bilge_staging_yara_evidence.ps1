@@ -75,6 +75,9 @@ try {
     Write-Host ("REMOTE SOURCE: " + $(if ($remoteSentencePresent) { "PASS" } else { "FAIL" }))
     Write-Host "Remote SHA256: $remoteHash"
     Write-Host ("Local/remote exact file match: " + $(if ($localHash -eq $remoteHash) { "YES" } else { "NO" }))
+    if ($localHash -ne $remoteHash) {
+        throw "HF Staging dosyasinin SHA256 degeri PR dalindaki dosyayla ayni degil. Once scripts/upload_bilge_staging_knowledge.ps1 calistirilip yeniden dogrulanmali."
+    }
     if (-not $remoteSentencePresent) {
         throw "HF Staging'deki gercek dosya birlesik onay cumlesini icermiyor. Index testine temiz kaynak varsayimiyla gecilmeyecek."
     }
