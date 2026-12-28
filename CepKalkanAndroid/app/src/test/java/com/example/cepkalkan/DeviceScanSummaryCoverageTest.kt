@@ -138,6 +138,20 @@ class DeviceScanSummaryCoverageTest {
     }
 
     @Test
+    fun installedApkSourceAndSplitErrorsIndependentlyMarkScanPartial() {
+        val result = summary(
+            installedApkSourceErrors = 1,
+            installedApkSplitEnumerationErrors = 1
+        )
+
+        assertTrue(result.isPartial)
+        val report = result.report()
+        assertTrue(report.contains("KAPSAM UYARISI: Kurulu APK ana kaynağı veya split listesi eksik/okunamıyor"))
+        assertTrue(report.contains("KAPSAM SINIRLI"))
+        assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
+    }
+
+    @Test
     fun installedApkSkipPolicyAndCoverageAreExplicit() {
         val result = summary(
             preinstalledSystemApks = 42,
