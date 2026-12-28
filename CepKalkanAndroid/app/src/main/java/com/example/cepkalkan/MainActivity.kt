@@ -445,7 +445,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             textSize = 11f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            singleLine = true
+            setSingleLine(true)
             setPadding(dp(9), dp(5), dp(9), dp(5))
             background = rounded(Color.rgb(9, 18, 31), 9, Color.rgb(54, 75, 99))
         }
