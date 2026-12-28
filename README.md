@@ -2,6 +2,14 @@
 
 Çeri is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37. The active release candidate is maintained on the 1.4.4 / versionCode 32 line; publication remains gated on CI, security-feed and physical-device validation.
 
+## Bilge model attribution and license
+
+Any use or distribution of the Bilge model or a model derived from it must display the required attribution and a link to the license. Use the official wording:
+
+**Built with Bilge — https://bilge.gov.tr/license**
+
+The accepted Turkish equivalent is **Bilge ile geliştirilmiştir**. Do not imply TÜBİTAK/BİLGEM endorsement, certification or sponsorship.
+
 ## Privacy disclosures
 
 Before enabling shared-folder monitoring or the local DNS filter, Çeri explains the data scope, local processing, Cloudflare DNS-over-TLS handling, limitations and how to stop the feature, then asks for the user's explicit consent. See [Google Play submission preparation](PLAY_STORE_SUBMISSION.md) for the permission and foreground-service declaration checklist.
@@ -25,6 +33,10 @@ Before enabling shared-folder monitoring or the local DNS filter, Çeri explains
 - **Low-resource scan profile:** Android low-RAM devices or devices reporting up to 3 GiB total RAM use one background-priority hashing/YARA worker and a 4 MiB read buffer. YARA-X scans candidates up to 64 MiB; larger candidates still receive SHA-256 and known-hash checks, and the skipped YARA coverage is reported rather than treated as clean. This reduces scanner resource pressure but does not replace physical thermal, battery and stability testing.
 - **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
 - **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
+
+## Scan scheduling and screen-off behavior
+
+Opening Çeri does not automatically launch a scan. When the user enables scheduled scanning, a deep shared-storage scan is queued on an approximately 12-hour WorkManager cadence. Android may defer scheduled work. User-started and scheduled foreground scans use a bounded partial wake lock so the CPU can continue while the screen is off; this does not keep the display awake or override thermal, battery, memory, operating-system or storage-permission limits. The wake lock is released when scanning finishes and has a 12-hour safety timeout.
 
 ## Threat data and detection limits
 
