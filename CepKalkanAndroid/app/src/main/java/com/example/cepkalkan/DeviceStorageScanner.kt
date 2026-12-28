@@ -257,6 +257,34 @@ data class DeviceScanSummary(
     }
 }
 
+internal object ScanFindingPolicy {
+    private const val EXACT_INSTALLED_COPY_NOTE =
+        "APK'nin paket adı, güncel imza sertifikası kümesi ve dosyanın SHA-256 değeri kurulu APK kaynak/split dosyasıyla birebir eşleşti."
+    private const val EXACT_COPY_NOTE_END =
+        "Bu bir güvenlik garantisi değildir; APK risk değerlendirmesi devam eder."
+    private const val COVERAGE_AFTER_EXACT_COPY = ". YARA-X "
+
+    /** Low-confidence review/test correlations remain internal telemetry, not user threat findings. */
+    fun shouldShowYaraMatch(severity: String): Boolean {
+        val normalized = severity.trim().lowercase(java.util.Locale.ROOT)
+        return normalized == "high" || normalized == "critical"
+    }
+
+    /**
+     * The exact installed-APK-copy note is an informational suppression explanation,
+     * not incomplete scan coverage. Preserve any real archive/coverage note appended after it.
+     */
+    fun coverageReasonForReport(reason: String): String? {
+        if (!reason.startsWith(EXACT_INSTALLED_COPY_NOTE)) return reason
+        val appendedCoverage = reason.indexOf(COVERAGE_AFTER_EXACT_COPY)
+        if (appendedCoverage >= 0) {
+            return reason.substring(appendedCoverage + 2).takeIf { it.isNotBlank() }
+        }
+        if (reason.contains(EXACT_COPY_NOTE_END)) return null
+        return null
+    }
+}
+
 object DeviceStorageScanner {
     private const val PROGRESS_INTERVAL_MS = 400L
     private const val HEADER_BUFFER_SIZE = 16
@@ -494,9 +522,11 @@ object DeviceStorageScanner {
                 addFinding("TEHDİT TESPİT EDİLDİ: ${file.name}!/${embedded.entryName} — arşiv içeriği SHA-256 bilinen zararlı göstergeyle eşleşti.")
             }
             result.skippedReason?.let { reason ->
-                val detail = "YARA-X KAPSAM NOTU: ${file.name} (${file.absolutePath.take(240)}) — $reason"
-                addCoverageDiagnostic(detail)
-                addFinding(detail)
+                ScanFindingPolicy.coverageReasonForReport(reason)?.let { coverageReason ->
+                    val detail = "YARA-X KAPSAM NOTU: ${file.name} (${file.absolutePath.take(240)}) — $coverageReason"
+                    addCoverageDiagnostic(detail)
+                    addFinding(detail)
+                }
             }
             result.error?.takeIf { it.isNotBlank() }?.let { error ->
                 yaraScanErrors++
@@ -505,11 +535,11 @@ object DeviceStorageScanner {
                 addCoverageDiagnostic(detail)
                 addFinding(detail)
             }
-            result.matches.filterNot { it.severity.equals("test", ignoreCase = true) }.forEach { match ->
-                yaraRuleMatches++
-                addFinding("YARA KURAL EŞLEŞMESİ: " + file.name.take(120) + " | Kural: " + match.ruleName +
+            yaraRuleMatches += result.matches.count { !it.severity.equals("test", ignoreCase = true) }
+            result.matches.filter { ScanFindingPolicy.shouldShowYaraMatch(it.severity) }.forEach { match ->
+                addFinding("YARA-X ÖNCELİKLİ İNCELEME: " + file.name.take(120) + " | Kural: " + match.ruleName +
                     " | Seviye: " + match.severity + (match.sourceName?.let { " | İçerik: " + it } ?: "") +
-                    ". Kural eşleşmesi tek başına kesin zararlı yazılım hükmü değildir.")
+                    ". Bu yüksek öncelikli inceleme sinyalidir; tek başına doğrulanmış zararlı yazılım hükmü değildir.")
             }
         }
         fun countDiscovered(size: Long) {
@@ -831,15 +861,12 @@ object DeviceStorageScanner {
                     addFinding("YÜKSEK RİSK SİNYALİ APK: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu kesin virüs kanıtı değildir; güçlü risk birleşimi nedeniyle öncelikli inceleme gerekir.")
                 }
                 ApkVerdict.REVIEW -> {
+                    // Keep low-confidence review counts internally; do not label ordinary APKs as suspicious.
                     apkReview++
-                    val packageLabel = assessment.packageName ?: "bilinmiyor"
-                    val riskDetails = assessment.riskReasons.joinToString("; ")
-                    addFinding("APK İNCELEME ÖNERİSİ: ${file.name.take(160)} | Paket: $packageLabel | Risk puanı: ${assessment.riskScore} | $riskDetails. Bu bulgu tek başına zararlı yazılım kanıtı değildir.")
                 }
                 ApkVerdict.NO_KNOWN_THREAT -> {
+                    // A negative/ordinary assessment is not a user-facing finding.
                     apkNoKnownThreat++
-                    val packageLabel = assessment.packageName ?: "paket adı okunamadı"
-                    addFinding("APK DEĞERLENDİRİLDİ: ${file.name.take(120)} | Paket: $packageLabel — bilinen tehdit imzası veya yüksek riskli izin kombinasyonu bulunamadı. Kesin güvenlik garantisi değildir.")
                 }
                 ApkVerdict.UNVERIFIED -> {
                     apkUnverified++
