@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.os.PowerManager
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +62,7 @@ class ScanForegroundService : Service() {
     private var activeMode = DeviceScanMode.QUICK
     private var includeAppAudit = false
     private var lastNotificationAt = 0L
+    @Volatile private var scanWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -94,6 +96,24 @@ class ScanForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun acquireScanWakeLock() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val lock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Ceri:DeviceScan")
+        lock.setReferenceCounted(false)
+        lock.acquire(MAX_SCAN_WAKE_LOCK_MILLIS)
+        scanWakeLock = lock
+    }
+
+    private fun releaseScanWakeLock() {
+        val lock = scanWakeLock
+        scanWakeLock = null
+        if (lock != null) {
+            runCatching {
+                if (lock.isHeld) lock.release()
+            }
+        }
+    }
+
     private fun beginScan() {
         running = true
         cancelRequested = false
@@ -109,6 +129,9 @@ class ScanForegroundService : Service() {
         // The service was started from the visible Çeri activity; promote it
         // immediately before doing any lengthy work.
         startForegroundCompat()
+        runCatching { acquireScanWakeLock() }.onFailure {
+            sendPhase("Tarama başladı; Android ekran kapalı CPU kilidine izin vermedi. Kapsam raporlanmaya devam edecek.")
+        }
         sendPhase(if (activeMode == DeviceScanMode.DEEP) "Derin tarama başlatıldı." else "Hızlı tarama başlatıldı.")
         scanExecutor.execute { runScan() }
     }
@@ -408,6 +431,7 @@ class ScanForegroundService : Service() {
         }
         running = false
         serviceInstanceActive = false
+        releaseScanWakeLock()
         scanExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -442,6 +466,7 @@ class ScanForegroundService : Service() {
         private const val CHANNEL_ID = "ceri_scan_foreground"
         private const val RESULTS_CHANNEL_ID = "ceri_scan_results"
         private const val NOTIFICATION_ID = 7435
+        private const val MAX_SCAN_WAKE_LOCK_MILLIS = 12L * 60L * 60L * 1000L
         private const val RESULT_NOTIFICATION_ID = 7436
         private const val NOTIFICATION_UPDATE_INTERVAL_MS = 1_500L
 
