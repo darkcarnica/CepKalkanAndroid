@@ -79,12 +79,80 @@ try {
         throw "HF Staging'deki gercek dosya birlesik onay cumlesini icermiyor. Index testine temiz kaynak varsayimiyla gecilmeyecek."
     }
 
-    if (-not (Test-Path -LiteralPath $ApiKeyPath -PathType Leaf)) {
-        throw "Staging client API key dosyasi bulunamadi: $ApiKeyPath. Anahtari sohbete yapistirmayin."
+    $apiKey = [string]$env:CERI_STAGING_API_KEY
+    if ([string]::IsNullOrWhiteSpace($apiKey)) {
+        if (-not (Test-Path -LiteralPath $ApiKeyPath -PathType Leaf)) {
+            throw "CERI_STAGING_API_KEY ortami bos ve yerel Staging API key dosyasi bulunamadi: $ApiKeyPath. Anahtari sohbete yapistirmayin."
+        }
+        $apiKey = (Get-Content -LiteralPath $ApiKeyPath -Raw).Trim()
+    } else {
+        $apiKey = $apiKey.Trim()
     }
-    $apiKey = (Get-Content -LiteralPath $ApiKeyPath -Raw).Trim()
-    if ($apiKey -notmatch '^[A-Za-z0-9_-]{20,512}$') {
-        throw "Staging client API key dosyasinin bicimi gecersiz. Degeri ekrana yazdirmayin."
+    if ($apiKey -notmatch '^[A-Za-z0-9_-]{20,512}
+    $headers = @{
+        Authorization = "Bearer $token"
+        "X-Ceri-Api-Key" = $apiKey
+        Accept = "application/json"
+    }
+
+    Write-Host "Staging /health kontrolu..."
+    $health = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/health") -Method Get -Headers $headers -TimeoutSec 120
+    $healthOk = $health.status -eq "ok" -and $health.model_loaded -eq $true -and $health.reranker_enabled -eq $true -and $health.reranker_status -eq "loaded"
+    Write-Host ("HEALTH: " + $(if ($healthOk) { "PASS" } else { "FAIL" }))
+    $health | Select-Object service_version, indexed_chunks, knowledge_files, model_loaded, reranker_status | Format-List | Out-String | Write-Host
+    if (-not $healthOk) { throw "Staging model/reranker saglik kontrolu basarisiz." }
+
+    Write-Host "Canli /answer kanit alintisi kontrolu..."
+    $payload = @{ query = $yaraQuery; top_k = 7 } | ConvertTo-Json -Compress
+    $bodyBytes = [Text.Encoding]::UTF8.GetBytes($payload)
+    $answer = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/answer") -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 900
+
+    $evidence = @($answer.answer_evidence)
+    $approvalEvidence = @($evidence | Where-Object {
+        (Normalize-Text ([string]$_.source)) -like ("*" + $sourceName)
+    })
+    $sameExcerpt = $false
+    foreach ($item in $approvalEvidence) {
+        $quote = if ($item.text -is [string]) { [string]$item.text } else { [string]$item.quote }
+        $normalizedQuote = Normalize-Text $quote
+        if ($normalizedQuote.Contains((Normalize-Text $noAuto)) -and $normalizedQuote.Contains((Normalize-Text $approval))) {
+            $sameExcerpt = $true
+        }
+    }
+
+    Write-Host ("ANSWER STATUS: " + [string]$answer.answer_status)
+    Write-Host ("Expected approval source returned: " + $(if ($approvalEvidence.Count -gt 0) { "YES" } else { "NO" }))
+    Write-Host ("Both policy clauses in one evidence excerpt: " + $(if ($sameExcerpt) { "YES" } else { "NO" }))
+    Write-Host "Returned evidence sources:"
+    $evidence | ForEach-Object { Write-Host (" - " + [string]$_.source) }
+
+    if (-not $sameExcerpt) {
+        throw "REMOTE FILE EXISTS, BUT THE LIVE INDEX/ANSWER DOES NOT RETURN BOTH POLICY CLAUSES IN ONE SOURCE EXCERPT. Index stale or retrieval/evidence selection still unresolved."
+    }
+    if ($answer.answer_status -ne "grounded") {
+        throw "Birlesik alinti dondu ancak yanit grounded degil; tam canli kalite testi yine gerekli."
+    }
+
+    Write-Host ""
+    Write-Host "RESULT: STAGING SOURCE + LIVE INDEX EVIDENCE VERIFIED"
+    Write-Host "Bu kontrol tam canli kalite paketinin yerine gecmez. Sonraki adim GitHub Bilge Staging live workflow'unu yeniden calistirmaktir."
+}
+catch {
+    Write-Host ""
+    Write-Host "STAGING YARA VERIFY: FAIL" -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}
+finally {
+    if ($headers) { $headers.Clear() }
+    $token = $null
+    $apiKey = $null
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+) {
+        throw "Staging client API key bicimi gecersiz. Degeri ekrana yazdirmayin."
     }
     $headers = @{
         Authorization = "Bearer $token"
