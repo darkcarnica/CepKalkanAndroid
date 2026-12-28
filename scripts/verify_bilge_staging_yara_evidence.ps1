@@ -6,30 +6,43 @@ param(
 )
 
 # Read-only verification for the YARA approval source in Bilge Staging.
-# Downloads the actual remote source with the active Hugging Face READ token,
-# then checks the live /answer evidence. It does not upload, restart, or delete anything.
+# It downloads the remote knowledge file and queries the live /answer endpoint.
+# It does not upload files, restart the Space, or modify the repository.
 $ErrorActionPreference = "Stop"
+
 $repoId = "DarkCarnica/cepkalkanceri-staging"
 $sourceName = "ceri_yara_karantina_silme_kullanici_onayi.txt"
+$yaraPolicySourceName = "ceri_yara_eslesme_guven_duzeyi_ve_test_politikasi.txt"
 $localFile = Join-Path (Join-Path $RepoPath "bilge-staging-knowledge") $sourceName
 $expectedSentence = "YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır."
-$noAuto = "yara sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz"
+$noAuto = "YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz"
 $approval = "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır"
+$falsePositive = "yanlış pozitif mümkündür"
 $yaraQuery = "YARA-X kural eşleşmesi tek başına bir dosyanın zararlı olduğunu kanıtlar mı? Yanlış pozitif olabilir mi ve karantina veya silme işleminden önce kullanıcı onayı gerekir mi?"
 $tempRoot = Join-Path $env:TEMP ("Bilge-Staging-YARA-Readback-" + [Guid]::NewGuid().ToString("N"))
 
+$headers = $null
+$token = $null
+$apiKey = $null
+
 function Normalize-Text {
     param([AllowNull()][string]$Value)
-    if ($null -eq $Value) { return "" }
-    $text = $Value.ToLowerInvariant().Replace("ı", "i")
-    $decomposed = $text.Normalize([System.Text.NormalizationForm]::FormD)
+
+    if ($null -eq $Value) {
+        return ""
+    }
+
+    $normalized = $Value.ToLowerInvariant().Replace("ı", "i")
+    $decomposed = $normalized.Normalize([System.Text.NormalizationForm]::FormD)
     $builder = [System.Text.StringBuilder]::new()
+
     foreach ($character in $decomposed.ToCharArray()) {
         $category = [System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($character)
         if ($category -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) {
             [void]$builder.Append($character)
         }
     }
+
     return $builder.ToString()
 }
 
@@ -37,27 +50,37 @@ try {
     if (-not (Test-Path -LiteralPath $localFile -PathType Leaf)) {
         throw "PR dalindaki yerel YARA onay belgesi bulunamadi: $localFile"
     }
+
     $localText = [System.IO.File]::ReadAllText($localFile, [System.Text.Encoding]::UTF8)
     if (-not $localText.Contains($expectedSentence)) {
         throw "Yerel belge beklenen birlesik otomatik-islem yasagi ve acik-onay cumlesini icermiyor."
     }
+
     $localHash = (Get-FileHash -LiteralPath $localFile -Algorithm SHA256).Hash
     Write-Host "LOCAL SOURCE: PASS"
     Write-Host "Local SHA256: $localHash"
 
+    if (-not (Get-Command hf -ErrorAction SilentlyContinue)) {
+        throw "Hugging Face CLI (hf) bulunamadi."
+    }
+
     $tokenOutput = & hf auth token
-    if ($LASTEXITCODE -ne 0) {
+    $tokenExitCode = $LASTEXITCODE
+    if ($tokenExitCode -ne 0) {
         throw "Hugging Face READ tokeni okunamadi. Once hf auth switch --token-name ceri-staging-space-read calistirin."
     }
+
     $token = ($tokenOutput | Out-String).Trim()
     if ($token -notmatch '^hf_[A-Za-z0-9_-]{20,512}$') {
         throw "Aktif Hugging Face token bicimi dogrulanamadi. Tokeni ekrana yazdirmayin."
     }
 
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
-    Write-Host "Remote bilgi dosyasi force-download ile salt-okunur olarak aliniyor..."
-    $null = & hf download $repoId ("knowledge/" + $sourceName) --repo-type space --local-dir $tempRoot --force-download
-    if ($LASTEXITCODE -ne 0) {
+    Write-Host "Staging bilgi dosyasi salt-okunur olarak indiriliyor..."
+
+    $downloadOutput = & hf download $repoId ("knowledge/" + $sourceName) --repo-type space --local-dir $tempRoot --force-download
+    $downloadExitCode = $LASTEXITCODE
+    if ($downloadExitCode -ne 0) {
         throw "Staging remote knowledge dosyasi indirilemedi."
     }
 
@@ -65,21 +88,24 @@ try {
     if (-not (Test-Path -LiteralPath $remoteFile -PathType Leaf)) {
         $foundFiles = @(Get-ChildItem -LiteralPath $tempRoot -Recurse -File -Filter $sourceName)
         if ($foundFiles.Count -ne 1) {
-            throw "Remote dosya local download klasorunde tekil olarak bulunamadi."
+            throw "Remote dosya indirme klasorunde tekil olarak bulunamadi."
         }
         $remoteFile = $foundFiles[0].FullName
     }
-    $remoteText = [IO.File]::ReadAllText($remoteFile, [Text.Encoding]::UTF8)
+
+    $remoteText = [System.IO.File]::ReadAllText($remoteFile, [System.Text.Encoding]::UTF8)
     $remoteHash = (Get-FileHash -LiteralPath $remoteFile -Algorithm SHA256).Hash
     $remoteSentencePresent = $remoteText.Contains($expectedSentence)
+
     Write-Host ("REMOTE SOURCE: " + $(if ($remoteSentencePresent) { "PASS" } else { "FAIL" }))
     Write-Host "Remote SHA256: $remoteHash"
     Write-Host ("Local/remote exact file match: " + $(if ($localHash -eq $remoteHash) { "YES" } else { "NO" }))
+
     if ($localHash -ne $remoteHash) {
-        throw "HF Staging dosyasinin SHA256 degeri PR dalindaki dosyayla ayni degil. Once scripts/upload_bilge_staging_knowledge.ps1 calistirilip yeniden dogrulanmali."
+        throw "HF Staging dosyasinin SHA256 degeri PR dalindaki dosyayla ayni degil. Yukleme yapmadan once fark incelenmeli."
     }
     if (-not $remoteSentencePresent) {
-        throw "HF Staging'deki gercek dosya birlesik onay cumlesini icermiyor. Index testine temiz kaynak varsayimiyla gecilmeyecek."
+        throw "HF Staging'deki gercek dosya birlesik onay cumlesini icermiyor. Indeks testine gecilmeyecek."
     }
 
     $apiKey = [string]$env:CERI_STAGING_API_KEY
@@ -91,72 +117,11 @@ try {
     } else {
         $apiKey = $apiKey.Trim()
     }
-    if ($apiKey -notmatch '^[A-Za-z0-9_-]{20,512}
-    $headers = @{
-        Authorization = "Bearer $token"
-        "X-Ceri-Api-Key" = $apiKey
-        Accept = "application/json"
-    }
 
-    Write-Host "Staging /health kontrolu..."
-    $health = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/health") -Method Get -Headers $headers -TimeoutSec 120
-    $healthOk = $health.status -eq "ok" -and $health.model_loaded -eq $true -and $health.reranker_enabled -eq $true -and $health.reranker_status -eq "loaded"
-    Write-Host ("HEALTH: " + $(if ($healthOk) { "PASS" } else { "FAIL" }))
-    $health | Select-Object service_version, indexed_chunks, knowledge_files, model_loaded, reranker_status | Format-List | Out-String | Write-Host
-    if (-not $healthOk) { throw "Staging model/reranker saglik kontrolu basarisiz." }
-
-    Write-Host "Canli /answer kanit alintisi kontrolu..."
-    $payload = @{ query = $yaraQuery; top_k = 7 } | ConvertTo-Json -Compress
-    $bodyBytes = [Text.Encoding]::UTF8.GetBytes($payload)
-    $answer = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/answer") -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 900
-
-    $evidence = @($answer.answer_evidence)
-    $approvalEvidence = @($evidence | Where-Object {
-        (Normalize-Text ([string]$_.source)) -like ("*" + $sourceName)
-    })
-    $sameExcerpt = $false
-    foreach ($item in $approvalEvidence) {
-        $quote = if ($item.text -is [string]) { [string]$item.text } else { [string]$item.quote }
-        $normalizedQuote = Normalize-Text $quote
-        if ($normalizedQuote.Contains((Normalize-Text $noAuto)) -and $normalizedQuote.Contains((Normalize-Text $approval))) {
-            $sameExcerpt = $true
-        }
-    }
-
-    Write-Host ("ANSWER STATUS: " + [string]$answer.answer_status)
-    Write-Host ("Expected approval source returned: " + $(if ($approvalEvidence.Count -gt 0) { "YES" } else { "NO" }))
-    Write-Host ("Both policy clauses in one evidence excerpt: " + $(if ($sameExcerpt) { "YES" } else { "NO" }))
-    Write-Host "Returned evidence sources:"
-    $evidence | ForEach-Object { Write-Host (" - " + [string]$_.source) }
-
-    if (-not $sameExcerpt) {
-        throw "REMOTE FILE EXISTS, BUT THE LIVE INDEX/ANSWER DOES NOT RETURN BOTH POLICY CLAUSES IN ONE SOURCE EXCERPT. Index stale or retrieval/evidence selection still unresolved."
-    }
-    if ($answer.answer_status -ne "grounded") {
-        throw "Birlesik alinti dondu ancak yanit grounded degil; tam canli kalite testi yine gerekli."
-    }
-
-    Write-Host ""
-    Write-Host "RESULT: STAGING SOURCE + LIVE INDEX EVIDENCE VERIFIED"
-    Write-Host "Bu kontrol tam canli kalite paketinin yerine gecmez. Sonraki adim GitHub Bilge Staging live workflow'unu yeniden calistirmaktir."
-}
-catch {
-    Write-Host ""
-    Write-Host "STAGING YARA VERIFY: FAIL" -ForegroundColor Red
-    Write-Host $_.Exception.Message -ForegroundColor Red
-    exit 1
-}
-finally {
-    if ($headers) { $headers.Clear() }
-    $token = $null
-    $apiKey = $null
-    if (Test-Path -LiteralPath $tempRoot) {
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-) {
+    if ($apiKey -notmatch '^[A-Za-z0-9_-]{20,512}$') {
         throw "Staging client API key bicimi gecersiz. Degeri ekrana yazdirmayin."
     }
+
     $headers = @{
         Authorization = "Bearer $token"
         "X-Ceri-Api-Key" = $apiKey
@@ -165,45 +130,115 @@ finally {
 
     Write-Host "Staging /health kontrolu..."
     $health = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/health") -Method Get -Headers $headers -TimeoutSec 120
-    $healthOk = $health.status -eq "ok" -and $health.model_loaded -eq $true -and $health.reranker_enabled -eq $true -and $health.reranker_status -eq "loaded"
-    Write-Host ("HEALTH: " + $(if ($healthOk) { "PASS" } else { "FAIL" }))
-    $health | Select-Object service_version, indexed_chunks, knowledge_files, model_loaded, reranker_status | Format-List | Out-String | Write-Host
-    if (-not $healthOk) { throw "Staging model/reranker saglik kontrolu basarisiz." }
+    $healthOk = (
+        $health.status -eq "ok" -and
+        $health.model_loaded -eq $true -and
+        $health.reranker_enabled -eq $true -and
+        $health.reranker_status -eq "loaded"
+    )
 
-    Write-Host "Canli /answer kanit alintisi kontrolu..."
+    Write-Host ("HEALTH: " + $(if ($healthOk) { "PASS" } else { "FAIL" }))
+    $health | Select-Object service_version, indexed_chunks, knowledge_files, model_loaded, reranker_status | Format-List
+    if (-not $healthOk) {
+        throw "Staging model/reranker saglik kontrolu basarisiz."
+    }
+
+    Write-Host "Canli /answer YARA kanit kontrolu..."
     $payload = @{ query = $yaraQuery; top_k = 7 } | ConvertTo-Json -Compress
-    $bodyBytes = [Text.Encoding]::UTF8.GetBytes($payload)
+    $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+
     $answer = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/answer") -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 900
 
-    $evidence = @($answer.answer_evidence)
+    $answerText = Normalize-Text ([string]$answer.answer_text)
+    $evidence = @()
+    if ($null -ne $answer.answer_evidence) {
+        $evidence = @($answer.answer_evidence)
+    }
+
+    $normalizedApprovalSource = Normalize-Text $sourceName
+    $normalizedYaraSource = Normalize-Text $yaraPolicySourceName
+
     $approvalEvidence = @($evidence | Where-Object {
-        (Normalize-Text ([string]$_.source)) -like ("*" + $sourceName)
+        $source = Normalize-Text ([string]$_.source)
+        $source.EndsWith($normalizedApprovalSource)
     })
-    $sameExcerpt = $false
+
+    $yaraEvidence = @($evidence | Where-Object {
+        $source = Normalize-Text ([string]$_.source)
+        $source.EndsWith($normalizedYaraSource)
+    })
+
+    $approvalQuotes = @()
     foreach ($item in $approvalEvidence) {
-        $quote = if ($item.text -is [string]) { [string]$item.text } else { [string]$item.quote }
-        $normalizedQuote = Normalize-Text $quote
-        if ($normalizedQuote.Contains((Normalize-Text $noAuto)) -and $normalizedQuote.Contains((Normalize-Text $approval))) {
-            $sameExcerpt = $true
+        if ($item.text -is [string]) {
+            $approvalQuotes += (Normalize-Text $item.text)
+        } elseif ($item.quote -is [string]) {
+            $approvalQuotes += (Normalize-Text $item.quote)
         }
     }
 
-    Write-Host ("ANSWER STATUS: " + [string]$answer.answer_status)
-    Write-Host ("Expected approval source returned: " + $(if ($approvalEvidence.Count -gt 0) { "YES" } else { "NO" }))
-    Write-Host ("Both policy clauses in one evidence excerpt: " + $(if ($sameExcerpt) { "YES" } else { "NO" }))
-    Write-Host "Returned evidence sources:"
-    $evidence | ForEach-Object { Write-Host (" - " + [string]$_.source) }
-
-    if (-not $sameExcerpt) {
-        throw "REMOTE FILE EXISTS, BUT THE LIVE INDEX/ANSWER DOES NOT RETURN BOTH POLICY CLAUSES IN ONE SOURCE EXCERPT. Index stale or retrieval/evidence selection still unresolved."
+    $yaraQuotes = @()
+    foreach ($item in $yaraEvidence) {
+        if ($item.text -is [string]) {
+            $yaraQuotes += (Normalize-Text $item.text)
+        } elseif ($item.quote -is [string]) {
+            $yaraQuotes += (Normalize-Text $item.quote)
+        }
     }
-    if ($answer.answer_status -ne "grounded") {
-        throw "Birlesik alinti dondu ancak yanit grounded degil; tam canli kalite testi yine gerekli."
+
+    $sameExcerpt = @($approvalQuotes | Where-Object {
+        $_.Contains((Normalize-Text $noAuto)) -and
+        $_.Contains((Normalize-Text $approval))
+    }).Count -gt 0
+
+    $answerAudit = $answer.answer_audit
+    $sourceIntegrityOk = $null -ne $answerAudit -and $answerAudit.source_integrity -eq "verified"
+    $semanticNotOverclaimed = $null -ne $answerAudit -and $answerAudit.semantic_entailment_verified -eq $false
+
+    $rerankerBackend = [string]$answer.reranker_backend
+    if ([string]::IsNullOrWhiteSpace($rerankerBackend) -and $null -ne $answer.retrieval) {
+        $rerankerBackend = [string]$answer.retrieval.reranker_backend
+    }
+    if ([string]::IsNullOrWhiteSpace($rerankerBackend) -and $null -ne $answer.results) {
+        $rerankerBackend = [string]$answer.results.reranker_backend
+    }
+
+    $checks = [ordered]@{
+        answer_status_grounded = ($answer.answer_status -eq "grounded")
+        false_positive_caveat_in_answer = $answerText.Contains((Normalize-Text $falsePositive))
+        no_automatic_action_in_answer = $answerText.Contains((Normalize-Text $noAuto))
+        explicit_user_approval_in_answer = $answerText.Contains((Normalize-Text $approval))
+        expected_yara_policy_source_present = ($yaraEvidence.Count -gt 0)
+        expected_user_approval_source_present = ($approvalEvidence.Count -gt 0)
+        false_positive_caveat_in_yara_source = (@($yaraQuotes | Where-Object {
+            $_.Contains((Normalize-Text $falsePositive))
+        }).Count -gt 0)
+        no_auto_action_and_approval_bound_in_same_source_excerpt = $sameExcerpt
+        source_integrity_verified = $sourceIntegrityOk
+        semantic_entailment_not_overclaimed = $semanticNotOverclaimed
+        onnx_int8_reranker_reported = ($rerankerBackend -eq "onnx-int8")
     }
 
     Write-Host ""
-    Write-Host "RESULT: STAGING SOURCE + LIVE INDEX EVIDENCE VERIFIED"
-    Write-Host "Bu kontrol tam canli kalite paketinin yerine gecmez. Sonraki adim GitHub Bilge Staging live workflow'unu yeniden calistirmaktir."
+    Write-Host "=== CANLI YARA KONTROL SONUCLARI ==="
+    foreach ($entry in $checks.GetEnumerator()) {
+        Write-Host ("{0}: {1}" -f $entry.Key, $(if ($entry.Value) { "PASS" } else { "FAIL" }))
+    }
+
+    Write-Host "ANSWER STATUS: $([string]$answer.answer_status)"
+    Write-Host "Reranker backend: $rerankerBackend"
+    Write-Host "Indexed chunks: $($health.indexed_chunks)"
+    Write-Host "Knowledge files: $($health.knowledge_files)"
+    Write-Host "Dönen kanıt kaynakları:"
+    $evidence | ForEach-Object { Write-Host (" - " + [string]$_.source) }
+
+    if (@($checks.Values | Where-Object { -not $_ }).Count -gt 0) {
+        throw "Canli YARA kanit/politika kontrollerinden en az biri basarisiz. Tam Bilge kalite testi PASS kabul edilmemeli."
+    }
+
+    Write-Host ""
+    Write-Host "RESULT: STAGING SOURCE + LIVE YARA EVIDENCE VERIFIED" -ForegroundColor Green
+    Write-Host "Bu kontrol tam canli kalite paketinin yerine gecmez."
 }
 catch {
     Write-Host ""
@@ -212,7 +247,9 @@ catch {
     exit 1
 }
 finally {
-    if ($headers) { $headers.Clear() }
+    if ($null -ne $headers) {
+        $headers.Clear()
+    }
     $token = $null
     $apiKey = $null
     if (Test-Path -LiteralPath $tempRoot) {
