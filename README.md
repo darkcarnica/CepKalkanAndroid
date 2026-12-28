@@ -36,7 +36,7 @@ Before enabling shared-folder monitoring or the local DNS filter, Çeri explains
 
 ## Scan scheduling and screen-off behavior
 
-Opening Çeri does not automatically launch a scan. When the user enables scheduled scanning, a deep shared-storage scan is queued on an approximately 12-hour WorkManager cadence. Android may defer scheduled work. User-started and scheduled foreground scans use a bounded partial wake lock so the CPU can continue while the screen is off; this does not keep the display awake or override thermal, battery, memory, operating-system or storage-permission limits. The wake lock is released when scanning finishes and has a 12-hour safety timeout.
+Opening Çeri does not automatically launch a scan. When the user enables scheduled scanning, a quick check is queued on an approximately 12-hour WorkManager cadence; Android may defer scheduled work. A full deep scan is user-started in Çeri's dedicated special-use foreground service. This separation is intentional: Android 15+ limits background data-sync foreground services to six hours in a 24-hour period, while the VIA M4 deep scan has exceeded eight hours. User-started deep scans use a bounded partial wake lock so the CPU can continue while the screen is off; scheduled quick checks use a shorter bounded lock. Neither lock keeps the display awake or overrides thermal, battery, memory, operating-system or storage-permission limits.
 
 ## Threat data and detection limits
 
