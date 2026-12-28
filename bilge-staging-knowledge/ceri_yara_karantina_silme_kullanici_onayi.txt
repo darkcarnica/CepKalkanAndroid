@@ -1,6 +1,9 @@
 ÇERİ YARA-X BULGUSUNDA KARANTİNA, SİLME VE KULLANICI ONAYI
 Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı; Bilge'nin kanıta dayalı güvenlik açıklamaları.
 
+TEMEL İŞLEM GÜVENLİĞİ
+YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır.
+
 1. YARA-X BULGUSUNUN SINIRI
 
 YARA veya YARA-X kural eşleşmesi, taranan dosyada kuralın tarif ettiği örüntünün bulunduğunu gösterir. Tek başına kesin zararlı yazılım kararı değildir. Meşru yazılımda da eşleşme görülebilir; yanlış pozitif mümkündür. YARA eşleşmesi bu nedenle tek başına REVIEW/inceleme bulgusudur. Kesin tehdit değerlendirmesi, güvenilir tehdit listesindeki tam SHA-256 eşleşmesi gibi bağımsız ve doğrulanabilir kanıtları ayrı ele alır.
