@@ -22,11 +22,11 @@ function Normalize-Text {
     param([AllowNull()][string]$Value)
     if ($null -eq $Value) { return "" }
     $text = $Value.ToLowerInvariant().Replace("ı", "i")
-    $decomposed = $text.Normalize([Text.NormalizationForm]::FormD)
+    $decomposed = $text.Normalize([System.Text.NormalizationForm]::FormD)
     $builder = [System.Text.StringBuilder]::new()
     foreach ($character in $decomposed.ToCharArray()) {
-        $category = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($character)
-        if ($category -ne [Globalization.UnicodeCategory]::NonSpacingMark) {
+        $category = [System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($character)
+        if ($category -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) {
             [void]$builder.Append($character)
         }
     }
@@ -37,7 +37,7 @@ try {
     if (-not (Test-Path -LiteralPath $localFile -PathType Leaf)) {
         throw "PR dalindaki yerel YARA onay belgesi bulunamadi: $localFile"
     }
-    $localText = [IO.File]::ReadAllText($localFile, [Text.Encoding]::UTF8)
+    $localText = [System.IO.File]::ReadAllText($localFile, [System.Text.Encoding]::UTF8)
     if (-not $localText.Contains($expectedSentence)) {
         throw "Yerel belge beklenen birlesik otomatik-islem yasagi ve acik-onay cumlesini icermiyor."
     }
@@ -63,11 +63,11 @@ try {
 
     $remoteFile = Join-Path (Join-Path $tempRoot "knowledge") $sourceName
     if (-not (Test-Path -LiteralPath $remoteFile -PathType Leaf)) {
-        $matches = @(Get-ChildItem -LiteralPath $tempRoot -Recurse -File -Filter $sourceName)
-        if ($matches.Count -ne 1) {
+        $foundFiles = @(Get-ChildItem -LiteralPath $tempRoot -Recurse -File -Filter $sourceName)
+        if ($foundFiles.Count -ne 1) {
             throw "Remote dosya local download klasorunde tekil olarak bulunamadi."
         }
-        $remoteFile = $matches[0].FullName
+        $remoteFile = $foundFiles[0].FullName
     }
     $remoteText = [IO.File]::ReadAllText($remoteFile, [Text.Encoding]::UTF8)
     $remoteHash = (Get-FileHash -LiteralPath $remoteFile -Algorithm SHA256).Hash
