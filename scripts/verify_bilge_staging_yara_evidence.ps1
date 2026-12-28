@@ -186,10 +186,16 @@ try {
         }
     }
 
-    $sameExcerpt = @($approvalQuotes | Where-Object {
-        $_.Contains((Normalize-Text $noAuto)) -and
-        $_.Contains((Normalize-Text $approval))
-    }).Count -gt 0
+    $sameExcerpt = $false
+    foreach ($quote in $approvalQuotes) {
+        if (
+            $quote.Contains((Normalize-Text $noAuto)) -and
+            $quote.Contains((Normalize-Text $approval))
+        ) {
+            $sameExcerpt = $true
+            break
+        }
+    }
 
     $answerAudit = $answer.answer_audit
     $sourceIntegrityOk = $null -ne $answerAudit -and $answerAudit.source_integrity -eq "verified"
@@ -232,7 +238,8 @@ try {
     Write-Host "Dönen kanıt kaynakları:"
     $evidence | ForEach-Object { Write-Host (" - " + [string]$_.source) }
 
-    if (@($checks.Values | Where-Object { -not $_ }).Count -gt 0) {
+    $failedChecks = @($checks.Values | Where-Object { $_ -ne $true })
+    if ($failedChecks.Count -gt 0) {
         throw "Canli YARA kanit/politika kontrollerinden en az biri basarisiz. Tam Bilge kalite testi PASS kabul edilmemeli."
     }
 
@@ -244,7 +251,7 @@ catch {
     Write-Host ""
     Write-Host "STAGING YARA VERIFY: FAIL" -ForegroundColor Red
     Write-Host $_.Exception.Message -ForegroundColor Red
-    exit 1
+    throw
 }
 finally {
     if ($null -ne $headers) {
