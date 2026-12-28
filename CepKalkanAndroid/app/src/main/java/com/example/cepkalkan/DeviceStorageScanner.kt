@@ -145,6 +145,8 @@ data class DeviceScanSummary(
     val isPartial: Boolean
         get() = cancelled || !storageInventoryComplete || readErrors > 0 ||
             yaraScanErrors > 0 || yaraCoverageIncompleteCount > 0 ||
+            installedApkSourceErrors > 0 || installedApkSplitEnumerationErrors > 0 ||
+            directoryAccessErrors > 0 ||
             filesSkippedQuick > 0 || systemApksSkippedQuick > 0 || storeInstalledAppsSkipped > 0 ||
             quickExcludedDirectoryCount > 0
 
@@ -212,6 +214,12 @@ data class DeviceScanSummary(
         }
         if (readErrors > 0 || yaraScanErrors > 0) {
             appendLine("KAPSAM UYARISI: Okunamayan veya analiz edilemeyen içerik var. Bu içerikler temiz kabul edilmedi.")
+        }
+        if (installedApkSourceErrors > 0 || installedApkSplitEnumerationErrors > 0) {
+            appendLine("KAPSAM UYARISI: Kurulu APK ana kaynağı veya split listesi eksik/okunamıyor; bu uygulama paketleri tam doğrulanmış ya da temiz kabul edilmedi.")
+        }
+        if (directoryAccessErrors > 0 && storageInventoryComplete) {
+            appendLine("KAPSAM UYARISI: Klasör dolaşımı/erişim hatası kaydedildi; depolama envanteri tamamlanmış kabul edilmedi.")
         }
         if (lowResourceProfile) {
             appendLine("Düşük kaynak profili etkin; işlemci ve bellek güvenliği için dinamik kaynak yönetimi kullanıldı.")
