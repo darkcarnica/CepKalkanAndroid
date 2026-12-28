@@ -159,15 +159,30 @@ class MainActivity : Activity() {
         val fileName: String
     )
 
-    // Premium security-center palette: deep graphite navy, restrained teal and cool blue.
-    private val bg = Color.rgb(7, 13, 24)
-    private val panel = Color.rgb(17, 29, 46)
-    private val mint = Color.rgb(70, 211, 188)
-    private val muted = Color.rgb(145, 165, 187)
-    private val white = Color.rgb(241, 247, 253)
+    // Çeri theme palette. Theme choice is local and does not affect scan policy.
+    private var lightTheme = false
+    private var bg = Color.rgb(7, 13, 24)
+    private var panel = Color.rgb(17, 29, 46)
+    private var mint = Color.rgb(70, 211, 188)
+    private var muted = Color.rgb(145, 165, 187)
+    private var white = Color.rgb(241, 247, 253)
+    private var surface = Color.rgb(16, 27, 43)
+    private var surfaceStroke = Color.rgb(38, 56, 76)
+
+    private fun applyThemePalette() {
+        lightTheme = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).getBoolean(KEY_LIGHT_THEME, false)
+        bg = if (lightTheme) Color.rgb(248, 249, 252) else Color.rgb(7, 13, 24)
+        panel = if (lightTheme) Color.WHITE else Color.rgb(17, 29, 46)
+        mint = if (lightTheme) Color.rgb(38, 83, 205) else Color.rgb(70, 211, 188)
+        muted = if (lightTheme) Color.rgb(91, 101, 119) else Color.rgb(145, 165, 187)
+        white = if (lightTheme) Color.rgb(27, 32, 43) else Color.rgb(241, 247, 253)
+        surface = if (lightTheme) Color.WHITE else Color.rgb(16, 27, 43)
+        surfaceStroke = if (lightTheme) Color.rgb(222, 226, 235) else Color.rgb(38, 56, 76)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyThemePalette()
         deepScanEnabled = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).getBoolean(KEY_DEEP_SCAN, false)
         buildDashboard()
         scheduleThreatDatabaseUpdates()
@@ -179,9 +194,13 @@ class MainActivity : Activity() {
     }
 
     private fun buildDashboard() {
-        window.statusBarColor = Color.rgb(7, 13, 24)
-        window.navigationBarColor = Color.rgb(7, 13, 24)
-        window.decorView.systemUiVisibility = 0
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 23) {
+            window.decorView.systemUiVisibility = if (lightTheme) {
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            } else 0
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -220,7 +239,16 @@ class MainActivity : Activity() {
         }
         header.addView(settingsButton)
         root.addView(header)
-        root.addView(space(8))
+        root.addView(space(7))
+        val hero = ImageView(this).apply {
+            setImageResource(R.drawable.ceri_hero)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Çeri savaşçısı ve bozkurt görseli"
+            background = rounded(panel, 18, surfaceStroke)
+            clipToOutline = true
+        }
+        root.addView(hero, LinearLayout.LayoutParams(-1, dp(142)))
+        root.addView(space(9))
         root.addView(label("GÜVENLİK TARAMASI", 10f, mint, true).apply {
             letterSpacing = 0.14f
         })
@@ -381,6 +409,23 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(5), dp(10), dp(8))
             setBackgroundColor(bg)
         }
+        content.addView(label("GÖRÜNÜM", 9f, mint, true))
+        val themeButton = Button(this).apply {
+            text = if (lightTheme) "BEYAZ TEMA ETKİN · SİYAH TEMAYA GEÇ" else "SİYAH TEMA ETKİN · BEYAZ TEMAYA GEÇ"
+            textSize = 9f
+            isAllCaps = false
+            minHeight = 0
+            minimumHeight = 0
+            setTextColor(white)
+            background = rounded(panel, 11, surfaceStroke)
+            setOnClickListener {
+                getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_LIGHT_THEME, !lightTheme).apply()
+                recreate()
+            }
+        }
+        content.addView(themeButton, LinearLayout.LayoutParams(-1, dp(40)))
+        content.addView(space(7))
         content.addView(label("ARAÇLAR", 8.5f, mint, true))
         content.addView(space(3))
 
@@ -2421,6 +2466,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val SCAN_SETTINGS = "ceri_scan_settings"
+        private const val KEY_LIGHT_THEME = "light_theme_enabled"
         private const val KEY_DEEP_SCAN = "deep_scan_enabled"
         private const val KEY_AUTO_SCAN_ENABLED = "auto_scan_enabled"
         private const val KEY_LAST_SCAN_AT = "last_scan_at"
