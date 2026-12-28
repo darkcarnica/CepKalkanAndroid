@@ -376,94 +376,125 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettingsContent(): View {
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(bg)
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(16))
+            setPadding(dp(10), dp(5), dp(10), dp(8))
             setBackgroundColor(bg)
         }
-        scroll.addView(content)
+        content.addView(label("ARAÇLAR", 8.5f, mint, true))
+        content.addView(space(3))
 
-        content.addView(label("KORUMA ARAÇLARI", 9f, mint, true))
-        content.addView(space(7))
-        addAction(content, "Dosya taraması", "Seçili hızlı/derin modu başlat") {
-            startScan(if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK)
+        val actions: List<Pair<String, () -> Unit>> = listOf(
+            "TARA" to { startScan(if (deepScanEnabled) DeviceScanMode.DEEP else DeviceScanMode.QUICK) },
+            "URL" to { promptUrlCheck() },
+            "Wi-Fi" to { inspectWifiSecurity() },
+            "MESAJ" to { promptMessageCheck() },
+            "İNDİR." to { toggleDownloadProtection() },
+            "DNS" to { toggleLocalDnsFilter() },
+            "UYGUL." to { runInstalledAppAudit() },
+            "TEHDİT" to { refreshThreatDatabase(force = true) },
+            "RAPOR" to { showFullScanReport() },
+            "YARA" to { chooseYaraRules() },
+            "YARA TEST" to { runYaraSelfTest() },
+            "WEB RİSK" to { promptWebRiskKey() },
+            "ALAN ADI" to { chooseDomainList() },
+            "APK" to { chooseApk() },
+            "SHA" to { chooseHashList() },
+            "KARANT." to { showQuarantine() },
+            "UYARI" to { configureThreatOverlay() },
+            "OTO.DERİN" to { toggleAutomaticScans() },
+            "BİLGE" to { startActivity(Intent(this, CeriRagActivity::class.java)) }
+        )
+        actions.chunked(3).forEach { chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            chunk.forEach { (title, action) ->
+                val button = Button(this).apply {
+                    text = title
+                    textSize = 8.5f
+                    isAllCaps = false
+                    minHeight = 0
+                    minimumHeight = 0
+                    minWidth = 0
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                    setTextColor(Color.rgb(225, 238, 249))
+                    background = rounded(Color.rgb(24, 42, 62), 9, Color.rgb(53, 78, 104))
+                    setOnClickListener { action() }
+                }
+                row.addView(
+                    button,
+                    LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                        setMargins(dp(2), dp(2), dp(2), dp(2))
+                    }
+                )
+            }
+            repeat(3 - chunk.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(34), 1f))
+            }
+            content.addView(row)
         }
-        addAction(content, "Bağlantı kontrolü", "URL risk incelemesi") { promptUrlCheck() }
-        addAction(content, "Wi-Fi güvenliği", "Bağlı ağı incele") { inspectWifiSecurity() }
-        addAction(content, "Mesaj kontrolü", "Kullanıcının paylaştığı metni incele") { promptMessageCheck() }
-        addAction(content, "Dosya izleme", "Ortak indirme klasörleri için uyarılar") { toggleDownloadProtection() }
-        addAction(content, "DNS koruması", "Yerel alan adı filtresi") { toggleLocalDnsFilter() }
-        addAction(content, "Yüklü uygulama denetimi", "İzinler, paket ayarları ve imzalar") { runInstalledAppAudit() }
-        addAction(content, "Tehdit listelerini güncelle", "Doğrulanmış APK SHA-256 ve alan adı kaynakları") {
-            refreshThreatDatabase(force = true)
-        }
-        addAction(content, "Tarama raporunu aç", "Son raporun tüm ayrıntılarını göster") { showFullScanReport() }
-        content.addView(space(13))
-
-        content.addView(label("GÖREV MERKEZİ", 9f, mint, true))
         content.addView(space(5))
+
+        content.addView(label("GÖREV MERKEZİ", 8.5f, mint, true))
+        content.addView(space(3))
         taskCommandInput = EditText(this).apply {
             hint = "Örn. Telefonumu derinlemesine tara"
             setHintTextColor(Color.rgb(111, 135, 159))
             setTextColor(white)
-            textSize = 12f
+            textSize = 11f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            minLines = 1
-            maxLines = 2
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.rgb(9, 18, 31), 12, Color.rgb(54, 75, 99))
+            singleLine = true
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = rounded(Color.rgb(9, 18, 31), 9, Color.rgb(54, 75, 99))
         }
-        content.addView(taskCommandInput, LinearLayout.LayoutParams(-1, -2))
-        content.addView(space(7))
+        content.addView(taskCommandInput, LinearLayout.LayoutParams(-1, dp(36)))
         val runTaskButton = Button(this).apply {
             text = "GÖREVİ ÇALIŞTIR"
-            textSize = 10f
+            textSize = 8.5f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
             setTextColor(Color.rgb(6, 23, 34))
-            background = rounded(mint, 12)
+            background = rounded(mint, 9)
             setOnClickListener { executeTaskCommand(taskCommandInput.text?.toString().orEmpty()) }
         }
-        content.addView(runTaskButton, LinearLayout.LayoutParams(-1, dp(40)))
-        content.addView(space(8))
+        content.addView(runTaskButton, LinearLayout.LayoutParams(-1, dp(30)))
+        content.addView(space(5))
 
         val bilgeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        bilgeRow.addView(label("B", 13f, Color.rgb(137, 198, 255), true).apply {
+        bilgeRow.addView(label("B", 11f, Color.rgb(137, 198, 255), true).apply {
             gravity = Gravity.CENTER
-            background = rounded(Color.rgb(31, 55, 80), 10)
-        }, LinearLayout.LayoutParams(dp(30), dp(30)))
+            background = rounded(Color.rgb(31, 55, 80), 8)
+        }, LinearLayout.LayoutParams(dp(25), dp(25)))
         bilgeStatusText = label(
-            if (BilgeModelStore.modelExists(this)) "Bilge kurulu · henüz belleğe yüklenmedi"
-            else "Bilge kapalı · temel komutlar etkin",
-            9f, muted, false
-        ).apply { setPadding(dp(8), 0, dp(5), 0) }
+            if (BilgeModelStore.modelExists(this)) "Bilge kurulu · kapalı"
+            else "Bilge modeli kurulu değil",
+            8f, muted, false
+        ).apply { setPadding(dp(6), 0, dp(4), 0); maxLines = 2 }
         bilgeRow.addView(bilgeStatusText, LinearLayout.LayoutParams(0, -2, 1f))
         bilgeModelButton = Button(this).apply {
             text = if (BilgeModelStore.modelExists(this@MainActivity)) "MODELİ AÇ" else "MODELİ İNDİR"
-            textSize = 9f
+            textSize = 8f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
-            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setPadding(dp(6), dp(3), dp(6), dp(3))
             setTextColor(Color.rgb(210, 231, 247))
-            background = rounded(Color.rgb(34, 54, 77), 10, Color.rgb(62, 94, 124))
+            background = rounded(Color.rgb(34, 54, 77), 8, Color.rgb(62, 94, 124))
             setOnClickListener { onBilgeModelButtonClicked() }
         }
         bilgeRow.addView(bilgeModelButton)
         content.addView(bilgeRow)
         content.addView(label(
-            "Built with Bilge — Bilge ile geliştirilmiştir · bilge.gov.tr/license",
-            9f, mint, true
+            "Built with Bilge — https://bilge.gov.tr/license",
+            8f, mint, true
         ).apply {
-            setPadding(dp(38), dp(7), 0, dp(3))
+            setPadding(dp(31), dp(3), 0, 0)
             paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
             contentDescription = "Built with Bilge lisans ve atıf bilgilerini aç"
             setOnClickListener {
@@ -472,56 +503,43 @@ class MainActivity : Activity() {
                 }
             }
         })
-        content.addView(space(12))
-
-        content.addView(label("GÜNCEL TEHDİT KAYNAKLARI", 9f, mint, true))
         content.addView(space(5))
+
         databaseStatusText = label(
-            ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this),
-            9f, muted, false
-        ).apply { setLineSpacing(dp(1).toFloat(), 1.0f) }
+            ThreatHashStore.describe(filesDir) + " · " + DomainBlocklist.describe(this),
+            7.5f, muted, false
+        ).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Tehdit kaynakları")
+                    .setMessage(ThreatHashStore.describe(filesDir) + "\n\n" + DomainBlocklist.describe(this@MainActivity))
+                    .setPositiveButton("Kapat", null)
+                    .show()
+            }
+        }
         content.addView(databaseStatusText)
-        content.addView(space(12))
+        content.addView(space(4))
 
         val badges = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Color.rgb(16, 27, 43), 13, Color.rgb(38, 56, 76))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        messageStatusBadge = label(messageProtectionStatus(), 9f, muted, false)
+        messageStatusBadge = label(messageProtectionStatus(), 7f, muted, false)
         downloadStatusBadge = label(
-            if (DownloadProtectionService.isRunning(this)) "Dosya izleme: etkin" else "Dosya izleme: kapalı",
-            9f, muted, false
+            if (DownloadProtectionService.isRunning(this)) "İNDİRME AÇIK" else "İNDİRME KAPALI",
+            7f, muted, false
         )
         dnsStatusBadge = label(
-            if (LocalDnsFilterVpnService.isRunning(this)) "DNS koruması: etkin" else "DNS koruması: kapalı",
-            9f, muted, false
+            if (LocalDnsFilterVpnService.isRunning(this)) "DNS AÇIK" else "DNS KAPALI",
+            7f, muted, false
         )
-        badges.addView(messageStatusBadge)
-        badges.addView(downloadStatusBadge)
-        badges.addView(dnsStatusBadge)
+        badges.addView(messageStatusBadge, LinearLayout.LayoutParams(0, -2, 1f))
+        badges.addView(downloadStatusBadge, LinearLayout.LayoutParams(0, -2, 1f))
+        badges.addView(dnsStatusBadge, LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(badges)
-        content.addView(space(12))
-
-        content.addView(label("GELİŞMİŞ ARAÇLAR", 9f, mint, true))
-        content.addView(space(5))
-        addAction(content, "YARA-X kurallarını içe aktar", "Özel .yar dosyalarını doğrula ve ekle") { chooseYaraRules() }
-        addAction(content, "YARA-X motorunu test et", "Zararsız imza testi çalıştır") { runYaraSelfTest() }
-        addAction(content, "Web Risk API anahtarı", "Anahtarı Android Keystore ile sakla") { promptWebRiskKey() }
-        addAction(content, "Alan adı engel listesi", "Hosts / domain metin dosyası içe aktar") { chooseDomainList() }
-        addAction(content, "APK dosyasını incele", "Seçilen APK için statik güvenlik kontrolü") { chooseApk() }
-        addAction(content, "SHA-256 tehdit listesi", "Yerel imza listesini içe aktar") { chooseHashList() }
-        addAction(content, "Karantina kayıtları", "Ayrılmış dosyaları geri yükle veya yönet") { showQuarantine() }
-        addAction(content, "Doğrulanmış tehdit üst uyarısı", "Yalnızca kesin SHA-256 eşleşmelerinde") {
-            configureThreatOverlay()
-        }
-        addAction(content, "12 saatlik otomatik derin tarama", "Uygulama açılışında tarama başlatmaz") {
-            toggleAutomaticScans()
-        }
-        addAction(content, "Bilgi tabanı araması", "Bilge kaynaklarında HTTPS üzerinden ara") {
-            startActivity(Intent(this, CeriRagActivity::class.java))
-        }
-        return scroll
+        return content
     }
 
     private fun showSettingsDialog() {
