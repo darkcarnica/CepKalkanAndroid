@@ -990,7 +990,7 @@ class MainActivity : Activity() {
                 .putBoolean(KEY_AUTO_SCAN_ENABLED, false).apply()
             WorkManager.getInstance(this).cancelUniqueWork(MONITOR)
             status.text = "Otomatik tarama kapalı"
-            details.text = "12 saatlik arka plan derin taraması kapatıldı. Çeri uygulaması açılışta otomatik tarama başlatmaz; manuel tarama kullanılabilir."
+            details.text = "12 saatlik planlı hızlı kontrol kapatıldı. Çeri uygulaması açılışta otomatik tarama başlatmaz; DERİN tarama manuel başlatılır."
             Toast.makeText(this, "Otomatik tarama kapatıldı.", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1003,8 +1003,8 @@ class MainActivity : Activity() {
         getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
             .putBoolean(KEY_AUTO_SCAN_ENABLED, true).apply()
         scheduleAutomaticScans()
-        status.text = "12 saatlik otomatik derin tarama açıldı"
-        details.text = "Çeri uygulaması açıldığında otomatik tarama başlatılmaz. Derin tarama, Android zamanlamasına bağlı olarak yaklaşık 12 saatte bir planlanır."
+        status.text = "12 saatlik planlı hızlı kontrol açıldı"
+        details.text = "Çeri uygulaması açıldığında tarama başlatılmaz. Android'in zamanlamasına bağlı olarak yaklaşık 12 saatte bir hızlı kontrol planlanır; tam DERİN tarama manuel başlatılır."
     }
 
     private fun scheduleAutomaticScans() {
