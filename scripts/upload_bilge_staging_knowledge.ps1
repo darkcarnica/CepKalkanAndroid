@@ -31,7 +31,7 @@ if (($actualFiles -join [Environment]::NewLine) -ne ($expectedFiles -join [Envir
     $unexpected = @($actualFiles | Where-Object { $_ -notin $expectedFiles })
     if ($missing.Count -gt 0) { Write-Host ("Eksik: " + ($missing -join ", ")) }
     if ($unexpected.Count -gt 0) { Write-Host ("Beklenmeyen: " + ($unexpected -join ", ")) }
-    throw "Bilgi klasoru sekiz belgeli onayli listeyle ayni degil. Yukleme durduruldu."
+    throw "Bilgi klasoru dokuz belgeli onayli listeyle ayni degil. Yukleme durduruldu."
 }
 
 $deploySelected = $false
