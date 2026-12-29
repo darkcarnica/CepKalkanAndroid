@@ -512,7 +512,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
-            addView(page, ScrollView.LayoutParams(-1, -2))
+            addView(page, android.view.ViewGroup.LayoutParams(-1, -2))
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
