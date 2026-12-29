@@ -1,0 +1,10 @@
+ANDROID SMS İZİNLERİ VE UYGULAMA AMACIYLA UYUM
+Kaynak: Çeri Bilge Staging güvenlik bilgisi. Bu belge izin tek başına zararlı yazılım hükmü vermez.
+
+Bir Android uygulamasının temel işlevi SMS veya mesajlaşma değilse ve uygulama READ_SMS, RECEIVE_SMS, SEND_SMS ya da ilgili SMS izinlerinden birini istiyorsa, temel işlev ile izin arasında açık ve kullanıcıya açıklanmış bir gereklilik bulunup bulunmadığı değerlendirilmelidir; izin gerekçesi dikkatle incelenmelidir. Uygulamanın SMS erişimini hangi somut özellik için istediği, bu özelliğin kullanıcı tarafından başlatılıp başlatılmadığı ve iznin işlev için gerçekten gerekli olup olmadığı doğrulanmalıdır. SMS izni uygulamanın amacıyla açıkça ilişkilendirilemiyorsa bulgu inceleme gerektirir; ancak SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz ve tek başına doğrulanmış tehdit sınıfı oluşturmaz.
+
+İncelemede uygulamanın beyan edilen temel amacı, mağaza açıklaması, izin isteme ekranındaki gerekçe, manifestteki SMS izinleri, bu izinleri kullanan kod yolları, ilgili alıcılar ve servisler, SMS verisinin cihaz dışına gönderilip gönderilmediği ve kullanıcı onayı birlikte değerlendirilmelidir. Mesajlaşma/SMS istemcisi, kullanıcının açıkça başlattığı SMS yedekleme veya filtreleme özelliği gibi somut işlevler izni açıklayabilir; bu açıklama da uygulamanın gerçek davranışıyla doğrulanmalıdır. Sadece izin adı veya manifest kaydı, zararlı davranışın kanıtı değildir.
+
+Çeri karar ilkesi: SMS izni ile uygulamanın temel işlevi arasında açık bağ yoksa sonuç en fazla REVIEW / inceleme gerektirir. Kesin zararlı yazılım kararı için izin dışında bağımsız ve doğrulanabilir kanıt gerekir; örneğin teyit edilmiş zararlı SHA-256 eşleşmesi veya birbirini destekleyen somut davranış kanıtları. İzin, YARA/YARA-X eşleşmesi veya sezgisel puan tek başına otomatik karantina, silme ya da uygulama kaldırma başlatamaz. Kullanıcıya somut bulgu ve gerekçe sunulmalı; işlem için açık, hedefe özgü kullanıcı onayı alınmalıdır.
+
+Bu belge bir uygulama hakkında otomatik hüküm vermez. REVIEW bir inceleme durumudur; malware verdict değildir.

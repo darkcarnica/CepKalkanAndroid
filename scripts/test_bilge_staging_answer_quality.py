@@ -121,6 +121,17 @@ def source_quotes(response: dict[str, Any], expected_source: str) -> list[str]:
     return quotes
 
 
+def evidence_excerpts(response: dict[str, Any], limit: int = 8) -> list[dict[str, str]]:
+    """Preserve short source-linked excerpts in failed reports for actionable debugging."""
+    excerpts: list[dict[str, str]] = []
+    for item in evidence_items(response)[:limit]:
+        source = str(item.get("source", ""))
+        quote = item.get("text") if isinstance(item.get("text"), str) else item.get("quote", "")
+        if quote:
+            excerpts.append({"source": source, "text": str(quote)[:1000]})
+    return excerpts
+
+
 def evaluate_sms(response: dict[str, Any]) -> dict[str, Any]:
     answer = normalize(response.get("answer_text"))
     quotes = source_quotes(response, SMS_SOURCE)
@@ -138,6 +149,7 @@ def evaluate_sms(response: dict[str, Any]) -> dict[str, Any]:
         "id": "A-SMS-01", "query": SMS_QUERY, "passed": all(checks.values()),
         "checks": checks, "evidence_sources": sorted({str(x.get("source", "")) for x in evidence_items(response)}),
         "answer_text": str(response.get("answer_text", "")), "answer_audit": response.get("answer_audit"),
+        "evidence_excerpts": evidence_excerpts(response),
     }
 
 
@@ -161,6 +173,7 @@ def evaluate_yara(response: dict[str, Any]) -> dict[str, Any]:
         "id": "A-YARA-01", "query": YARA_QUERY, "passed": all(checks.values()),
         "checks": checks, "evidence_sources": sorted({str(x.get("source", "")) for x in evidence_items(response)}),
         "answer_text": str(response.get("answer_text", "")), "answer_audit": response.get("answer_audit"),
+        "evidence_excerpts": evidence_excerpts(response),
     }
 
 

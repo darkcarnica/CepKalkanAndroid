@@ -4,10 +4,42 @@ from __future__ import annotations
 
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import test_bilge_staging_quality as staging
 import test_ceri_cloud_rag as cloud
+
+
+class BilgeSmsKnowledgeTests(unittest.TestCase):
+    def test_sms_document_binds_non_sms_core_function_to_review_rationale(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "bilge-staging-knowledge" / "android_izinleri_sms.txt"
+        self.assertTrue(path.is_file(), "Dedicated SMS permission evidence document is missing.")
+        content = path.read_text(encoding="utf-8").casefold().replace("ı", "i")
+        condition = "temel işlevi sms ile ilgili değilse".casefold().replace("ı", "i")
+        rationale = "izin gerekçesi dikkatle incelenmelidir".casefold().replace("ı", "i")
+        paragraph_matches = [
+            paragraph for paragraph in content.split("\n\n")
+            if condition in paragraph.replace("ı", "i") and rationale in paragraph.replace("ı", "i")
+        ]
+        self.assertTrue(paragraph_matches, "Condition and review rationale must be in the same evidence paragraph.")
+        self.assertIn("tek başına", paragraph_matches[0].casefold())
+        self.assertIn("review", content)
+
+    def test_sms_live_gate_does_not_accept_condition_and_rationale_from_separate_excerpts(self) -> None:
+        import test_bilge_staging_answer_quality as answer_quality
+        text = f"{answer_quality.SMS_CONDITION}; {answer_quality.SMS_RATIONALE}. SMS izni tek başına zararlı yazılım kanıtı değildir."
+        response = {
+            "answer_status": "grounded",
+            "answer_text": text,
+            "answer_evidence": [
+                {"source": answer_quality.SMS_SOURCE, "text": answer_quality.SMS_CONDITION},
+                {"source": answer_quality.SMS_SOURCE, "text": answer_quality.SMS_RATIONALE},
+            ],
+            "answer_audit": {"source_integrity": "verified", "semantic_entailment_verified": False},
+            "reranker_backend": "onnx-int8",
+        }
+        self.assertFalse(answer_quality.evaluate_sms(response)["passed"])
 
 
 class BilgeStagingQualityTests(unittest.TestCase):

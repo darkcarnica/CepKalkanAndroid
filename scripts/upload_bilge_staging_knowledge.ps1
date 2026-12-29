@@ -3,13 +3,14 @@ param(
     [string]$RepoPath = (Join-Path $env:TEMP "Ceri-Bilge-Staging-Quality")
 )
 
-# Windows PowerShell 5.1: upload the eight verified knowledge documents into Space knowledge/.
+# Windows PowerShell 5.1: upload the nine verified knowledge documents into Space knowledge/.
 # Additive only: no remote files are deleted.
 $ErrorActionPreference = "Stop"
 $repoId = "DarkCarnica/cepkalkanceri-staging"
 $localKnowledge = Join-Path $RepoPath "bilge-staging-knowledge"
 $requiredFiles = @(
     "android_data_obb_saf_restrictions.txt",
+    "android_izinleri_sms.txt",
     "ceri_android_ozel_izinler_ve_risk_korelasyonu.txt",
     "ceri_arsiv_ve_dosya_icerik_incelemesi.txt",
     "ceri_sha256_onbellek_parmak_izi_dogrulama.txt",
@@ -48,7 +49,7 @@ try {
         throw "Hugging Face Staging bilgi dosyasi yuklemesi basarisiz oldu."
     }
 
-    Write-Host "YUKLEME BASARILI: 8 dosya knowledge/ klasorune gonderildi."
+    Write-Host "YUKLEME BASARILI: 9 dosya knowledge/ klasorune gonderildi."
     Write-Host "Kok dizindeki onceki kopyalar silinmedi; mevcut dosyalar korunuyor."
 }
 finally {

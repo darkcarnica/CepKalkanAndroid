@@ -1,6 +1,6 @@
 # Bilge Staging knowledge update – Çeri 1.4.4
 
-This folder contains eight verified Turkish knowledge documents prepared from:
+This folder contains nine verified Turkish knowledge documents prepared from:
 1. the first 30-case Staging quality report,
 2. the current Çeri 1.4.4 PR #21 implementation, and
 3. official Android documentation for platform permission and storage behavior.
@@ -9,11 +9,11 @@ The documents cover Android/data and Android/obb SAF restrictions; special Andro
 
 ## Correct Staging destination: knowledge/
 
-The Space health endpoint reported 18 knowledge files and 68 chunks before this upload. The repository folder contains eight verified documents. They must be uploaded under the Space path knowledge/ (not the repository root), where the indexer reads knowledge sources. The eight-file manifest is checked against the actual PR branch contents before any token switch or upload.
+The Space health endpoint reported 18 knowledge files and 68 chunks before this upload. The repository folder contains nine verified documents. They must be uploaded under the Space path knowledge/ (not the repository root), where the indexer reads knowledge sources. The eight-file manifest is checked against the actual PR branch contents before any token switch or upload.
 
 Hugging Face CLI syntax is hf upload REPO_ID LOCAL_PATH PATH_IN_REPO; therefore the third positional argument is knowledge. See the official [Hugging Face CLI upload documentation](https://huggingface.co/docs/huggingface_hub/guides/cli).
 
-## Upload the eight files safely
+## Upload the nine files safely
 
 After pulling the current PR branch, run:
 
@@ -24,8 +24,9 @@ After pulling the current PR branch, run:
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\upload_bilge_staging_knowledge.ps1"
 
-The script verifies that the local folder contains exactly these eight documents:
+The script verifies that the local folder contains exactly these nine documents:
 - android_data_obb_saf_restrictions.txt
+- android_izinleri_sms.txt
 - ceri_android_ozel_izinler_ve_risk_korelasyonu.txt
 - ceri_arsiv_ve_dosya_icerik_incelemesi.txt
 - ceri_sha256_onbellek_parmak_izi_dogrulama.txt
@@ -34,7 +35,7 @@ The script verifies that the local folder contains exactly these eight documents
 - ceri_yara_eslesme_guven_duzeyi_ve_test_politikasi.txt
 - ceri_yara_karantina_silme_kullanici_onayi.txt
 
-Only after that exact check does it select the already-configured `bilge-staging-secrets` token (Space write access) and upload the eight files additively to `knowledge/`. It does not use `--delete`; existing remote files and earlier root-level copies are retained. The script switches back to `ceri-staging-space-read` in a `finally` block.
+Only after that exact check does it select the already-configured `bilge-staging-secrets` token (Space write access) and upload the nine files additively to `knowledge/`. It does not use `--delete`; existing remote files and earlier root-level copies are retained. The script switches back to `ceri-staging-space-read` in a `finally` block.
 
 The command does not change Production, Android app code, Çeri version, or the PR merge state. The Space may restart after upload. After it becomes ready, run:
 
