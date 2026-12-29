@@ -9,7 +9,7 @@ The documents cover Android/data and Android/obb SAF restrictions; special Andro
 
 ## Correct Staging destination: knowledge/
 
-The Space health endpoint reported 18 knowledge files and 68 chunks before this upload. The repository folder contains nine verified documents. They must be uploaded under the Space path knowledge/ (not the repository root), where the indexer reads knowledge sources. The eight-file manifest is checked against the actual PR branch contents before any token switch or upload.
+The Space health endpoint reported 18 knowledge files and 68 chunks before this upload. The repository folder contains nine verified documents. They must be uploaded under the Space path knowledge/ (not the repository root), where the indexer reads knowledge sources. The nine-file manifest is checked against the actual PR branch contents before any token switch or upload.
 
 Hugging Face CLI syntax is hf upload REPO_ID LOCAL_PATH PATH_IN_REPO; therefore the third positional argument is knowledge. See the official [Hugging Face CLI upload documentation](https://huggingface.co/docs/huggingface_hub/guides/cli).
 
