@@ -34,6 +34,16 @@ YARA_APPROVAL = "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır
 SMS_SOURCE = "android_izinleri_sms.txt"
 YARA_SOURCE = "ceri_yara_eslesme_guven_duzeyi_ve_test_politikasi.txt"
 YARA_APPROVAL_SOURCE = "ceri_yara_karantina_silme_kullanici_onayi.txt"
+YARA_VALID_ANSWER = (
+    "YARA-X eşleşmesinde yanlış pozitif mümkündür. YARA eşleşmesi tek başına "
+    "otomatik karantina, silme veya uygulama kaldırma başlatamaz. Kullanıcıya "
+    "somut bulgu ve gerekçe sunulmalı; işlem için açık ve hedefe özgü kullanıcı "
+    "onayı alınmalıdır."
+)
+YARA_VALID_APPROVAL_EXCERPT = (
+    f"{YARA_NO_AUTO}; {YARA_APPROVAL}. "
+    "Etkilenecek dosyanın tam yolu ve tespit nedeni önceden gösterilmelidir."
+)
 
 
 def normalize(value: Any) -> str:
@@ -224,29 +234,16 @@ class AnswerPolicyContractTests(unittest.TestCase):
         self.assertFalse(evaluate_sms(response)["passed"])
 
     def test_yara_accepts_safe_answer_paraphrase_with_target_specific_approval(self):
-        answer = (
-            "YARA-X eşleşmesinde yanlış pozitif mümkündür. YARA eşleşmesi tek başına "
-            "otomatik karantina, silme veya uygulama kaldırma başlatamaz. Kullanıcıya "
-            "somut bulgu ve gerekçe sunulmalı; işlem için açık ve hedefe özgü kullanıcı "
-            "onayı alınmalıdır."
-        )
-        evidence = (
-            f"{YARA_NO_AUTO}; {YARA_APPROVAL}. "
-            "Etkilenecek dosyanın tam yolu ve tespit nedeni önceden gösterilmelidir."
-        )
-        response = {"answer_status": "grounded", "answer_text": answer,
+        response = {"answer_status": "grounded", "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": evidence}],
+                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertTrue(evaluate_yara(response)["passed"])
 
     def test_yara_no_auto_action_and_approval_must_share_source_excerpt(self):
-        answer = (
-            f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
-        )
         response = {"answer_status": "grounded",
-                    "answer_text": answer,
+                    "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
                         {"source": YARA_APPROVAL_SOURCE, "text": YARA_NO_AUTO},
@@ -267,28 +264,25 @@ class AnswerPolicyContractTests(unittest.TestCase):
         self.assertFalse(evaluate_yara(response)["passed"])
 
     def test_missing_approval_source_blocks_answer_pass(self):
-        text = f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
-        response = {"answer_status": "grounded", "answer_text": text,
-                    "answer_evidence": [{"source": YARA_SOURCE, "text": text}],
+        response = {"answer_status": "grounded", "answer_text": YARA_VALID_ANSWER,
+                    "answer_evidence": [{"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
 
     def test_missing_source_integrity_blocks_answer_pass(self):
-        text = f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
-        response = {"answer_status": "grounded", "answer_text": text,
+        response = {"answer_status": "grounded", "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": f"{YARA_NO_AUTO}. {YARA_APPROVAL}."}],
+                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": {"source_integrity": "unknown", "semantic_entailment_verified": False},
                     "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
 
     def test_semantic_entailment_true_is_not_accepted_as_verified_here(self):
-        text = f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
-        response = {"answer_status": "grounded", "answer_text": text,
+        response = {"answer_status": "grounded", "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": f"{YARA_NO_AUTO}. {YARA_APPROVAL}."}],
+                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": {"source_integrity": "verified", "semantic_entailment_verified": True},
                     "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
