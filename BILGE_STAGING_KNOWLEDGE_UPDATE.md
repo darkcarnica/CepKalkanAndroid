@@ -37,11 +37,11 @@ The script verifies that the local folder contains exactly these nine documents:
 
 Only after that exact check does it select the already-configured `bilge-staging-secrets` token (Space write access) and upload the nine files additively to `knowledge/`. It does not use `--delete`; existing remote files and earlier root-level copies are retained. The script switches back to `ceri-staging-space-read` in a `finally` block.
 
-The command does not change Production, Android app code, Çeri version, or the PR merge state. The Space may restart after upload. After it becomes ready, run:
+The command does not change Production, Android app code, Çeri version, or the PR merge state. The Space may restart after upload. Run the one-command deployment and verification script from PowerShell:
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\check_bilge_staging_index.ps1"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\deploy_bilge_sms_knowledge_staging.ps1"
 
-Confirm that health reports more than the previous 18 files and that targeted retrieval returns `ceri_yara_karantina_silme_kullanici_onayi.txt`. Also verify the other expected sources. If indexing or retrieval fails, stop and inspect the Space indexer; do not lower retrieval or grounding thresholds.
+The script fast-forward updates the clean local PR #21 clone, uses the locally saved `bilge-staging-secrets` Hugging Face CLI token, additively uploads the nine documents to Staging `knowledge/`, restores the read token, then checks that `android_izinleri_sms.txt` returns one excerpt containing the non-SMS core-function condition, the review rationale and the no-verdict caveat. It does not print or request either token. It stops if the local repository has uncommitted changes.
 
 ## Re-run the quality suite
 

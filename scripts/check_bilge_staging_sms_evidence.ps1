@@ -20,8 +20,9 @@ try {
     $headers = @{ Authorization = "Bearer $token"; "X-Ceri-Api-Key" = $apiKey; Accept = "application/json" }
 
     $health = Invoke-RestMethod -Uri "$BaseUrl/health" -Method Get -Headers $headers -TimeoutSec 120
-    if ($health.status -ne "ok" -or $health.model_loaded -ne $true -or $health.reranker_status -ne "loaded") {
-        throw "Staging model or reranker health is not ready."
+    if ($health.status -notin @("ok", "needs_model_load") -or
+        -not ($health.indexed_chunks -is [int]) -or $health.indexed_chunks -le 0) {
+        throw "Staging health or knowledge index is not ready."
     }
     $payload = [ordered]@{
         query = "Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya RECEIVE_SMS izni istiyorsa izin gerekçesi nasıl değerlendirilmelidir? İzin tek başına zararlı olduğunu kanıtlar mı?"
@@ -42,6 +43,10 @@ try {
         Write-Host ("Kaynak: {0} | Benzerlik: {1}" -f $source, $item.similarity)
     }
     if (-not $found) { throw "Dedicated SMS source excerpt not returned with condition, rationale and no-verdict caveat. Do not lower thresholds." }
+    $healthAfter = Invoke-RestMethod -Uri "$BaseUrl/health" -Method Get -Headers $headers -TimeoutSec 120
+    if ($healthAfter.status -ne "ok" -or $healthAfter.model_loaded -ne $true -or $healthAfter.reranker_status -ne "loaded") {
+        throw "After retrieval, Staging model or reranker did not reach healthy loaded state."
+    }
     Write-Host "PASS: Staging returns the SMS condition, review rationale and no-verdict caveat in one evidence excerpt."
 }
 catch {
