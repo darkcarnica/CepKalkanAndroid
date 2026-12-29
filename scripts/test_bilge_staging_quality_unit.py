@@ -23,7 +23,7 @@ class BilgeSmsKnowledgeTests(unittest.TestCase):
             if condition in paragraph.replace("ı", "i") and rationale in paragraph.replace("ı", "i")
         ]
         self.assertTrue(paragraph_matches, "Condition and review rationale must be in the same evidence paragraph.")
-        self.assertIn("tek basina", paragraph_matches[0].casefold().replace("ı", "i"))
+        self.assertIn("tek başina", paragraph_matches[0].casefold().replace("ı", "i"))
         self.assertIn("review", content)
 
     def test_sms_live_gate_does_not_accept_condition_and_rationale_from_separate_excerpts(self) -> None:
