@@ -161,23 +161,45 @@ class MainActivity : Activity() {
 
     // Çeri theme palette. Theme choice is local and does not affect scan policy.
     private var lightTheme = false
-    private var bg = Color.rgb(7, 13, 24)
-    private var panel = Color.rgb(17, 29, 46)
-    private var mint = Color.rgb(70, 211, 188)
-    private var muted = Color.rgb(145, 165, 187)
-    private var white = Color.rgb(241, 247, 253)
-    private var surface = Color.rgb(16, 27, 43)
-    private var surfaceStroke = Color.rgb(38, 56, 76)
+    private var bg = Color.rgb(8, 8, 9)
+    private var panel = Color.rgb(23, 23, 25)
+    private var mint = Color.rgb(0, 185, 72)
+    private var muted = Color.rgb(160, 160, 168)
+    private var white = Color.rgb(245, 245, 247)
+    private var surface = Color.rgb(19, 19, 21)
+    private var surfaceStroke = Color.rgb(49, 49, 53)
+
+    private fun currentThemeMode(): String {
+        val prefs = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE)
+        return prefs.getString(KEY_THEME_MODE, null)
+            ?: if (prefs.getBoolean(KEY_LIGHT_THEME, false)) "light" else "dark"
+    }
 
     private fun applyThemePalette() {
-        lightTheme = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).getBoolean(KEY_LIGHT_THEME, false)
-        bg = if (lightTheme) Color.rgb(248, 249, 252) else Color.rgb(7, 13, 24)
-        panel = if (lightTheme) Color.WHITE else Color.rgb(17, 29, 46)
-        mint = if (lightTheme) Color.rgb(38, 83, 205) else Color.rgb(70, 211, 188)
-        muted = if (lightTheme) Color.rgb(91, 101, 119) else Color.rgb(145, 165, 187)
-        white = if (lightTheme) Color.rgb(27, 32, 43) else Color.rgb(241, 247, 253)
-        surface = if (lightTheme) Color.WHITE else Color.rgb(16, 27, 43)
-        surfaceStroke = if (lightTheme) Color.rgb(222, 226, 235) else Color.rgb(38, 56, 76)
+        val mode = currentThemeMode()
+        val systemNight = (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        lightTheme = when (mode) {
+            "light" -> true
+            "system" -> !systemNight
+            else -> false
+        }
+        bg = if (lightTheme) Color.rgb(246, 247, 250) else Color.rgb(8, 8, 9)
+        panel = if (lightTheme) Color.WHITE else Color.rgb(23, 23, 25)
+        mint = if (lightTheme) Color.rgb(0, 145, 61) else Color.rgb(0, 185, 72)
+        muted = if (lightTheme) Color.rgb(91, 96, 106) else Color.rgb(160, 160, 168)
+        white = if (lightTheme) Color.rgb(23, 24, 28) else Color.rgb(245, 245, 247)
+        surface = if (lightTheme) Color.WHITE else Color.rgb(19, 19, 21)
+        surfaceStroke = if (lightTheme) Color.rgb(226, 227, 232) else Color.rgb(49, 49, 53)
+    }
+
+    private fun setThemeMode(mode: String) {
+        getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+            .putString(KEY_THEME_MODE, mode)
+            .putBoolean(KEY_LIGHT_THEME, mode == "light")
+            .apply()
+        recreate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -204,201 +226,317 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(dp(12), dp(7), dp(12), dp(4))
             setBackgroundColor(bg)
         }
+
+        // Çeri-only brand bar.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val brandMark = ImageView(this).apply {
-            setImageResource(R.mipmap.ceri_icon)
+            setImageResource(R.drawable.ceri_red_shield)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "Çeri uygulama logosu"
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = rounded(Color.rgb(20, 37, 58), 14, Color.rgb(43, 72, 99))
+            contentDescription = "Çeri kalkan logosu"
         }
-        header.addView(brandMark, LinearLayout.LayoutParams(dp(42), dp(42)))
-        val brandText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, 0, 0)
-            addView(label("ÇERİ", 19f, white, true))
-            addView(label("MOBİL GÜVENLİK", 8f, muted, true))
+        header.addView(brandMark, LinearLayout.LayoutParams(dp(40), dp(42)))
+        header.addView(label("Çeri", 22f, white, true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            leftMargin = dp(8)
+        })
+        val notifications = label("♧", 20f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(panel, 12, surfaceStroke)
+            setOnClickListener { showFullScanReport() }
         }
-        header.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
-        val settingsButton = Button(this).apply {
-            text = "AYARLAR  ☰"
-            textSize = 10f
-            isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            setTextColor(Color.rgb(221, 240, 248))
-            background = rounded(Color.rgb(28, 53, 73), 13, Color.rgb(64, 105, 132))
+        header.addView(notifications, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+            rightMargin = dp(7)
+        })
+        val settings = label("⚙", 20f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(panel, 12, surfaceStroke)
             setOnClickListener { showSettingsDialog() }
         }
-        header.addView(settingsButton)
-        root.addView(header)
-        root.addView(space(7))
-        val hero = ImageView(this).apply {
-            setImageResource(R.drawable.ceri_hero)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            contentDescription = "Çeri savaşçısı ve bozkurt görseli"
-            background = rounded(panel, 18, surfaceStroke)
-            clipToOutline = true
+        header.addView(settings, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(5), 0, dp(8))
         }
-        root.addView(hero, LinearLayout.LayoutParams(-1, dp(142)))
-        root.addView(space(9))
-        root.addView(label("GÜVENLİK TARAMASI", 10f, mint, true).apply {
-            letterSpacing = 0.14f
-        })
-        root.addView(space(5))
 
-        val statusCard = premiumCard(
-            radius = 17,
-            colors = intArrayOf(Color.rgb(18, 42, 62), Color.rgb(15, 29, 48)),
-            stroke = Color.rgb(47, 88, 111)
-        ).apply { setPadding(dp(12), dp(9), dp(12), dp(9)) }
-        protectionStatusLabel = label("İlk tarama bekleniyor", 13f, white, true)
-        statusCard.addView(protectionStatusLabel)
-        protectionStatusSub = label("Henüz tarama yapılmadı", 9f, muted, false)
-        statusCard.addView(space(3))
-        statusCard.addView(protectionStatusSub)
-        root.addView(statusCard, LinearLayout.LayoutParams(-1, -2))
-        root.addView(space(8))
-
-        val scanPanel = premiumCard(
-            radius = 19,
-            colors = intArrayOf(Color.rgb(27, 47, 73), Color.rgb(17, 30, 50)),
-            stroke = Color.rgb(56, 91, 126)
-        ).apply { setPadding(dp(13), dp(11), dp(13), dp(11)) }
-        val modeRow = LinearLayout(this).apply {
+        // Main card: monochrome warrior-and-wolf artwork with the real scan action.
+        val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(9), dp(10), dp(9))
+            background = rounded(panel, 18, surfaceStroke)
         }
-        modeRow.addView(label("TARAMA MODU", 9f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        scanModeButton = Button(this).apply {
+        val warriorArt = ImageView(this).apply {
+            setImageResource(R.drawable.ceri_warrior_wolf)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Kalkan içinde Çeri savaşçısı ve bozkurt"
+            setColorFilter(if (lightTheme) Color.rgb(38, 38, 42) else Color.rgb(235, 235, 239))
+        }
+        heroCard.addView(warriorArt, LinearLayout.LayoutParams(dp(116), dp(145)))
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), 0, 0, 0)
+        }
+        protectionStatusLabel = label("İlk tarama bekleniyor", 11.5f, white, true)
+        protectionStatusSub = label(
+            "Çeri, cihazınızı zararlı yazılımlara ve diğer tehditlere karşı korur.",
+            8.2f, muted, false
+        ).apply { maxLines = 3; setLineSpacing(dp(1).toFloat(), 1f) }
+        heroText.addView(protectionStatusLabel)
+        heroText.addView(space(4))
+        heroText.addView(protectionStatusSub)
+        scanButton = Button(this).apply {
+            text = "▣  Tarama başlat"
             textSize = 10f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
-            setPadding(dp(11), dp(4), dp(11), dp(4))
-            setTextColor(Color.rgb(224, 239, 250))
-            background = rounded(Color.rgb(35, 56, 78), 12, Color.rgb(72, 101, 128))
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.rgb(0, 153, 62), 11)
+            setOnClickListener { startSmartScan() }
+        }
+        heroText.addView(space(7))
+        heroText.addView(scanButton, LinearLayout.LayoutParams(-1, dp(38)))
+
+        scanModeButton = Button(this).apply {
+            textSize = 8f
+            isAllCaps = false
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            setTextColor(muted)
+            background = rounded(surface, 8, surfaceStroke)
             setOnClickListener {
                 if (!isScanning) {
                     deepScanEnabled = !deepScanEnabled
-                    getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE)
-                        .edit().putBoolean(KEY_DEEP_SCAN, deepScanEnabled).apply()
+                    getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
+                        .putBoolean(KEY_DEEP_SCAN, deepScanEnabled).apply()
                     updateScanModeButton()
                     progressDetails.text = if (deepScanEnabled) {
-                        "Derin tarama: erişilebilen ortak depolamadaki dosyalar ve kurulu APK kaynakları."
+                        "Derin tarama seçildi. Erişilebilir dosyalar ve kurulu APK kaynakları denetlenir."
                     } else {
-                        "Hızlı tarama: yüksek öncelikli dosya türleri ve klasörler."
+                        "Hızlı tarama seçildi. Öncelikli dosyalar ve uygulamalar denetlenir."
                     }
                 }
             }
         }
-        modeRow.addView(scanModeButton)
+        heroText.addView(space(4))
+        heroText.addView(scanModeButton, LinearLayout.LayoutParams(-1, dp(27)))
         updateScanModeButton()
-        scanPanel.addView(modeRow)
-        scanPanel.addView(space(7))
 
-        status = label("Tarama başlatılmaya hazır.", 12f, white, true)
-        scanPanel.addView(status)
-        scanPanel.addView(space(6))
+        status = label("Tarama başlatılmaya hazır.", 7.5f, muted, false)
+        heroText.addView(space(3))
+        heroText.addView(status)
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
             progressTintList = android.content.res.ColorStateList.valueOf(mint)
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 67, 88))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(surfaceStroke)
             visibility = View.GONE
         }
-        scanPanel.addView(progressBar, LinearLayout.LayoutParams(-1, dp(5)))
-        scanPanel.addView(space(5))
-        progressDetails = label(
-            "Tarama arka planda sürer. Ekran kapalıyken CPU'nun çalışması için sınırlı süreli kısmi uyandırma kilidi kullanılır.",
-            9f, Color.rgb(167, 188, 207), false
-        )
-        scanPanel.addView(progressDetails)
-        scanPanel.addView(space(8))
-
-        scanButton = Button(this).apply {
-            text = "TARAMAYI BAŞLAT"
-            textSize = 12f
-            isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            setTextColor(Color.rgb(5, 24, 33))
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(71, 222, 195), Color.rgb(72, 187, 224))
-            ).apply { cornerRadius = dp(13).toFloat() }
-            setOnClickListener { startSmartScan() }
-        }
-        scanPanel.addView(scanButton, LinearLayout.LayoutParams(-1, dp(43)))
+        heroText.addView(space(3))
+        heroText.addView(progressBar, LinearLayout.LayoutParams(-1, dp(4)))
+        progressDetails = label("Tarama kapsamı ve ilerleme bilgisi burada gösterilir.", 7.2f, muted, false)
+            .apply { maxLines = 2 }
+        heroText.addView(space(2))
+        heroText.addView(progressDetails)
         cancelButton = Button(this).apply {
-            text = "TARAMAYI DURDUR"
-            textSize = 10f
+            text = "Taramayı durdur"
+            textSize = 8f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
-            setTextColor(Color.rgb(255, 224, 226))
-            background = rounded(Color.rgb(86, 38, 52), 12, Color.rgb(143, 66, 80))
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(145, 43, 50), 9)
             visibility = View.GONE
             setOnClickListener {
                 ScanForegroundService.requestStop(this@MainActivity)
-                text = "DURDURMA İSTEĞİ GÖNDERİLDİ…"
+                text = "Durdurma isteği gönderildi…"
                 isEnabled = false
                 status.text = "Tarama güvenli şekilde durduruluyor…"
             }
         }
-        scanPanel.addView(space(5))
-        scanPanel.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(36)))
-        root.addView(scanPanel)
-        root.addView(space(8))
+        heroText.addView(space(2))
+        heroText.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(29)))
+        heroCard.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(heroCard, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(9))
 
-        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val c1 = metricCard("OKUNAN VERİ", "0 MB", Color.rgb(93, 202, 225))
-        val c2 = metricCard("DOSYA", "0", Color.rgb(125, 190, 255))
-        val c3 = metricCard("DOĞRULANMIŞ TEHDİT", "0", Color.rgb(244, 164, 115))
-        stats.addView(c1, LinearLayout.LayoutParams(0, dp(67), 1f))
-        stats.addView(spaceView(6))
-        stats.addView(c2, LinearLayout.LayoutParams(0, dp(67), 0.8f))
-        stats.addView(spaceView(6))
-        stats.addView(c3, LinearLayout.LayoutParams(0, dp(67), 1f))
-        totalValue = c1.getChildAt(2) as TextView
-        filesValue = c2.getChildAt(2) as TextView
-        matchValue = c3.getChildAt(2) as TextView
-        root.addView(stats)
-        root.addView(space(8))
+        fun featureCard(
+            symbol: String,
+            title: String,
+            description: String,
+            value: TextView? = null,
+            action: () -> Unit
+        ): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(9), dp(9))
+                background = rounded(surface, 16, surfaceStroke)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            heading.addView(label(symbol, 16f, white, true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(if (lightTheme) Color.rgb(240, 241, 244) else Color.rgb(47, 47, 51), 10)
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            heading.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            heading.addView(label("›", 21f, muted, false))
+            card.addView(heading)
+            card.addView(space(6))
+            card.addView(label(title, 9.5f, white, true).apply { maxLines = 2 })
+            if (value != null) {
+                card.addView(space(2))
+                card.addView(value)
+            }
+            card.addView(space(3))
+            card.addView(label(description, 7.8f, muted, false).apply {
+                maxLines = 3
+                setLineSpacing(dp(1).toFloat(), 1f)
+            })
+            return card
+        }
 
-        val resultCard = premiumCard(
-            radius = 17,
-            colors = intArrayOf(Color.rgb(16, 26, 42), Color.rgb(12, 21, 35)),
-            stroke = Color.rgb(40, 59, 78)
-        ).apply { setPadding(dp(12), dp(9), dp(12), dp(9)) }
-        val resultHeader = LinearLayout(this).apply {
+        matchValue = label("0", 20f, mint, true)
+        val antivirusCard = featureCard(
+            "✓", "Antivirüs Taraması", "tehdit bulundu · son tarama bilgisi", matchValue
+        ) { showFullScanReport() }
+        val browsingValue = label(
+            if (LocalDnsFilterVpnService.isRunning(this)) "Açık" else "Kapalı",
+            13f, mint, true
+        )
+        val browsingCard = featureCard(
+            "◎", "Güvenli Gezinme", "Yerel alan adı koruması", browsingValue
+        ) {
+            toggleLocalDnsFilter()
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    browsingValue.text = if (LocalDnsFilterVpnService.isRunning(this)) "Açık" else "Kapalı"
+                }
+            }, 1100L)
+        }
+        val wifiCard = featureCard(
+            "⌁", "Wi-Fi Taraması", "Bağlı ağın güvenlik denetimini çalıştır"
+        ) { inspectWifiSecurity() }
+        val findingsCard = featureCard(
+            "▱", "Tarama Bulguları", "Tehditler, inceleme gereken öğeler ve geçmiş"
+        ) { showFullScanReport() }
+
+        val firstRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        firstRow.addView(antivirusCard, LinearLayout.LayoutParams(0, dp(142), 1f))
+        firstRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        firstRow.addView(browsingCard, LinearLayout.LayoutParams(0, dp(142), 1f))
+        page.addView(firstRow)
+        page.addView(space(8))
+        val secondRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        secondRow.addView(wifiCard, LinearLayout.LayoutParams(0, dp(136), 1f))
+        secondRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        secondRow.addView(findingsCard, LinearLayout.LayoutParams(0, dp(136), 1f))
+        page.addView(secondRow)
+        page.addView(space(8))
+
+        val reportCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = rounded(panel, 15, surfaceStroke)
+            setOnClickListener { showFullScanReport() }
+        }
+        reportCard.addView(label("SON TARAMA RAPORU", 8.5f, mint, true))
+        reportCard.addView(space(4))
+        details = label(
+            "Henüz tarama raporu yok. Tarama tamamlandığında kapsam ve bulgular burada gösterilir.",
+            8f, white, false
+        ).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
+        reportCard.addView(details)
+        reportCard.addView(space(4))
+        val statsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        resultHeader.addView(label("SON TARAMA RAPORU", 9f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        resultHeader.addView(label("AYRINTI İÇİN DOKUN", 8f, mint, true))
-        resultCard.addView(resultHeader)
-        resultCard.addView(space(5))
-        details = label("Tarama raporu burada görüntülenir. Tam raporu açmak için dokun.", 9.5f, Color.rgb(211, 223, 235), false).apply {
-            setTextIsSelectable(true)
-            maxLines = 6
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(dp(1).toFloat(), 1.0f)
-            setOnClickListener { showFullScanReport() }
-        }
-        resultCard.addView(details, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(resultCard, LinearLayout.LayoutParams(-1, 0, 1f))
+        totalValue = label("0 MB", 8f, muted, true)
+        filesValue = label("0 dosya", 8f, muted, true)
+        statsRow.addView(totalValue, LinearLayout.LayoutParams(0, -2, 1f))
+        statsRow.addView(filesValue, LinearLayout.LayoutParams(0, -2, 1f))
+        reportCard.addView(statsRow)
+        page.addView(reportCard)
+        page.addView(space(8))
 
-        // Initialise settings-backed fields before feed refresh and lifecycle callbacks.
+        val appearanceCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = rounded(panel, 15, surfaceStroke)
+        }
+        val appearanceHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        appearanceHeader.addView(label("◐", 18f, white, true), LinearLayout.LayoutParams(dp(30), -2))
+        val appearanceLabels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appearanceLabels.addView(label("Görünüm", 9.5f, white, true))
+        appearanceLabels.addView(label("Çeri'nin görünümünü seçin.", 7.8f, muted, false))
+        appearanceHeader.addView(appearanceLabels, LinearLayout.LayoutParams(0, -2, 1f))
+        appearanceCard.addView(appearanceHeader)
+        appearanceCard.addView(space(6))
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(if (lightTheme) Color.rgb(241, 242, 245) else Color.rgb(37, 37, 40), 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        listOf("light" to "☼  Beyaz", "dark" to "☾  Siyah", "system" to "◐  Sistem").forEach { option ->
+            val selected = currentThemeMode() == option.first
+            val item = label(option.second, 8f, if (selected) Color.WHITE else muted, selected).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                background = rounded(if (selected) mint else Color.TRANSPARENT, 9)
+                setOnClickListener { setThemeMode(option.first) }
+            }
+            themeRow.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        appearanceCard.addView(themeRow)
+        page.addView(appearanceCard)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(page, ScrollView.LayoutParams(-1, -2))
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3), dp(4), dp(3), dp(4))
+            background = rounded(panel, 13, surfaceStroke)
+        }
+        fun navItem(symbol: String, title: String, selected: Boolean, action: () -> Unit): TextView =
+            label("$symbol\n$title", 8f, if (selected) mint else muted, selected).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                setOnClickListener { action() }
+            }
+        bottomNav.addView(navItem("⌂", "Ana Sayfa", true) { scroll.smoothScrollTo(0, 0) },
+            LinearLayout.LayoutParams(0, dp(47), 1f))
+        bottomNav.addView(navItem("♧", "Bildirimler", false) { showFullScanReport() },
+            LinearLayout.LayoutParams(0, dp(47), 1f))
+        bottomNav.addView(navItem("⚙", "Ayarlar", false) { showSettingsDialog() },
+            LinearLayout.LayoutParams(0, dp(47), 1f))
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(51)))
+
+        // Keep all advanced controls initialized and available from Settings.
         buildSettingsContent()
         setContentView(root)
     }
@@ -410,21 +548,22 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
         }
         content.addView(label("GÖRÜNÜM", 9f, mint, true))
-        val themeButton = Button(this).apply {
-            text = if (lightTheme) "BEYAZ TEMA ETKİN · SİYAH TEMAYA GEÇ" else "SİYAH TEMA ETKİN · BEYAZ TEMAYA GEÇ"
-            textSize = 9f
-            isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
-            setTextColor(white)
-            background = rounded(panel, 11, surfaceStroke)
-            setOnClickListener {
-                getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE).edit()
-                    .putBoolean(KEY_LIGHT_THEME, !lightTheme).apply()
-                recreate()
-            }
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(if (lightTheme) Color.rgb(241, 242, 245) else Color.rgb(37, 37, 40), 11)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
         }
-        content.addView(themeButton, LinearLayout.LayoutParams(-1, dp(40)))
+        listOf("light" to "☼ Beyaz", "dark" to "☾ Siyah", "system" to "◐ Sistem").forEach { option ->
+            val selected = currentThemeMode() == option.first
+            val item = label(option.second, 8f, if (selected) Color.WHITE else muted, selected).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                background = rounded(if (selected) mint else Color.TRANSPARENT, 9)
+                setOnClickListener { setThemeMode(option.first) }
+            }
+            themeRow.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        content.addView(themeRow, LinearLayout.LayoutParams(-1, -2))
         content.addView(space(7))
         content.addView(label("ARAÇLAR", 8.5f, mint, true))
         content.addView(space(3))
@@ -2467,6 +2606,7 @@ class MainActivity : Activity() {
     companion object {
         private const val SCAN_SETTINGS = "ceri_scan_settings"
         private const val KEY_LIGHT_THEME = "light_theme_enabled"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DEEP_SCAN = "deep_scan_enabled"
         private const val KEY_AUTO_SCAN_ENABLED = "auto_scan_enabled"
         private const val KEY_LAST_SCAN_AT = "last_scan_at"
