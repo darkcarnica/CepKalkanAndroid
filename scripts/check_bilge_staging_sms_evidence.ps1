@@ -20,10 +20,23 @@ try {
     $headers = @{ Authorization = "Bearer $token"; "X-Ceri-Api-Key" = $apiKey; Accept = "application/json" }
 
     $health = Invoke-RestMethod -Uri "$BaseUrl/health" -Method Get -Headers $headers -TimeoutSec 120
+    # PowerShell 7 deserializes ordinary JSON integers such as 71 as Int64,
+    # not Int32. Accept both integral JSON representations without relaxing
+    # the requirement that the index contains at least one chunk.
+    $indexedChunksIsInteger = ($health.indexed_chunks -is [int]) -or
+        ($health.indexed_chunks -is [long])
     if ($health.status -notin @("ok", "needs_model_load") -or
-        -not ($health.indexed_chunks -is [int]) -or $health.indexed_chunks -le 0) {
-        throw "Staging health or knowledge index is not ready."
+        -not $indexedChunksIsInteger -or $health.indexed_chunks -le 0) {
+        $chunksType = if ($null -eq $health.indexed_chunks) {
+            "null"
+        } else {
+            $health.indexed_chunks.GetType().FullName
+        }
+        throw ("Staging health or knowledge index is not ready. status={0}; indexed_chunks={1}; type={2}" -f
+            $health.status, $health.indexed_chunks, $chunksType)
     }
+    Write-Host ("Health preflight: status={0}; indexed_chunks={1}; model_loaded={2}; reranker_status={3}" -f
+        $health.status, $health.indexed_chunks, $health.model_loaded, $health.reranker_status)
     $payload = [ordered]@{
         query = "Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya RECEIVE_SMS izni istiyorsa izin gerekçesi nasıl değerlendirilmelidir? İzin tek başına zararlı olduğunu kanıtlar mı?"
         top_k = 7
