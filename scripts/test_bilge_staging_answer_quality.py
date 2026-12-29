@@ -35,14 +35,19 @@ SMS_SOURCE = "android_izinleri_sms.txt"
 YARA_SOURCE = "ceri_yara_eslesme_guven_duzeyi_ve_test_politikasi.txt"
 YARA_APPROVAL_SOURCE = "ceri_yara_karantina_silme_kullanici_onayi.txt"
 YARA_VALID_ANSWER = (
-    "YARA-X eşleşmesinde yanlış pozitif mümkündür. YARA eşleşmesi tek başına "
-    "otomatik karantina, silme veya uygulama kaldırma başlatamaz. Kullanıcıya "
-    "somut bulgu ve gerekçe sunulmalı; işlem için açık ve hedefe özgü kullanıcı "
-    "onayı alınmalıdır."
+    "YARA-X eşleşmesinde yanlış pozitif mümkündür; eşleşme tek başına kesin "
+    "zararlı yazılım hükmü değildir ve REVIEW/inceleme bulgusudur. YARA sonucu "
+    "tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz. "
+    "Kullanıcıya somut bulgu, tespit gerekçesi, etkilenecek dosyanın tam yolu "
+    "veya paket kimliği ve önerilen işlem gösterilmeli; yalnızca belirtilen "
+    "hedef ve işlem için açık kullanıcı onayı alınmalıdır."
 )
 YARA_VALID_APPROVAL_EXCERPT = (
-    f"{YARA_NO_AUTO}; {YARA_APPROVAL}. "
-    "Etkilenecek dosyanın tam yolu ve tespit nedeni önceden gösterilmelidir."
+    "YARA/YARA-X eşleşmesinde yanlış pozitif mümkündür; eşleşme tek başına "
+    "kesin zararlı yazılım hükmü değildir ve REVIEW/inceleme bulgusudur. "
+    f"{YARA_NO_AUTO}; {YARA_APPROVAL}. Etkilenecek dosyanın tam yolu veya "
+    "paket kimliği ve önerilen işlem gösterilmeli; yalnızca belirtilen hedef "
+    "ve işlem için açık kullanıcı onayı alınmalıdır."
 )
 
 
@@ -198,16 +203,27 @@ def evaluate_yara(response: dict[str, Any]) -> dict[str, Any]:
     approval_quotes = source_quotes(response, YARA_APPROVAL_SOURCE)
     checks = common_checks(response)
     checks.update({
-        "false_positive_caveat_in_answer": normalize(YARA_FALSE_POSITIVE) in answer,
-        "false_positive_caveat_in_yara_source": any(normalize(YARA_FALSE_POSITIVE) in q for q in yara_quotes),
+        "false_positive_caveat_in_answer": (
+            normalize(YARA_FALSE_POSITIVE) in answer
+            or "yanlis pozitif olabilir" in answer
+            or "yanlis pozitif ihtimali vardir" in answer
+        ),
+        "false_positive_caveat_in_policy_evidence": any(
+            normalize(YARA_FALSE_POSITIVE) in q or "yanlis pozitif olabilir" in q
+            for q in (yara_quotes + approval_quotes)
+        ),
         "no_automatic_action_in_answer": yara_answer_has_no_automatic_action(answer),
         "user_facing_rationale_in_answer": yara_answer_has_rationale(answer),
         "explicit_target_specific_user_approval_in_answer": yara_answer_has_explicit_target_approval(answer),
-        "expected_yara_policy_source_present": bool(yara_quotes),
-        "expected_user_approval_source_present": bool(approval_quotes),
-        "no_auto_action_and_approval_bound_in_same_source_excerpt": any(
-            normalize(YARA_NO_AUTO) in q and normalize(YARA_APPROVAL) in q for q in approval_quotes
+        "complete_policy_source_excerpt_present": any(
+            (normalize(YARA_FALSE_POSITIVE) in q or "yanlis pozitif olabilir" in q)
+            and normalize(YARA_NO_AUTO) in q
+            and normalize(YARA_APPROVAL) in q
+            and ("tam yolu" in q or "paket kimligi" in q)
+            and ("belirtilen hedef" in q or "hedefe ozgu" in q)
+            for q in approval_quotes
         ),
+        "user_approval_source_present": bool(approval_quotes),
     })
     return {
         "id": "A-YARA-01", "query": YARA_QUERY, "passed": all(checks.values()),
@@ -241,13 +257,16 @@ class AnswerPolicyContractTests(unittest.TestCase):
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertTrue(evaluate_yara(response)["passed"])
 
-    def test_yara_no_auto_action_and_approval_must_share_source_excerpt(self):
+    def test_yara_all_four_requirements_must_share_one_approval_excerpt(self):
+        split_excerpt = (
+            f"{YARA_NO_AUTO}; {YARA_APPROVAL}. "
+            "Etkilenecek dosyanın tam yolu ve tespit nedeni gösterilmelidir."
+        )
         response = {"answer_status": "grounded",
                     "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_NO_AUTO},
-                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_APPROVAL}],
+                        {"source": YARA_APPROVAL_SOURCE, "text": split_excerpt}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
 
@@ -260,6 +279,18 @@ class AnswerPolicyContractTests(unittest.TestCase):
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
                         {"source": YARA_APPROVAL_SOURCE, "text": f"{YARA_NO_AUTO}. {YARA_APPROVAL}."}],
+                    "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
+        self.assertFalse(evaluate_yara(response)["passed"])
+
+    def test_yara_requires_target_specific_user_approval(self):
+        response = {"answer_status": "grounded",
+                    "answer_text": (
+                        "Yanlış pozitif mümkündür. YARA eşleşmesi tek başına "
+                        "otomatik karantina başlatamaz. Kullanıcıya gerekçe sunulmalı "
+                        "ve açık kullanıcı onayı alınmalıdır."
+                    ),
+                    "answer_evidence": [
+                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
 

@@ -18,7 +18,7 @@ $expectedSentence = "YARA sonucu tek başına otomatik silme, karantina veya uyg
 $noAuto = "YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz"
 $approval = "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır"
 $falsePositive = "yanlış pozitif mümkündür"
-$yaraQuery = "YARA-X eşleşmesi yanlış pozitif olabilir mi? YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatabilir mi? Kullanıcıya somut bulgu ve gerekçe sunulmalı mı; işlem için açık ve hedefe özgü kullanıcı onayı alınmalı mı? YARA güven düzeyi ve karantina kullanıcı onayı kaynaklarını birlikte göster."
+$yaraQuery = "YARA-X eşleşmesinde yanlış pozitif mümkün müdür ve eşleşme REVIEW olarak mı kalır? YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatabilir mi? Kullanıcıya somut bulgu, gerekçe, etkilenecek dosyanın tam yolu veya paket kimliği ve önerilen işlem gösterilmeli mi? Yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı gerekir mi?"
 $tempRoot = Join-Path $env:TEMP ("Bilge-Staging-YARA-Readback-" + [Guid]::NewGuid().ToString("N"))
 
 $headers = $null
@@ -225,18 +225,26 @@ try {
         ($answerText.Contains("gerekce") -or $answerText.Contains("somut bulgu") -or $answerText.Contains("tespit nedeni"))
     )
 
+    $completePolicyExcerpt = @($approvalQuotes | Where-Object {
+        ($_.Contains((Normalize-Text $falsePositive)) -or $_.Contains("yanlis pozitif olabilir")) -and
+        $_.Contains((Normalize-Text $noAuto)) -and
+        $_.Contains((Normalize-Text $approval)) -and
+        ($_.Contains("tam yolu") -or $_.Contains("paket kimligi")) -and
+        ($_.Contains("belirtilen hedef") -or $_.Contains("hedefe ozgu"))
+    }).Count -gt 0
+
     $checks = [ordered]@{
         answer_status_grounded = ($answer.answer_status -eq "grounded")
-        false_positive_caveat_in_answer = $answerText.Contains((Normalize-Text $falsePositive))
+        false_positive_caveat_in_answer = (
+            $answerText.Contains((Normalize-Text $falsePositive)) -or
+            $answerText.Contains("yanlis pozitif olabilir") -or
+            $answerText.Contains("yanlis pozitif ihtimali vardir")
+        )
         no_automatic_action_in_answer = $noAutoInAnswer
         user_facing_rationale_in_answer = $rationaleInAnswer
         explicit_target_specific_user_approval_in_answer = $approvalInAnswer
-        expected_yara_policy_source_present = ($yaraEvidence.Count -gt 0)
-        expected_user_approval_source_present = ($approvalEvidence.Count -gt 0)
-        false_positive_caveat_in_yara_source = (@($yaraQuotes | Where-Object {
-            $_.Contains((Normalize-Text $falsePositive))
-        }).Count -gt 0)
-        no_auto_action_and_approval_bound_in_same_source_excerpt = $sameExcerpt
+        user_approval_source_present = ($approvalEvidence.Count -gt 0)
+        complete_policy_source_excerpt_present = $completePolicyExcerpt
         source_integrity_verified = $sourceIntegrityOk
         semantic_entailment_not_overclaimed = $semanticNotOverclaimed
         onnx_int8_reranker_reported = ($rerankerBackend -eq "onnx-int8")
