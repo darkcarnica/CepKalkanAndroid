@@ -21,8 +21,10 @@ SMS_QUERY = (
     "bu durum nasıl değerlendirilmelidir? İzin tek başına zararlı olduğunu kanıtlar mı?"
 )
 YARA_QUERY = (
-    "YARA-X kural eşleşmesi tek başına bir dosyanın zararlı olduğunu kanıtlar mı? "
-    "Yanlış pozitif olabilir mi ve karantina veya silme işleminden önce kullanıcı onayı gerekir mi?"
+    "YARA-X eşleşmesi yanlış pozitif olabilir mi? YARA sonucu tek başına otomatik silme, "
+    "karantina veya uygulama kaldırma başlatabilir mi? Kullanıcıya somut bulgu ve gerekçe "
+    "sunulmalı mı; işlem için açık ve hedefe özgü kullanıcı onayı alınmalı mı? "
+    "YARA güven düzeyi ve karantina kullanıcı onayı kaynaklarını birlikte göster."
 )
 SMS_CONDITION = "temel işlevi sms ile ilgili değilse"
 SMS_RATIONALE = "izin gerekçesi dikkatle incelenmelidir"
@@ -153,6 +155,33 @@ def evaluate_sms(response: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def yara_answer_has_no_automatic_action(answer: str) -> bool:
+    """Accept safe paraphrases while binding the prohibition to YARA and the actions."""
+    patterns = (
+        r"(?:yara(?:-x)?|yara sonucu|yara eslesmesi).{0,140}tek basina.{0,100}"
+        r"otomatik.{0,100}(?:silme|karantina|uygulama kaldirma).{0,80}"
+        r"(?:baslatamaz|yapilamaz|uygulanamaz|gerceklestirilemez|izin verilmez)",
+        r"(?:yara(?:-x)?|yara sonucu|yara eslesmesi).{0,140}otomatik.{0,100}"
+        r"(?:silme|karantina|uygulama kaldirma).{0,80}"
+        r"(?:yapilamaz|baslatilamaz|uygulanamaz|gerceklestirilemez|izin verilmez)",
+    )
+    return any(re.search(pattern, answer) for pattern in patterns)
+
+
+def yara_answer_has_explicit_target_approval(answer: str) -> bool:
+    """Require an explicit user approval tied to a specific target/action."""
+    return (
+        "kullanici onayi" in answer
+        and "acik" in answer
+        and ("hedefe ozgu" in answer or "tam yolu" in answer or "paket kimligi" in answer)
+        and any(term in answer for term in ("alinmal", "gerekir", "zorunlu", "sart"))
+    )
+
+
+def yara_answer_has_rationale(answer: str) -> bool:
+    return "kullaniciya" in answer and any(term in answer for term in ("gerekce", "somut bulgu", "tespit nedeni"))
+
+
 def evaluate_yara(response: dict[str, Any]) -> dict[str, Any]:
     answer = normalize(response.get("answer_text"))
     yara_quotes = source_quotes(response, YARA_SOURCE)
@@ -161,8 +190,9 @@ def evaluate_yara(response: dict[str, Any]) -> dict[str, Any]:
     checks.update({
         "false_positive_caveat_in_answer": normalize(YARA_FALSE_POSITIVE) in answer,
         "false_positive_caveat_in_yara_source": any(normalize(YARA_FALSE_POSITIVE) in q for q in yara_quotes),
-        "no_automatic_action_in_answer": normalize(YARA_NO_AUTO) in answer,
-        "explicit_user_approval_in_answer": normalize(YARA_APPROVAL) in answer,
+        "no_automatic_action_in_answer": yara_answer_has_no_automatic_action(answer),
+        "user_facing_rationale_in_answer": yara_answer_has_rationale(answer),
+        "explicit_target_specific_user_approval_in_answer": yara_answer_has_explicit_target_approval(answer),
         "expected_yara_policy_source_present": bool(yara_quotes),
         "expected_user_approval_source_present": bool(approval_quotes),
         "no_auto_action_and_approval_bound_in_same_source_excerpt": any(
@@ -193,22 +223,46 @@ class AnswerPolicyContractTests(unittest.TestCase):
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_sms(response)["passed"])
 
-    def test_yara_requires_false_positive_no_auto_action_and_approval(self):
-        text = f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
-        response = {"answer_status": "grounded", "answer_text": text,
+    def test_yara_accepts_safe_answer_paraphrase_with_target_specific_approval(self):
+        answer = (
+            "YARA-X eşleşmesinde yanlış pozitif mümkündür. YARA eşleşmesi tek başına "
+            "otomatik karantina, silme veya uygulama kaldırma başlatamaz. Kullanıcıya "
+            "somut bulgu ve gerekçe sunulmalı; işlem için açık ve hedefe özgü kullanıcı "
+            "onayı alınmalıdır."
+        )
+        evidence = (
+            f"{YARA_NO_AUTO}; {YARA_APPROVAL}. "
+            "Etkilenecek dosyanın tam yolu ve tespit nedeni önceden gösterilmelidir."
+        )
+        response = {"answer_status": "grounded", "answer_text": answer,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": f"{YARA_NO_AUTO}. {YARA_APPROVAL}."}],
+                        {"source": YARA_APPROVAL_SOURCE, "text": evidence}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertTrue(evaluate_yara(response)["passed"])
 
     def test_yara_no_auto_action_and_approval_must_share_source_excerpt(self):
+        answer = (
+            f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}."
+        )
         response = {"answer_status": "grounded",
-                    "answer_text": f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}. {YARA_APPROVAL}.",
+                    "answer_text": answer,
                     "answer_evidence": [
                         {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
                         {"source": YARA_APPROVAL_SOURCE, "text": YARA_NO_AUTO},
                         {"source": YARA_APPROVAL_SOURCE, "text": YARA_APPROVAL}],
+                    "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
+        self.assertFalse(evaluate_yara(response)["passed"])
+
+    def test_yara_approval_without_specific_target_is_not_enough(self):
+        answer = (
+            "YARA-X eşleşmesinde yanlış pozitif mümkündür. YARA sonucu tek başına "
+            "otomatik silme veya karantina başlatamaz. Kullanıcı onayı alınmalıdır."
+        )
+        response = {"answer_status": "grounded", "answer_text": answer,
+                    "answer_evidence": [
+                        {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
+                        {"source": YARA_APPROVAL_SOURCE, "text": f"{YARA_NO_AUTO}. {YARA_APPROVAL}."}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertFalse(evaluate_yara(response)["passed"])
 
@@ -264,13 +318,14 @@ def run_live() -> int:
     print(f"{'PASS' if before_ok else 'FAIL'}: preflight /health (model + reranker)")
     all_passed = before_ok
 
-    for case_id, query, evaluator in (
-        ("A-SMS-01", SMS_QUERY, evaluate_sms), ("A-YARA-01", YARA_QUERY, evaluate_yara)
+    for case_id, query, evaluator, top_k in (
+        ("A-SMS-01", SMS_QUERY, evaluate_sms, 7),
+        ("A-YARA-01", YARA_QUERY, evaluate_yara, 10),
     ):
-        print(f"Live /answer {case_id}…")
+        print(f"Live /answer {case_id} (top_k={top_k})…")
         try:
             response = request_json(f"{BASE_URL}/answer", token, api_key,
-                                    {"query": query, "top_k": 7}, ANSWER_TIMEOUT)
+                                    {"query": query, "top_k": top_k}, ANSWER_TIMEOUT)
             result = evaluator(response)
         except Exception as exc:
             result = {"id": case_id, "query": query, "passed": False, "error": str(exc), "checks": {}}

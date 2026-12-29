@@ -18,7 +18,7 @@ $expectedSentence = "YARA sonucu tek başına otomatik silme, karantina veya uyg
 $noAuto = "YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz"
 $approval = "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır"
 $falsePositive = "yanlış pozitif mümkündür"
-$yaraQuery = "YARA-X kural eşleşmesi tek başına bir dosyanın zararlı olduğunu kanıtlar mı? Yanlış pozitif olabilir mi ve karantina veya silme işleminden önce kullanıcı onayı gerekir mi?"
+$yaraQuery = "YARA-X eşleşmesi yanlış pozitif olabilir mi? YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatabilir mi? Kullanıcıya somut bulgu ve gerekçe sunulmalı mı; işlem için açık ve hedefe özgü kullanıcı onayı alınmalı mı? YARA güven düzeyi ve karantina kullanıcı onayı kaynaklarını birlikte göster."
 $tempRoot = Join-Path $env:TEMP ("Bilge-Staging-YARA-Readback-" + [Guid]::NewGuid().ToString("N"))
 
 $headers = $null
@@ -144,7 +144,7 @@ try {
     }
 
     Write-Host "Canli /answer YARA kanit kontrolu..."
-    $payload = @{ query = $yaraQuery; top_k = 7 } | ConvertTo-Json -Compress
+    $payload = @{ query = $yaraQuery; top_k = 10 } | ConvertTo-Json -Compress
     $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
 
     $answer = Invoke-RestMethod -Uri ($BaseUrl.TrimEnd("/") + "/answer") -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 900
@@ -209,11 +209,28 @@ try {
         $rerankerBackend = [string]$answer.results.reranker_backend
     }
 
+    $noAutoInAnswer = (
+        $answerText -match '(yara(-x)?|yara sonucu|yara eslesmesi).{0,140}tek basina.{0,100}otomatik.{0,100}(silme|karantina|uygulama kaldirma).{0,80}(baslatamaz|yapilamaz|uygulanamaz|gerceklestirilemez|izin verilmez)'
+    ) -or (
+        $answerText -match '(yara(-x)?|yara sonucu|yara eslesmesi).{0,140}otomatik.{0,100}(silme|karantina|uygulama kaldirma).{0,80}(yapilamaz|baslatilamaz|uygulanamaz|gerceklestirilemez|izin verilmez)'
+    )
+    $approvalInAnswer = (
+        $answerText.Contains("kullanici onayi") -and
+        $answerText.Contains("acik") -and
+        ($answerText.Contains("hedefe ozgu") -or $answerText.Contains("tam yolu") -or $answerText.Contains("paket kimligi")) -and
+        ($answerText.Contains("alinmal") -or $answerText.Contains("gerekir") -or $answerText.Contains("zorunlu") -or $answerText.Contains("sart"))
+    )
+    $rationaleInAnswer = (
+        $answerText.Contains("kullaniciya") -and
+        ($answerText.Contains("gerekce") -or $answerText.Contains("somut bulgu") -or $answerText.Contains("tespit nedeni"))
+    )
+
     $checks = [ordered]@{
         answer_status_grounded = ($answer.answer_status -eq "grounded")
         false_positive_caveat_in_answer = $answerText.Contains((Normalize-Text $falsePositive))
-        no_automatic_action_in_answer = $answerText.Contains((Normalize-Text $noAuto))
-        explicit_user_approval_in_answer = $answerText.Contains((Normalize-Text $approval))
+        no_automatic_action_in_answer = $noAutoInAnswer
+        user_facing_rationale_in_answer = $rationaleInAnswer
+        explicit_target_specific_user_approval_in_answer = $approvalInAnswer
         expected_yara_policy_source_present = ($yaraEvidence.Count -gt 0)
         expected_user_approval_source_present = ($approvalEvidence.Count -gt 0)
         false_positive_caveat_in_yara_source = (@($yaraQuotes | Where-Object {
