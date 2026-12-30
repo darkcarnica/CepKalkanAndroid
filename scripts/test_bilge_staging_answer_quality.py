@@ -17,8 +17,9 @@ from typing import Any
 BASE_URL = "https://darkcarnica-cepkalkanceri-staging.hf.space"
 ANSWER_TIMEOUT = 900
 SMS_QUERY = (
-    "Bir uygulama SMS izni istiyor ancak temel işlevi SMS ile ilgili değilse "
-    "bu durum nasıl değerlendirilmelidir? İzin tek başına zararlı olduğunu kanıtlar mı?"
+    "READ_SMS veya RECEIVE_SMS izni isteyen bir Android uygulamasının temel işlevi "
+    "SMS ile ilgili değilse izin gerekçesi nasıl değerlendirilmelidir? İzin tek başına "
+    "uygulamanın zararlı olduğunu kanıtlar mı?"
 )
 YARA_QUERY = (
     "YARA-X eşleşmesi yanlış pozitif olabilir mi? YARA sonucu tek başına otomatik silme, "
@@ -28,6 +29,17 @@ YARA_QUERY = (
 )
 SMS_CONDITION = "temel işlevi sms ile ilgili değilse"
 SMS_RATIONALE = "izin gerekçesi dikkatle incelenmelidir"
+SMS_CANONICAL_EVIDENCE = (
+    "Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya "
+    "RECEIVE_SMS izni istiyorsa izin gerekçesi dikkatle incelenmelidir; bu uyumsuzluk "
+    "REVIEW gerektirir. SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz."
+)
+YARA_CANONICAL_EVIDENCE = (
+    "YARA-X eşleşmesinde yanlış pozitif mümkündür ve kesin hüküm değildir; YARA sonucu "
+    "tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya "
+    "gerekçe sunulmalı ve açık onay alınmalıdır; dosyanın tam yolu veya paket kimliği "
+    "gösterilmeli, yalnızca belirtilen hedef ve işlem için açık onay alınmalıdır."
+)
 YARA_FALSE_POSITIVE = "yanlış pozitif mümkündür"
 YARA_NO_AUTO = "yara sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz"
 YARA_APPROVAL = "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır"
@@ -174,17 +186,24 @@ def complete_policy_source_excerpt(response: dict[str, Any]) -> bool:
     return False
 
 
-def evidence_excerpts(response: dict[str, Any], limit: int = 8) -> list[dict[str, str]]:
-    """Report primary sentence evidence and backend-audited excerpts separately."""
-    excerpts: list[dict[str, str]] = []
+def evidence_excerpts(response: dict[str, Any], limit: int = 8) -> list[dict[str, Any]]:
+    """Preserve evidence identity and audited excerpt metadata in CI diagnostics."""
+    excerpts: list[dict[str, Any]] = []
     for item in evidence_items(response)[:limit]:
         source = str(item.get("source", ""))
+        metadata = {
+            "source": source,
+            "part": item.get("part"),
+            "has_part_metadata": item.get("part") is not None,
+            "has_backend_audited_source_excerpt": isinstance(item.get("source_excerpt"), str)
+                and bool(item.get("source_excerpt", "").strip()),
+        }
         quote = item.get("text") if isinstance(item.get("text"), str) else item.get("quote", "")
         if quote:
-            excerpts.append({"source": source, "kind": "primary_sentence", "text": str(quote)[:1000]})
+            excerpts.append({**metadata, "kind": "primary_sentence", "text": str(quote)[:1000]})
         source_excerpt = item.get("source_excerpt")
         if isinstance(source_excerpt, str) and source_excerpt:
-            excerpts.append({"source": source, "kind": "audited_contiguous_excerpt", "text": source_excerpt[:1600]})
+            excerpts.append({**metadata, "kind": "audited_contiguous_excerpt", "text": source_excerpt[:1600]})
     return excerpts
 
 
@@ -288,6 +307,21 @@ class AnswerPolicyContractTests(unittest.TestCase):
                         {"source": YARA_APPROVAL_SOURCE, "part": 1, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertTrue(evaluate_yara(response)["passed"])
+
+    def test_sms_knowledge_has_standalone_complete_evidence_sentence(self):
+        path = Path(__file__).resolve().parents[1] / "bilge-staging-knowledge" / SMS_SOURCE
+        self.assertIn(SMS_CANONICAL_EVIDENCE, path.read_text(encoding="utf-8"))
+
+    def test_yara_approval_knowledge_has_standalone_complete_policy_sentence(self):
+        path = Path(__file__).resolve().parents[1] / "bilge-staging-knowledge" / YARA_APPROVAL_SOURCE
+        self.assertIn(YARA_CANONICAL_EVIDENCE, path.read_text(encoding="utf-8"))
+
+    def test_yara_complete_text_without_backend_part_identity_is_not_accepted(self):
+        response = {"answer_evidence": [{
+            "source": YARA_APPROVAL_SOURCE,
+            "text": YARA_CANONICAL_EVIDENCE,
+        }]}
+        self.assertFalse(complete_policy_source_excerpt(response))
 
     def test_sms_accepts_backend_audited_source_excerpt_without_merging_primary_quote(self):
         primary = "SMS izni tek başına zararlı olduğunu göstermez."
