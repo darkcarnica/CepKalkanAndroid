@@ -525,7 +525,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.TOP
             }
-            row.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
+            row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(spaceView(9))
             row.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
             page.addView(row, LinearLayout.LayoutParams(-1, -2))
