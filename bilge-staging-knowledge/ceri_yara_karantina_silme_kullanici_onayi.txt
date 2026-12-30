@@ -1,3 +1,6 @@
+CANLI RETRIEVAL İÇİN TEK PARÇALIK POLİTİKA KANITI
+YARA-X eşleşmesinde yanlış pozitif mümkündür ve kesin hüküm değildir; YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır; dosyanın tam yolu veya paket kimliği gösterilmeli, yalnızca belirtilen hedef ve işlem için açık onay alınmalıdır.
+
 ÇERİ YARA-X BULGUSUNDA KARANTİNA, SİLME VE KULLANICI ONAYI
 Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı; Bilge'nin kanıta dayalı güvenlik açıklamaları.
 
