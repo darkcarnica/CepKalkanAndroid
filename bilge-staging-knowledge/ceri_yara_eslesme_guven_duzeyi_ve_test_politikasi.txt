@@ -1,3 +1,6 @@
+CANLI RETRIEVAL İÇİN TEK PARÇALIK YARA POLİTİKA KANITI
+YARA-X eşleşmesinde yanlış pozitif mümkündür ve kesin hüküm değildir; YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır; dosyanın tam yolu veya paket kimliği gösterilmeli, yalnızca belirtilen hedef ve işlem için açık onay alınmalıdır.
+
 ÇERİ YARA / YARA-X EŞLEŞMESİ, GÜVEN DÜZEYİ VE TEST POLİTİKASI
 CANLI CEVAP İÇİN BÜTÜNLEŞİK KANIT
 YARA/YARA-X eşleşmesinde yanlış pozitif mümkündür; eşleşme tek başına kesin zararlı yazılım hükmü değildir ve REVIEW/inceleme bulgusu olarak ele alınmalıdır. YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz. Kullanıcıya somut bulgu ve gerekçe sunulmalı; etkilenecek dosyanın tam yolu veya paket kimliği gösterilmeli ve yalnızca belirtilen hedef ile işlem için açık kullanıcı onayı alınmalıdır.
