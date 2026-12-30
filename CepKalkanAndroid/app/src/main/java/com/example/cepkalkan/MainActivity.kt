@@ -219,6 +219,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildDashboard() {
+        val screenWidthDp = resources.configuration.screenWidthDp.coerceAtLeast(1)
+        val contentWidthDp = CeriResponsiveLayout.contentWidthDp(screenWidthDp)
+        val horizontalInsetDp = CeriResponsiveLayout.horizontalInsetDp(screenWidthDp)
+
         window.statusBarColor = bg
         window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 23) {
@@ -229,7 +233,7 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(horizontalInsetDp), dp(8), dp(horizontalInsetDp), dp(8))
             setBackgroundColor(bg)
         }
 
@@ -252,6 +256,8 @@ class MainActivity : Activity() {
             label(caption, 14f, white, true).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(13), dp(11), dp(13), dp(11))
+                minHeight = dp(46)
+                minimumHeight = dp(46)
                 background = rounded(panel, 12, surfaceStroke)
                 isClickable = true
                 isFocusable = true
@@ -259,10 +265,10 @@ class MainActivity : Activity() {
             }
 
         header.addView(headerAction("Rapor") { showFullScanReport() },
-            LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(7) })
+            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(7) })
         header.addView(headerAction("Ayarlar") { showSettingsDialog() },
-            LinearLayout.LayoutParams(-2, dp(46)))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(56)))
+            LinearLayout.LayoutParams(-2, -2))
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -310,7 +316,7 @@ class MainActivity : Activity() {
             },
             15f, muted, false
         ).apply {
-            maxLines = 4
+            maxLines = 6
             setLineSpacing(dp(3).toFloat(), 1f)
         }
         deviceCard.addView(protectionStatusLabel)
@@ -335,8 +341,8 @@ class MainActivity : Activity() {
         scanModeButton = Button(this).apply {
             textSize = 15f
             isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
+            minHeight = dp(50)
+            minimumHeight = dp(50)
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setTextColor(white)
             background = rounded(surface, 12, surfaceStroke)
@@ -355,15 +361,15 @@ class MainActivity : Activity() {
             }
         }
         scanCard.addView(space(11))
-        scanCard.addView(scanModeButton, LinearLayout.LayoutParams(-1, dp(50)))
+        scanCard.addView(scanModeButton, LinearLayout.LayoutParams(-1, -2))
         updateScanModeButton()
 
         scanButton = Button(this).apply {
             text = "Akıllı taramayı başlat"
             textSize = 18f
             isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
+            minHeight = dp(58)
+            minimumHeight = dp(58)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
@@ -372,7 +378,7 @@ class MainActivity : Activity() {
             setOnClickListener { startSmartScan() }
         }
         scanCard.addView(space(9))
-        scanCard.addView(scanButton, LinearLayout.LayoutParams(-1, dp(58)))
+        scanCard.addView(scanButton, LinearLayout.LayoutParams(-1, -2))
 
         status = label("Tarama başlatılmaya hazır.", 14f, muted, false)
         scanCard.addView(space(9))
@@ -391,7 +397,7 @@ class MainActivity : Activity() {
             "Tarama bitene kadar erişilemeyen veya atlanan içerikler temiz kabul edilmez.",
             14f, muted, false
         ).apply {
-            maxLines = 4
+            maxLines = 8
             setLineSpacing(dp(2).toFloat(), 1f)
         }
         scanCard.addView(space(5))
@@ -414,7 +420,9 @@ class MainActivity : Activity() {
             }
         }
         scanCard.addView(space(6))
-        scanCard.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(48)))
+        cancelButton.minHeight = dp(48)
+        cancelButton.minimumHeight = dp(48)
+        scanCard.addView(cancelButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(scanCard, LinearLayout.LayoutParams(-1, -2))
         page.addView(space(17))
 
@@ -464,10 +472,11 @@ class MainActivity : Activity() {
                 addView(label(title, 16f, white, true))
                 addView(space(3))
                 addView(label(subtitle, 14f, muted, false).apply {
-                    maxLines = 2
+                    maxLines = if (contentWidthDp < 360) 3 else 2
                     setLineSpacing(dp(2).toFloat(), 1f)
                 })
             }
+            badge.maxWidth = dp(CeriResponsiveLayout.protectionBadgeMaxWidthDp(contentWidthDp))
             row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(spaceView(8))
             row.addView(badge, LinearLayout.LayoutParams(-2, -2))
@@ -521,14 +530,20 @@ class MainActivity : Activity() {
             return card
         }
         fun shortcutRow(left: View, right: View) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
+            if (CeriResponsiveLayout.shortcutColumns(contentWidthDp) == 1) {
+                page.addView(left, LinearLayout.LayoutParams(-1, -2))
+                page.addView(space(9))
+                page.addView(right, LinearLayout.LayoutParams(-1, -2))
+            } else {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+                row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(spaceView(9))
+                row.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+                page.addView(row, LinearLayout.LayoutParams(-1, -2))
             }
-            row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(spaceView(9))
-            row.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
-            page.addView(row, LinearLayout.LayoutParams(-1, -2))
             page.addView(space(9))
         }
         shortcutRow(
@@ -564,10 +579,6 @@ class MainActivity : Activity() {
         }
         reportCard.addView(details)
         reportCard.addView(space(12))
-        val stats = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
         fun statColumn(caption: String, value: TextView): LinearLayout {
             val column = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -580,10 +591,26 @@ class MainActivity : Activity() {
         totalValue = label("—", 18f, white, true)
         filesValue = label("—", 18f, white, true)
         matchValue = label("—", 18f, mint, true)
-        stats.addView(statColumn("Okunan veri", totalValue), LinearLayout.LayoutParams(0, -2, 1f))
-        stats.addView(statColumn("İncelenen dosya", filesValue), LinearLayout.LayoutParams(0, -2, 1f))
-        stats.addView(statColumn("Eşleşme", matchValue), LinearLayout.LayoutParams(0, -2, 1f))
-        reportCard.addView(stats)
+        if (CeriResponsiveLayout.reportStatColumns(contentWidthDp) == 2) {
+            val firstRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            firstRow.addView(statColumn("Okunan veri", totalValue), LinearLayout.LayoutParams(0, -2, 1f))
+            firstRow.addView(statColumn("İncelenen dosya", filesValue), LinearLayout.LayoutParams(0, -2, 1f))
+            reportCard.addView(firstRow)
+            reportCard.addView(space(9))
+            reportCard.addView(statColumn("Eşleşme", matchValue))
+        } else {
+            val stats = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            stats.addView(statColumn("Okunan veri", totalValue), LinearLayout.LayoutParams(0, -2, 1f))
+            stats.addView(statColumn("İncelenen dosya", filesValue), LinearLayout.LayoutParams(0, -2, 1f))
+            stats.addView(statColumn("Eşleşme", matchValue), LinearLayout.LayoutParams(0, -2, 1f))
+            reportCard.addView(stats)
+        }
         reportCard.addView(space(9))
         reportCard.addView(label("Tam raporu aç  ›", 14f, mint, true))
         page.addView(reportCard, LinearLayout.LayoutParams(-1, -2))
@@ -605,15 +632,16 @@ class MainActivity : Activity() {
             label(title, 13.5f, muted, true).apply {
                 gravity = Gravity.CENTER
                 maxLines = 2
+                minHeight = dp(54)
                 setPadding(dp(3), dp(8), dp(3), dp(8))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { action() }
             }
         bottomNav.addView(navItem("Ana sayfa") { scroll.smoothScrollTo(0, 0) },
-            LinearLayout.LayoutParams(0, dp(54), 1f))
+            LinearLayout.LayoutParams(0, -2, 1f))
         bottomNav.addView(navItem("Bulgular") { showFullScanReport() },
-            LinearLayout.LayoutParams(0, dp(54), 1f))
+            LinearLayout.LayoutParams(0, -2, 1f))
         bottomNav.addView(navItem("Koruma") {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Çeri koruma durumu")
@@ -628,10 +656,10 @@ class MainActivity : Activity() {
                 .setPositiveButton("Ayarları aç") { _, _ -> showSettingsDialog() }
                 .setNegativeButton("Kapat", null)
                 .show()
-        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         bottomNav.addView(navItem("Ayarlar") { showSettingsDialog() },
-            LinearLayout.LayoutParams(0, dp(54), 1f))
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(62)))
+            LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2))
 
         // Initialize settings-backed status fields for background update callbacks.
         buildSettingsContent()
@@ -640,6 +668,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettingsContent(): View {
+        val contentWidthDp = CeriResponsiveLayout.contentWidthDp(resources.configuration.screenWidthDp)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(5), dp(10), dp(8))
@@ -687,7 +716,8 @@ class MainActivity : Activity() {
             "OTO.DERİN" to { toggleAutomaticScans() },
             "BİLGE" to { startActivity(Intent(this, CeriRagActivity::class.java)) }
         )
-        actions.chunked(3).forEach { chunk ->
+        val actionColumns = CeriResponsiveLayout.settingsActionColumns(contentWidthDp)
+        actions.chunked(actionColumns).forEach { chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -697,22 +727,23 @@ class MainActivity : Activity() {
                     text = title
                     textSize = 14f
                     isAllCaps = false
-                    minHeight = 0
-                    minimumHeight = 0
+                    minHeight = dp(46)
+                    minimumHeight = dp(46)
                     minWidth = 0
-                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                    maxLines = 2
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
                     setTextColor(Color.rgb(225, 238, 249))
                     background = rounded(Color.rgb(24, 42, 62), 9, Color.rgb(53, 78, 104))
                     setOnClickListener { action() }
                 }
                 row.addView(
                     button,
-                    LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    LinearLayout.LayoutParams(0, -2, 1f).apply {
                         setMargins(dp(2), dp(2), dp(2), dp(2))
                     }
                 )
             }
-            repeat(3 - chunk.size) {
+            repeat(actionColumns - chunk.size) {
                 row.addView(View(this), LinearLayout.LayoutParams(0, dp(46), 1f))
             }
             content.addView(row)
@@ -825,9 +856,13 @@ class MainActivity : Activity() {
     }
 
     private fun showSettingsDialog() {
+        val settingsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(buildSettingsContent(), android.widget.FrameLayout.LayoutParams(-1, -2))
+        }
         AlertDialog.Builder(this)
             .setTitle("Ayarlar ve koruma araçları")
-            .setView(buildSettingsContent())
+            .setView(settingsScroll)
             .setPositiveButton("Kapat", null)
             .show()
     }
