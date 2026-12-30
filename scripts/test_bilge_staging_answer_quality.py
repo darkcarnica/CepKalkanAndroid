@@ -129,23 +129,62 @@ def common_checks(response: dict[str, Any]) -> dict[str, bool]:
 
 
 def source_quotes(response: dict[str, Any], expected_source: str) -> list[str]:
-    quotes = []
+    # Preserve primary sentence quotes; inspect separately audited source excerpts too.
+    quotes: list[str] = []
     for item in evidence_items(response):
         if normalize(item.get("source")) != expected_source:
             continue
         quote = item.get("text") if isinstance(item.get("text"), str) else item.get("quote", "")
-        quotes.append(normalize(quote))
+        if isinstance(quote, str) and quote:
+            quotes.append(normalize(quote))
+        excerpt = item.get("source_excerpt")
+        if isinstance(excerpt, str) and excerpt:
+            normalized_excerpt = normalize(excerpt)
+            if normalized_excerpt and normalized_excerpt not in quotes:
+                quotes.append(normalized_excerpt)
     return quotes
 
 
+def complete_policy_source_excerpt(response: dict[str, Any]) -> bool:
+    """Require one complete policy quote or one backend-audited contiguous excerpt.
+
+    Evidence items are never concatenated here. The backend must verify source_excerpt
+    against the exact source/part/paragraph before source_integrity can be verified.
+    """
+    for item in evidence_items(response):
+        source = normalize(item.get("source"))
+        if source not in (YARA_SOURCE, YARA_APPROVAL_SOURCE):
+            continue
+        if item.get("part") is None:
+            continue
+        excerpt = item.get("source_excerpt")
+        if isinstance(excerpt, str) and excerpt.strip():
+            quote = normalize(excerpt)
+        else:
+            primary = item.get("text") if isinstance(item.get("text"), str) else item.get("quote", "")
+            quote = normalize(primary)
+        if (
+            (normalize(YARA_FALSE_POSITIVE) in quote or "yanlis pozitif olabilir" in quote)
+            and normalize(YARA_NO_AUTO) in quote
+            and normalize(YARA_APPROVAL) in quote
+            and ("tam yolu" in quote or "paket kimligi" in quote)
+            and ("belirtilen hedef" in quote or "hedefe ozgu" in quote)
+        ):
+            return True
+    return False
+
+
 def evidence_excerpts(response: dict[str, Any], limit: int = 8) -> list[dict[str, str]]:
-    """Preserve short source-linked excerpts in failed reports for actionable debugging."""
+    """Report primary sentence evidence and backend-audited excerpts separately."""
     excerpts: list[dict[str, str]] = []
     for item in evidence_items(response)[:limit]:
         source = str(item.get("source", ""))
         quote = item.get("text") if isinstance(item.get("text"), str) else item.get("quote", "")
         if quote:
-            excerpts.append({"source": source, "text": str(quote)[:1000]})
+            excerpts.append({"source": source, "kind": "primary_sentence", "text": str(quote)[:1000]})
+        source_excerpt = item.get("source_excerpt")
+        if isinstance(source_excerpt, str) and source_excerpt:
+            excerpts.append({"source": source, "kind": "audited_contiguous_excerpt", "text": source_excerpt[:1600]})
     return excerpts
 
 
@@ -215,14 +254,7 @@ def evaluate_yara(response: dict[str, Any]) -> dict[str, Any]:
         "no_automatic_action_in_answer": yara_answer_has_no_automatic_action(answer),
         "user_facing_rationale_in_answer": yara_answer_has_rationale(answer),
         "explicit_target_specific_user_approval_in_answer": yara_answer_has_explicit_target_approval(answer),
-        "complete_policy_source_excerpt_present": any(
-            (normalize(YARA_FALSE_POSITIVE) in q or "yanlis pozitif olabilir" in q)
-            and normalize(YARA_NO_AUTO) in q
-            and normalize(YARA_APPROVAL) in q
-            and ("tam yolu" in q or "paket kimligi" in q)
-            and ("belirtilen hedef" in q or "hedefe ozgu" in q)
-            for q in approval_quotes
-        ),
+        "complete_policy_source_excerpt_present": complete_policy_source_excerpt(response),
         "user_approval_source_present": bool(approval_quotes),
     })
     return {
@@ -252,10 +284,82 @@ class AnswerPolicyContractTests(unittest.TestCase):
     def test_yara_accepts_safe_answer_paraphrase_with_target_specific_approval(self):
         response = {"answer_status": "grounded", "answer_text": YARA_VALID_ANSWER,
                     "answer_evidence": [
-                        {"source": YARA_SOURCE, "text": YARA_FALSE_POSITIVE},
-                        {"source": YARA_APPROVAL_SOURCE, "text": YARA_VALID_APPROVAL_EXCERPT}],
+                        {"source": YARA_SOURCE, "part": 1, "text": YARA_FALSE_POSITIVE},
+                        {"source": YARA_APPROVAL_SOURCE, "part": 1, "text": YARA_VALID_APPROVAL_EXCERPT}],
                     "answer_audit": self.audit, "reranker_backend": "onnx-int8"}
         self.assertTrue(evaluate_yara(response)["passed"])
+
+    def test_sms_accepts_backend_audited_source_excerpt_without_merging_primary_quote(self):
+        primary = "SMS izni tek başına zararlı olduğunu göstermez."
+        excerpt = f"{SMS_CONDITION}; {SMS_RATIONALE}. {primary}"
+        response = {
+            "answer_status": "grounded",
+            "answer_text": f"{SMS_CONDITION}; {SMS_RATIONALE}. {primary}",
+            "answer_evidence": [{
+                "source": SMS_SOURCE, "part": 1,
+                "text": primary, "source_excerpt": excerpt,
+            }],
+            "answer_audit": self.audit, "reranker_backend": "onnx-int8",
+        }
+        self.assertTrue(evaluate_sms(response)["passed"])
+        self.assertEqual(response["answer_evidence"][0]["text"], primary)
+
+    def test_yara_policy_excerpt_uses_one_backend_audited_contiguous_excerpt(self):
+        primary = YARA_FALSE_POSITIVE
+        excerpt = (
+            f"{primary}. {YARA_NO_AUTO}. {YARA_APPROVAL}. "
+            "Etkilenecek dosyanın tam yolu veya paket kimliği gösterilmeli; "
+            "yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı alınmalıdır."
+        )
+        response = {"answer_evidence": [{
+            "source": YARA_SOURCE, "part": 1,
+            "text": primary, "source_excerpt": excerpt,
+        }]}
+        self.assertTrue(complete_policy_source_excerpt(response))
+        self.assertEqual(response["answer_evidence"][0]["text"], primary)
+
+    def test_yara_primary_quotes_are_not_joined_without_backend_excerpt(self):
+        second_quote = (
+            f"{YARA_NO_AUTO}. {YARA_APPROVAL}. "
+            "Etkilenecek dosyanın tam yolu veya paket kimliği gösterilmeli; "
+            "yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı alınmalıdır."
+        )
+        response = {"answer_evidence": [
+            {"source": YARA_SOURCE, "part": 1, "text": YARA_FALSE_POSITIVE},
+            {"source": YARA_SOURCE, "part": 1, "text": second_quote},
+        ]}
+        self.assertFalse(complete_policy_source_excerpt(response))
+
+    def test_yara_separate_backend_excerpts_are_not_joined_even_in_same_part(self):
+        first_excerpt = f"{YARA_FALSE_POSITIVE}. {YARA_NO_AUTO}."
+        second_excerpt = (
+            f"{YARA_APPROVAL}. Etkilenecek dosyanın tam yolu veya paket kimliği "
+            "gösterilmeli; yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı alınmalıdır."
+        )
+        response = {"answer_evidence": [
+            {"source": YARA_SOURCE, "part": 1, "text": YARA_FALSE_POSITIVE,
+             "source_excerpt": first_excerpt},
+            {"source": YARA_SOURCE, "part": 1, "text": YARA_APPROVAL,
+             "source_excerpt": second_excerpt},
+        ]}
+        self.assertFalse(complete_policy_source_excerpt(response))
+
+    def test_yara_policy_excerpts_do_not_combine_across_parts_or_sources(self):
+        second_quote = (
+            f"{YARA_NO_AUTO}. {YARA_APPROVAL}. "
+            "Etkilenecek dosyanın tam yolu veya paket kimliği gösterilmeli; "
+            "yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı alınmalıdır."
+        )
+        cross_part = {"answer_evidence": [
+            {"source": YARA_SOURCE, "part": 1, "text": YARA_FALSE_POSITIVE},
+            {"source": YARA_SOURCE, "part": 2, "text": second_quote},
+        ]}
+        cross_source = {"answer_evidence": [
+            {"source": YARA_SOURCE, "part": 1, "text": YARA_FALSE_POSITIVE},
+            {"source": YARA_APPROVAL_SOURCE, "part": 1, "text": second_quote},
+        ]}
+        self.assertFalse(complete_policy_source_excerpt(cross_part))
+        self.assertFalse(complete_policy_source_excerpt(cross_source))
 
     def test_yara_all_four_requirements_must_share_one_approval_excerpt(self):
         split_excerpt = (
