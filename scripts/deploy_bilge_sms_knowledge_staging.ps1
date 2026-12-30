@@ -48,9 +48,9 @@ Write-Host "Dokuz doğrulanmış bilgi belgesi yalnızca HF Staging'e yükleniyo
 & (Join-Path $RepoPath "scripts/upload_bilge_staging_knowledge.ps1") -RepoPath $RepoPath
 if (-not $?) { throw "Staging knowledge upload script failed." }
 
-Write-Host "Yeni SMS kanıtı Staging arama indeksinde doğrulanıyor..."
+Write-Host "SMS ve YARA kanıtları Staging arama indeksinde doğrulanıyor..."
 & (Join-Path $RepoPath "scripts/check_bilge_staging_sms_evidence.ps1")
 if (-not $?) { throw "Staging SMS evidence verification failed." }
 
-Write-Host "PASS: SMS knowledge deployed to Staging and retrieved with condition, rationale and no-verdict caveat."
+Write-Host "PASS: SMS and YARA knowledge deployed to Staging and each full policy excerpt was retrieved intact."
 Write-Host "Production, Android version, PR merge state and GitHub Release were not changed."
