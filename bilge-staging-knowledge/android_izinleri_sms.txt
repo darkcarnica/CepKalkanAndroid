@@ -1,5 +1,5 @@
 CANLI RETRIEVAL İÇİN TEK PARÇALIK KANIT
-Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya RECEIVE_SMS izni istiyorsa izin gerekçesi dikkatle incelenmelidir; bu uyumsuzluk REVIEW gerektirir. SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz.
+Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya RECEIVE_SMS izni istiyorsa izin gerekçesi dikkatle incelenmelidir; bu uyumsuzluk REVIEW gerektirir ve SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz.
 
 ANDROID SMS İZİNLERİ VE UYGULAMA AMACIYLA UYUM
 Kaynak: Çeri Bilge Staging güvenlik bilgisi. Bu belge izin tek başına zararlı yazılım hükmü vermez.
