@@ -32,7 +32,7 @@ SMS_RATIONALE = "izin gerekçesi dikkatle incelenmelidir"
 SMS_CANONICAL_EVIDENCE = (
     "Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya "
     "RECEIVE_SMS izni istiyorsa izin gerekçesi dikkatle incelenmelidir; bu uyumsuzluk "
-    "REVIEW gerektirir. SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz."
+    "REVIEW gerektirir ve SMS izni tek başına uygulamanın zararlı olduğunu kanıtlamaz."
 )
 YARA_CANONICAL_EVIDENCE = (
     "YARA-X eşleşmesinde yanlış pozitif mümkündür ve kesin hüküm değildir; YARA sonucu "
