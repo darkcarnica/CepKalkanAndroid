@@ -633,6 +633,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, dp(54), 1f))
         root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(62)))
 
+        // Initialize settings-backed status fields for background update callbacks.
+        buildSettingsContent()
         setContentView(root)
         refreshProtectionBadges()
     }
