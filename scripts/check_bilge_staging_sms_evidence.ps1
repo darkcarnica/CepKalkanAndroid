@@ -37,25 +37,59 @@ try {
     }
     Write-Host ("Health preflight: status={0}; indexed_chunks={1}; model_loaded={2}; reranker_status={3}" -f
         $health.status, $health.indexed_chunks, $health.model_loaded, $health.reranker_status)
-    $payload = [ordered]@{
-        query = "Bir Android uygulamasının temel işlevi SMS ile ilgili değilse ve READ_SMS veya RECEIVE_SMS izni istiyorsa izin gerekçesi nasıl değerlendirilmelidir? İzin tek başına zararlı olduğunu kanıtlar mı?"
-        top_k = 7
-        allow_same_source = $true
+    $probes = @(
+        [ordered]@{
+            Name = "SMS"
+            Source = "android_izinleri_sms.txt"
+            Query = "READ_SMS veya RECEIVE_SMS izni isteyen bir Android uygulamasının temel işlevi SMS ile ilgili değilse izin gerekçesi nasıl değerlendirilmelidir? İzin tek başına uygulamanın zararlı olduğunu kanıtlar mı?"
+            Required = @(
+                "temel işlevi SMS ile ilgili değilse",
+                "izin gerekçesi dikkatle incelenmelidir",
+                "tek başına uygulamanın zararlı olduğunu kanıtlamaz"
+            )
+        },
+        [ordered]@{
+            Name = "YARA"
+            Source = "ceri_yara_karantina_silme_kullanici_onayi.txt"
+            Query = "YARA-X eşleşmesinde yanlış pozitif mümkündür mü; otomatik silme ve karantina yasağı, kullanıcıya gerekçe sunulması, dosyanın tam yolu ve hedefe özel açık onay koşulları nelerdir? Tek bir kaynak paragrafı göster."
+            Required = @(
+                "YARA-X eşleşmesinde yanlış pozitif mümkündür",
+                "YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz",
+                "kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır",
+                "dosyanın tam yolu",
+                "belirtilen hedef"
+            )
+        }
+    )
+
+    foreach ($probe in $probes) {
+        Write-Host ("{0} kaynak kanıtı Staging indeksinde aranıyor..." -f $probe.Name)
+        $payload = [ordered]@{
+            query = $probe.Query
+            top_k = 10
+            allow_same_source = $true
+        }
+        $body = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $payload -Compress))
+        $result = Invoke-RestMethod -Uri "$BaseUrl/search" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 600
+        $found = $false
+        foreach ($item in @($result.results)) {
+            $source = [string]$item.source
+            $content = [string]$item.content
+            if ($content.Length -eq 0) { $content = [string]$item.text }
+            $allTermsPresent = $true
+            foreach ($term in $probe.Required) {
+                if (-not $content.Contains([string]$term)) { $allTermsPresent = $false; break }
+            }
+            if ($source -match [regex]::Escape($probe.Source) -and $allTermsPresent) {
+                $found = $true
+            }
+            Write-Host ("Kaynak: {0} | Benzerlik: {1} | Tam kanıt: {2}" -f $source, $item.similarity, $allTermsPresent)
+        }
+        if (-not $found) {
+            throw ("{0} complete contiguous source evidence not returned. Do not lower thresholds." -f $probe.Name)
+        }
+        Write-Host ("PASS: {0} complete source evidence returned in one result item." -f $probe.Name)
     }
-    $body = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $payload -Compress))
-    $result = Invoke-RestMethod -Uri "$BaseUrl/search" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 600
-    $found = $false
-    foreach ($item in @($result.results)) {
-        $source = [string]$item.source
-        $content = [string]$item.content
-        if ($content.Length -eq 0) { $content = [string]$item.text }
-        if ($source -match 'android_izinleri_sms\.txt' -and
-            $content -match 'temel işlevi SMS ile ilgili değilse' -and
-            $content -match 'izin gerekçesi dikkatle incelenmelidir' -and
-            $content -match 'tek başına') { $found = $true }
-        Write-Host ("Kaynak: {0} | Benzerlik: {1}" -f $source, $item.similarity)
-    }
-    if (-not $found) { throw "Dedicated SMS source excerpt not returned with condition, rationale and no-verdict caveat. Do not lower thresholds." }
     $healthAfter = Invoke-RestMethod -Uri "$BaseUrl/health" -Method Get -Headers $headers -TimeoutSec 120
     if ($healthAfter.status -ne "ok" -or $healthAfter.model_loaded -ne $true -or $healthAfter.reranker_status -ne "loaded") {
         throw "After retrieval, Staging model or reranker did not reach healthy loaded state."
