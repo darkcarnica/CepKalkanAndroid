@@ -13,6 +13,16 @@ The Space health endpoint reported 18 knowledge files and 68 chunks before this 
 
 Hugging Face CLI syntax is hf upload REPO_ID LOCAL_PATH PATH_IN_REPO; therefore the third positional argument is knowledge. See the official [Hugging Face CLI upload documentation](https://huggingface.co/docs/huggingface_hub/guides/cli).
 
+## Contiguous live-answer policy evidence
+
+The SMS source and both YARA policy sources begin with short, standalone canonical evidence paragraphs. Each paragraph keeps the policy requirements together so retrieval cannot return only the tail of the SMS sentence or split YARA's false-positive, no-automatic-action, target-identification and explicit-approval clauses across unrelated evidence items.
+
+After additive Staging upload, `scripts/check_bilge_staging_sms_evidence.ps1` performs read-only `/search` checks for both:
+- SMS: non-SMS core-function condition, review rationale, and the no-malware-verdict caveat in one result.
+- YARA: false-positive caveat, prohibition of automatic deletion/quarantine/removal, user-facing rationale, full path or package identity, and target-specific approval in one result item.
+
+Both checks fail closed. Do not lower retrieval thresholds or combine results from separate source items to manufacture a complete quote. The script checks the Staging index only; Production remains untouched.
+
 ## Upload the nine files safely
 
 After pulling the current PR branch, run:
