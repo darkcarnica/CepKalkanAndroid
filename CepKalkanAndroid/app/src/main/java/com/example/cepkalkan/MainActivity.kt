@@ -66,6 +66,9 @@ class MainActivity : Activity() {
     private lateinit var messageStatusBadge: TextView
     private lateinit var downloadStatusBadge: TextView
     private lateinit var dnsStatusBadge: TextView
+    private lateinit var homeMessageStatusBadge: TextView
+    private lateinit var homeDownloadStatusBadge: TextView
+    private lateinit var homeDnsStatusBadge: TextView
     private lateinit var scanButton: Button
     private lateinit var scanModeButton: Button
     private var deepScanEnabled = false
@@ -226,95 +229,117 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(7), dp(12), dp(4))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setBackgroundColor(bg)
         }
 
-        // Çeri-only brand bar.
+        // Çeri ana ekranı: metin ve durum kartları; dekoratif görsel kullanılmaz.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brandMark = ImageView(this).apply {
-            setImageResource(R.drawable.ceri_red_shield)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "Çeri kalkan logosu"
+        val brand = label("Çeri", 25f, white, true).apply {
+            includeFontPadding = false
         }
-        header.addView(brandMark, LinearLayout.LayoutParams(dp(40), dp(42)))
-        header.addView(label("Çeri", 22f, white, true), LinearLayout.LayoutParams(0, -2, 1f).apply {
-            leftMargin = dp(8)
-        })
-        val notifications = label("♧", 20f, white, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(panel, 12, surfaceStroke)
-            setOnClickListener { showFullScanReport() }
+        val brandCopy = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(brand)
+            addView(label("GÜVENLİK MERKEZİ", 13f, muted, true))
         }
-        header.addView(notifications, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-            rightMargin = dp(7)
-        })
-        val settings = label("⚙", 20f, white, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(panel, 12, surfaceStroke)
-            setOnClickListener { showSettingsDialog() }
-        }
-        header.addView(settings, LinearLayout.LayoutParams(dp(40), dp(40)))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
+        header.addView(brandCopy, LinearLayout.LayoutParams(0, -2, 1f))
+
+        fun headerAction(caption: String, action: () -> Unit): TextView =
+            label(caption, 14f, white, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = rounded(panel, 12, surfaceStroke)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+
+        header.addView(headerAction("Rapor") { showFullScanReport() },
+            LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(7) })
+        header.addView(headerAction("Ayarlar") { showSettingsDialog() },
+            LinearLayout.LayoutParams(-2, dp(46)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(56)))
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(5), 0, dp(8))
+            setPadding(0, dp(8), 0, dp(12))
         }
 
-        // Main card: monochrome warrior-and-wolf artwork with the real scan action.
-        val heroCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(9), dp(10), dp(9))
+        fun sectionTitle(title: String, subtitle: String? = null) {
+            page.addView(label(title, 20f, white, true).apply {
+                includeFontPadding = false
+            })
+            if (!subtitle.isNullOrBlank()) {
+                page.addView(space(3))
+                page.addView(label(subtitle, 14f, muted, false).apply {
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                })
+            }
+            page.addView(space(10))
+        }
+
+        fun makeCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
             background = rounded(panel, 18, surfaceStroke)
         }
-        val warriorArt = ImageView(this).apply {
-            setImageResource(R.drawable.ceri_warrior_wolf)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Kalkan içinde Çeri savaşçısı ve bozkurt"
-            setColorFilter(if (lightTheme) Color.rgb(38, 38, 42) else Color.rgb(235, 235, 239))
+
+        // Cihaz durumu: ilk tarama yapılmadan temiz veya korumalı sonucu gösterilmez.
+        val deviceCard = makeCard()
+        deviceCard.addView(label("CİHAZ DURUMU", 13f, mint, true))
+        deviceCard.addView(space(7))
+        val lastSuccessfulScan = getSharedPreferences(SCAN_SETTINGS, MODE_PRIVATE)
+            .getLong(KEY_LAST_SCAN_AT, 0L)
+        protectionStatusLabel = label(
+            if (lastSuccessfulScan > 0L) "Son tarama kaydı var" else "İlk kontrol bekleniyor",
+            24f, white, true
+        ).apply {
+            maxLines = 2
+            setLineSpacing(dp(2).toFloat(), 1f)
         }
-        heroCard.addView(warriorArt, LinearLayout.LayoutParams(dp(116), dp(145)))
-        val heroText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), 0, 0, 0)
-        }
-        protectionStatusLabel = label("İlk tarama bekleniyor", 11.5f, white, true)
         protectionStatusSub = label(
-            "Çeri, cihazınızı zararlı yazılımlara ve diğer tehditlere karşı korur.",
-            8.2f, muted, false
-        ).apply { maxLines = 3; setLineSpacing(dp(1).toFloat(), 1f) }
-        heroText.addView(protectionStatusLabel)
-        heroText.addView(space(4))
-        heroText.addView(protectionStatusSub)
-        scanButton = Button(this).apply {
-            text = "▣  Tarama başlat"
-            textSize = 10f
-            isAllCaps = false
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(6), dp(3), dp(6), dp(3))
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.rgb(0, 153, 62), 11)
-            setOnClickListener { startSmartScan() }
+            if (lastSuccessfulScan > 0L) {
+                "Son başarılı tam tarama: " + formatLastScan(lastSuccessfulScan) +
+                    ". Güncel kapsamı doğrulamak için yeni tarama başlat."
+            } else {
+                "Henüz tamamlanmış bir tarama kaydı yok. Cihazın erişilebilir kapsamını kontrol ederek başla."
+            },
+            15f, muted, false
+        ).apply {
+            maxLines = 4
+            setLineSpacing(dp(3).toFloat(), 1f)
         }
-        heroText.addView(space(7))
-        heroText.addView(scanButton, LinearLayout.LayoutParams(-1, dp(38)))
+        deviceCard.addView(protectionStatusLabel)
+        deviceCard.addView(space(6))
+        deviceCard.addView(protectionStatusSub)
+        page.addView(deviceCard, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(14))
+
+        // Tarama alanı: iki mod ve büyük, belirgin ana eylem.
+        val scanCard = makeCard()
+        scanCard.addView(label("CİHAZ TARAMASI", 13f, mint, true))
+        scanCard.addView(space(5))
+        scanCard.addView(label("Tehditleri kanıtla. Güvenli uygulamaları suçlama.", 19f, white, true).apply {
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        scanCard.addView(space(5))
+        scanCard.addView(label(
+            "Hızlı tarama öncelikli alanları kontrol eder. Derin tarama, erişilebilen depolama dosyalarını ve kurulu APK kaynaklarını daha kapsamlı inceler.",
+            14f, muted, false
+        ).apply { setLineSpacing(dp(3).toFloat(), 1f) })
 
         scanModeButton = Button(this).apply {
-            textSize = 8f
+            textSize = 15f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
-            setPadding(dp(5), dp(1), dp(5), dp(1))
-            setTextColor(muted)
-            background = rounded(surface, 8, surfaceStroke)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setTextColor(white)
+            background = rounded(surface, 12, surfaceStroke)
             setOnClickListener {
                 if (!isScanning) {
                     deepScanEnabled = !deepScanEnabled
@@ -322,20 +347,37 @@ class MainActivity : Activity() {
                         .putBoolean(KEY_DEEP_SCAN, deepScanEnabled).apply()
                     updateScanModeButton()
                     progressDetails.text = if (deepScanEnabled) {
-                        "Derin tarama seçildi. Erişilebilir dosyalar ve kurulu APK kaynakları denetlenir."
+                        "Derin tarama seçildi. Erişilebilir dosyalar ve kurulu APK kaynakları denetlenecek."
                     } else {
-                        "Hızlı tarama seçildi. Öncelikli dosyalar ve uygulamalar denetlenir."
+                        "Hızlı tarama seçildi. Öncelikli dosyalar ve uygulamalar denetlenecek."
                     }
                 }
             }
         }
-        heroText.addView(space(4))
-        heroText.addView(scanModeButton, LinearLayout.LayoutParams(-1, dp(27)))
+        scanCard.addView(space(11))
+        scanCard.addView(scanModeButton, LinearLayout.LayoutParams(-1, dp(50)))
         updateScanModeButton()
 
-        status = label("Tarama başlatılmaya hazır.", 7.5f, muted, false)
-        heroText.addView(space(3))
-        heroText.addView(status)
+        scanButton = Button(this).apply {
+            text = "Akıllı taramayı başlat"
+            textSize = 18f
+            isAllCaps = false
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+            background = rounded(Color.rgb(0, 153, 62), 14)
+            setOnClickListener { startSmartScan() }
+        }
+        scanCard.addView(space(9))
+        scanCard.addView(scanButton, LinearLayout.LayoutParams(-1, dp(58)))
+
+        status = label("Tarama başlatılmaya hazır.", 14f, muted, false)
+        scanCard.addView(space(9))
+        scanCard.addView(status)
+
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -343,20 +385,26 @@ class MainActivity : Activity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(surfaceStroke)
             visibility = View.GONE
         }
-        heroText.addView(space(3))
-        heroText.addView(progressBar, LinearLayout.LayoutParams(-1, dp(4)))
-        progressDetails = label("Tarama kapsamı ve ilerleme bilgisi burada gösterilir.", 7.2f, muted, false)
-            .apply { maxLines = 2 }
-        heroText.addView(space(2))
-        heroText.addView(progressDetails)
+        scanCard.addView(space(7))
+        scanCard.addView(progressBar, LinearLayout.LayoutParams(-1, dp(6)))
+        progressDetails = label(
+            "Tarama bitene kadar erişilemeyen veya atlanan içerikler temiz kabul edilmez.",
+            14f, muted, false
+        ).apply {
+            maxLines = 4
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        scanCard.addView(space(5))
+        scanCard.addView(progressDetails)
+
         cancelButton = Button(this).apply {
             text = "Taramayı durdur"
-            textSize = 8f
+            textSize = 15f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
             setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(145, 43, 50), 9)
+            background = rounded(Color.rgb(145, 43, 50), 12)
             visibility = View.GONE
             setOnClickListener {
                 ScanForegroundService.requestStop(this@MainActivity)
@@ -365,149 +413,180 @@ class MainActivity : Activity() {
                 status.text = "Tarama güvenli şekilde durduruluyor…"
             }
         }
-        heroText.addView(space(2))
-        heroText.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(29)))
-        heroCard.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
-        page.addView(heroCard, LinearLayout.LayoutParams(-1, -2))
-        page.addView(space(9))
+        scanCard.addView(space(6))
+        scanCard.addView(cancelButton, LinearLayout.LayoutParams(-1, dp(48)))
+        page.addView(scanCard, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(17))
 
-        fun featureCard(
-            symbol: String,
+        sectionTitle("Koruma durumu", "Her koruma özelliğinin gerçek çalışma durumu aşağıda gösterilir.")
+        val protectionCard = makeCard()
+
+        homeMessageStatusBadge = label(messageProtectionStatus(), 14f, mint, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(surface, 10, surfaceStroke)
+        }
+        val downloadIsRunning = DownloadProtectionService.isRunning(this)
+        homeDownloadStatusBadge = label(
+            if (downloadIsRunning) "Açık" else "Kapalı", 14f,
+            if (downloadIsRunning) mint else muted, true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(surface, 10, surfaceStroke)
+        }
+        val dnsIsRunning = LocalDnsFilterVpnService.isRunning(this)
+        homeDnsStatusBadge = label(
+            if (dnsIsRunning) "Açık" else "Kapalı", 14f,
+            if (dnsIsRunning) mint else muted, true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(surface, 10, surfaceStroke)
+        }
+
+        fun protectionRow(
             title: String,
-            description: String,
-            value: TextView? = null,
+            subtitle: String,
+            badge: TextView,
             action: () -> Unit
-        ): LinearLayout {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(9), dp(9), dp(9))
-                background = rounded(surface, 16, surfaceStroke)
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(9), 0, dp(9))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { action() }
             }
-            val heading = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val copy = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(title, 16f, white, true))
+                addView(space(3))
+                addView(label(subtitle, 14f, muted, false).apply {
+                    maxLines = 2
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                })
             }
-            heading.addView(label(symbol, 16f, white, true).apply {
-                gravity = Gravity.CENTER
-                background = rounded(if (lightTheme) Color.rgb(240, 241, 244) else Color.rgb(47, 47, 51), 10)
-            }, LinearLayout.LayoutParams(dp(32), dp(32)))
-            heading.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            heading.addView(label("›", 21f, muted, false))
-            card.addView(heading)
-            card.addView(space(6))
-            card.addView(label(title, 9.5f, white, true).apply { maxLines = 2 })
-            if (value != null) {
-                card.addView(space(2))
-                card.addView(value)
-            }
-            card.addView(space(3))
-            card.addView(label(description, 7.8f, muted, false).apply {
-                maxLines = 3
-                setLineSpacing(dp(1).toFloat(), 1f)
-            })
-            return card
+            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(spaceView(8))
+            row.addView(badge, LinearLayout.LayoutParams(-2, -2))
+            protectionCard.addView(row)
         }
 
-        matchValue = label("0", 20f, mint, true)
-        val antivirusCard = featureCard(
-            "✓", "Antivirüs Taraması", "tehdit bulundu · son tarama bilgisi", matchValue
-        ) { showFullScanReport() }
-        val browsingValue = label(
-            if (LocalDnsFilterVpnService.isRunning(this)) "Açık" else "Kapalı",
-            13f, mint, true
-        )
-        val browsingCard = featureCard(
-            "◎", "Güvenli Gezinme", "Yerel alan adı koruması", browsingValue
+        protectionRow(
+            "Mesaj ve SMS denetimi",
+            "Mesajı veya şüpheli içeriği kullanıcı isteğiyle incele.",
+            homeMessageStatusBadge
+        ) { promptMessageCheck() }
+        protectionCard.addView(View(this).apply { setBackgroundColor(surfaceStroke) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+        protectionRow(
+            "İndirme koruması",
+            "İndirilen dosyaların izlenme durumunu yönet.",
+            homeDownloadStatusBadge
+        ) {
+            toggleDownloadProtection()
+            window.decorView.postDelayed({ refreshProtectionBadges() }, 1000L)
+        }
+        protectionCard.addView(View(this).apply { setBackgroundColor(surfaceStroke) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+        protectionRow(
+            "Güvenli gezinme · DNS",
+            "Yerel alan adı korumasının durumunu yönet.",
+            homeDnsStatusBadge
         ) {
             toggleLocalDnsFilter()
-            window.decorView.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    browsingValue.text = if (LocalDnsFilterVpnService.isRunning(this)) "Açık" else "Kapalı"
-                }
-            }, 1100L)
+            window.decorView.postDelayed({ refreshProtectionBadges() }, 1200L)
         }
-        val wifiCard = featureCard(
-            "⌁", "Wi-Fi Taraması", "Bağlı ağın güvenlik denetimini çalıştır"
-        ) { inspectWifiSecurity() }
-        val findingsCard = featureCard(
-            "▱", "Tarama Bulguları", "Tehditler, inceleme gereken öğeler ve geçmiş"
-        ) { showFullScanReport() }
+        page.addView(protectionCard, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(17))
 
-        val firstRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        firstRow.addView(antivirusCard, LinearLayout.LayoutParams(0, dp(142), 1f))
-        firstRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
-        firstRow.addView(browsingCard, LinearLayout.LayoutParams(0, dp(142), 1f))
-        page.addView(firstRow)
-        page.addView(space(8))
-        val secondRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        secondRow.addView(wifiCard, LinearLayout.LayoutParams(0, dp(136), 1f))
-        secondRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
-        secondRow.addView(findingsCard, LinearLayout.LayoutParams(0, dp(136), 1f))
-        page.addView(secondRow)
-        page.addView(space(8))
+        sectionTitle("Kısayollar", "Sık kullanılan güvenlik araçlarına doğrudan ulaş.")
+        fun shortcutCard(title: String, subtitle: String, action: () -> Unit): LinearLayout {
+            val card = makeCard().apply {
+                setPadding(dp(14), dp(14), dp(12), dp(14))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+            card.addView(label(title, 17f, white, true).apply { maxLines = 2 })
+            card.addView(space(5))
+            card.addView(label(subtitle, 14f, muted, false).apply {
+                maxLines = 3
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+            card.addView(space(7))
+            card.addView(label("Aç  ›", 14f, mint, true))
+            return card
+        }
+        fun shortcutRow(left: View, right: View) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+            }
+            row.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
+            row.addView(spaceView(9))
+            row.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+            page.addView(row, LinearLayout.LayoutParams(-1, -2))
+            page.addView(space(9))
+        }
+        shortcutRow(
+            shortcutCard("Uygulama denetimi", "Yüklü uygulamaların paket, izin ve imza bilgileri.") {
+                runInstalledAppAudit()
+            },
+            shortcutCard("Wi-Fi güvenliği", "Bağlı ağın güvenlik ayarlarını incele.") {
+                inspectWifiSecurity()
+            }
+        )
+        shortcutRow(
+            shortcutCard("Bağlantı kontrolü", "Şüpheli bir URL veya alan adını denetle.") {
+                promptUrlCheck()
+            },
+            shortcutCard("YARA-X kuralları", "Kural durumunu ve kendi kendini sınama sonucunu gör.") {
+                runYaraSelfTest()
+            }
+        )
 
-        val reportCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), dp(9), dp(11), dp(9))
-            background = rounded(panel, 15, surfaceStroke)
+        sectionTitle("Son tarama raporu", "Kapsam ve sonuç ayrıntılarını açmak için rapora dokun.")
+        val reportCard = makeCard().apply {
+            isClickable = true
+            isFocusable = true
             setOnClickListener { showFullScanReport() }
         }
-        reportCard.addView(label("SON TARAMA RAPORU", 8.5f, mint, true))
-        reportCard.addView(space(4))
         details = label(
-            "Henüz tarama raporu yok. Tarama tamamlandığında kapsam ve bulgular burada gösterilir.",
-            8f, white, false
-        ).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
+            "Henüz tarama raporu yok. İlk taramadan sonra incelenen kapsam ve bulgular burada görünür.",
+            14f, white, false
+        ).apply {
+            maxLines = 5
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }
         reportCard.addView(details)
-        reportCard.addView(space(4))
-        val statsRow = LinearLayout(this).apply {
+        reportCard.addView(space(12))
+        val stats = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        totalValue = label("0 MB", 8f, muted, true)
-        filesValue = label("0 dosya", 8f, muted, true)
-        statsRow.addView(totalValue, LinearLayout.LayoutParams(0, -2, 1f))
-        statsRow.addView(filesValue, LinearLayout.LayoutParams(0, -2, 1f))
-        reportCard.addView(statsRow)
-        page.addView(reportCard)
-        page.addView(space(8))
-
-        val appearanceCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), dp(9), dp(11), dp(9))
-            background = rounded(panel, 15, surfaceStroke)
-        }
-        val appearanceHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        appearanceHeader.addView(label("◐", 18f, white, true), LinearLayout.LayoutParams(dp(30), -2))
-        val appearanceLabels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        appearanceLabels.addView(label("Görünüm", 9.5f, white, true))
-        appearanceLabels.addView(label("Çeri'nin görünümünü seçin.", 7.8f, muted, false))
-        appearanceHeader.addView(appearanceLabels, LinearLayout.LayoutParams(0, -2, 1f))
-        appearanceCard.addView(appearanceHeader)
-        appearanceCard.addView(space(6))
-        val themeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(if (lightTheme) Color.rgb(241, 242, 245) else Color.rgb(37, 37, 40), 12)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-        }
-        listOf("light" to "☼  Beyaz", "dark" to "☾  Siyah", "system" to "◐  Sistem").forEach { option ->
-            val selected = currentThemeMode() == option.first
-            val item = label(option.second, 8f, if (selected) Color.WHITE else muted, selected).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(2), dp(8), dp(2), dp(8))
-                background = rounded(if (selected) mint else Color.TRANSPARENT, 9)
-                setOnClickListener { setThemeMode(option.first) }
+        fun statColumn(caption: String, value: TextView): LinearLayout {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(caption, 13f, muted, true))
+                addView(space(4))
+                addView(value)
             }
-            themeRow.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+            return column
         }
-        appearanceCard.addView(themeRow)
-        page.addView(appearanceCard)
+        totalValue = label("—", 18f, white, true)
+        filesValue = label("—", 18f, white, true)
+        matchValue = label("—", 18f, mint, true)
+        stats.addView(statColumn("Okunan veri", totalValue), LinearLayout.LayoutParams(0, -2, 1f))
+        stats.addView(statColumn("İncelenen dosya", filesValue), LinearLayout.LayoutParams(0, -2, 1f))
+        stats.addView(statColumn("Eşleşme", matchValue), LinearLayout.LayoutParams(0, -2, 1f))
+        reportCard.addView(stats)
+        reportCard.addView(space(9))
+        reportCard.addView(label("Tam raporu aç  ›", 14f, mint, true))
+        page.addView(reportCard, LinearLayout.LayoutParams(-1, -2))
 
         val scroll = ScrollView(this).apply {
             isFillViewport = false
@@ -518,27 +597,44 @@ class MainActivity : Activity() {
 
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(4), dp(3), dp(4))
-            background = rounded(panel, 13, surfaceStroke)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(panel, 15, surfaceStroke)
         }
-        fun navItem(symbol: String, title: String, selected: Boolean, action: () -> Unit): TextView =
-            label("$symbol\n$title", 8f, if (selected) mint else muted, selected).apply {
+        fun navItem(title: String, action: () -> Unit): TextView =
+            label(title, 13.5f, muted, true).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(2), dp(2), dp(2), dp(2))
+                maxLines = 2
+                setPadding(dp(3), dp(8), dp(3), dp(8))
+                isClickable = true
+                isFocusable = true
                 setOnClickListener { action() }
             }
-        bottomNav.addView(navItem("⌂", "Ana Sayfa", true) { scroll.smoothScrollTo(0, 0) },
-            LinearLayout.LayoutParams(0, dp(47), 1f))
-        bottomNav.addView(navItem("♧", "Bildirimler", false) { showFullScanReport() },
-            LinearLayout.LayoutParams(0, dp(47), 1f))
-        bottomNav.addView(navItem("⚙", "Ayarlar", false) { showSettingsDialog() },
-            LinearLayout.LayoutParams(0, dp(47), 1f))
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(51)))
+        bottomNav.addView(navItem("Ana sayfa") { scroll.smoothScrollTo(0, 0) },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
+        bottomNav.addView(navItem("Bulgular") { showFullScanReport() },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
+        bottomNav.addView(navItem("Koruma") {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Çeri koruma durumu")
+                .setMessage(
+                    "Mesaj ve SMS: " + messageProtectionStatus() + "\n\n" +
+                        "İndirme koruması: " +
+                        (if (DownloadProtectionService.isRunning(this@MainActivity)) "Açık" else "Kapalı") + "\n\n" +
+                        "Güvenli gezinme · DNS: " +
+                        (if (LocalDnsFilterVpnService.isRunning(this@MainActivity)) "Açık" else "Kapalı") + "\n\n" +
+                        "YARA-X bulguları tek başına kesin tehdit kararı değildir. Kesin tehdit için tam SHA-256 eşleşmesi gerekir."
+                )
+                .setPositiveButton("Ayarları aç") { _, _ -> showSettingsDialog() }
+                .setNegativeButton("Kapat", null)
+                .show()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        bottomNav.addView(navItem("Ayarlar") { showSettingsDialog() },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(62)))
 
-        // Keep all advanced controls initialized and available from Settings.
-        buildSettingsContent()
         setContentView(root)
+        refreshProtectionBadges()
     }
 
     private fun buildSettingsContent(): View {
@@ -547,7 +643,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(5), dp(10), dp(8))
             setBackgroundColor(bg)
         }
-        content.addView(label("GÖRÜNÜM", 9f, mint, true))
+        content.addView(label("GÖRÜNÜM", 14f, mint, true))
         val themeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = rounded(if (lightTheme) Color.rgb(241, 242, 245) else Color.rgb(37, 37, 40), 11)
@@ -555,7 +651,7 @@ class MainActivity : Activity() {
         }
         listOf("light" to "☼ Beyaz", "dark" to "☾ Siyah", "system" to "◐ Sistem").forEach { option ->
             val selected = currentThemeMode() == option.first
-            val item = label(option.second, 8f, if (selected) Color.WHITE else muted, selected).apply {
+            val item = label(option.second, 14f, if (selected) Color.WHITE else muted, selected).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(2), dp(8), dp(2), dp(8))
                 background = rounded(if (selected) mint else Color.TRANSPARENT, 9)
@@ -565,7 +661,7 @@ class MainActivity : Activity() {
         }
         content.addView(themeRow, LinearLayout.LayoutParams(-1, -2))
         content.addView(space(7))
-        content.addView(label("ARAÇLAR", 8.5f, mint, true))
+        content.addView(label("ARAÇLAR", 14f, mint, true))
         content.addView(space(3))
 
         val actions: List<Pair<String, () -> Unit>> = listOf(
@@ -597,7 +693,7 @@ class MainActivity : Activity() {
             chunk.forEach { (title, action) ->
                 val button = Button(this).apply {
                     text = title
-                    textSize = 8.5f
+                    textSize = 14f
                     isAllCaps = false
                     minHeight = 0
                     minimumHeight = 0
@@ -609,34 +705,34 @@ class MainActivity : Activity() {
                 }
                 row.addView(
                     button,
-                    LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                    LinearLayout.LayoutParams(0, dp(46), 1f).apply {
                         setMargins(dp(2), dp(2), dp(2), dp(2))
                     }
                 )
             }
             repeat(3 - chunk.size) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, dp(34), 1f))
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(46), 1f))
             }
             content.addView(row)
         }
         content.addView(space(5))
 
-        content.addView(label("GÖREV MERKEZİ", 8.5f, mint, true))
+        content.addView(label("GÖREV MERKEZİ", 14f, mint, true))
         content.addView(space(3))
         taskCommandInput = EditText(this).apply {
             hint = "Örn. Telefonumu derinlemesine tara"
             setHintTextColor(Color.rgb(111, 135, 159))
             setTextColor(white)
-            textSize = 11f
+            textSize = 16f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine(true)
             setPadding(dp(9), dp(5), dp(9), dp(5))
             background = rounded(Color.rgb(9, 18, 31), 9, Color.rgb(54, 75, 99))
         }
-        content.addView(taskCommandInput, LinearLayout.LayoutParams(-1, dp(36)))
+        content.addView(taskCommandInput, LinearLayout.LayoutParams(-1, dp(48)))
         val runTaskButton = Button(this).apply {
             text = "GÖREVİ ÇALIŞTIR"
-            textSize = 8.5f
+            textSize = 14f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
@@ -644,26 +740,26 @@ class MainActivity : Activity() {
             background = rounded(mint, 9)
             setOnClickListener { executeTaskCommand(taskCommandInput.text?.toString().orEmpty()) }
         }
-        content.addView(runTaskButton, LinearLayout.LayoutParams(-1, dp(30)))
+        content.addView(runTaskButton, LinearLayout.LayoutParams(-1, dp(46)))
         content.addView(space(5))
 
         val bilgeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        bilgeRow.addView(label("B", 11f, Color.rgb(137, 198, 255), true).apply {
+        bilgeRow.addView(label("B", 16f, Color.rgb(137, 198, 255), true).apply {
             gravity = Gravity.CENTER
             background = rounded(Color.rgb(31, 55, 80), 8)
         }, LinearLayout.LayoutParams(dp(25), dp(25)))
         bilgeStatusText = label(
             if (BilgeModelStore.modelExists(this)) "Bilge kurulu · kapalı"
             else "Bilge modeli kurulu değil",
-            8f, muted, false
+            14f, muted, false
         ).apply { setPadding(dp(6), 0, dp(4), 0); maxLines = 2 }
         bilgeRow.addView(bilgeStatusText, LinearLayout.LayoutParams(0, -2, 1f))
         bilgeModelButton = Button(this).apply {
             text = if (BilgeModelStore.modelExists(this@MainActivity)) "MODELİ AÇ" else "MODELİ İNDİR"
-            textSize = 8f
+            textSize = 14f
             isAllCaps = false
             minHeight = 0
             minimumHeight = 0
@@ -676,7 +772,7 @@ class MainActivity : Activity() {
         content.addView(bilgeRow)
         content.addView(label(
             "Built with Bilge — https://bilge.gov.tr/license",
-            8f, mint, true
+            14f, mint, true
         ).apply {
             setPadding(dp(31), dp(3), 0, 0)
             paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
@@ -691,7 +787,7 @@ class MainActivity : Activity() {
 
         databaseStatusText = label(
             ThreatHashStore.describe(filesDir) + " · " + DomainBlocklist.describe(this),
-            7.5f, muted, false
+            13.5f, muted, false
         ).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -710,14 +806,14 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        messageStatusBadge = label(messageProtectionStatus(), 7f, muted, false)
+        messageStatusBadge = label(messageProtectionStatus(), 13.5f, muted, false)
         downloadStatusBadge = label(
             if (DownloadProtectionService.isRunning(this)) "İNDİRME AÇIK" else "İNDİRME KAPALI",
-            7f, muted, false
+            13.5f, muted, false
         )
         dnsStatusBadge = label(
             if (LocalDnsFilterVpnService.isRunning(this)) "DNS AÇIK" else "DNS KAPALI",
-            7f, muted, false
+            13.5f, muted, false
         )
         badges.addView(messageStatusBadge, LinearLayout.LayoutParams(0, -2, 1f))
         badges.addView(downloadStatusBadge, LinearLayout.LayoutParams(0, -2, 1f))
@@ -738,8 +834,8 @@ class MainActivity : Activity() {
         val reportText = TextView(this).apply {
             text = details.text
             setTextColor(Color.rgb(224, 235, 245))
-            textSize = 11f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            textSize = 14f
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             setTextIsSelectable(true)
             setLineSpacing(dp(2).toFloat(), 1f)
         }
@@ -844,6 +940,19 @@ class MainActivity : Activity() {
     }
 
     private fun refreshProtectionBadges() {
+        if (::homeMessageStatusBadge.isInitialized) {
+            homeMessageStatusBadge.text = messageProtectionStatus()
+        }
+        if (::homeDownloadStatusBadge.isInitialized) {
+            val running = DownloadProtectionService.isRunning(this)
+            homeDownloadStatusBadge.text = if (running) "Açık" else "Kapalı"
+            homeDownloadStatusBadge.setTextColor(if (running) mint else muted)
+        }
+        if (::homeDnsStatusBadge.isInitialized) {
+            val running = LocalDnsFilterVpnService.isRunning(this)
+            homeDnsStatusBadge.text = if (running) "Açık" else "Kapalı"
+            homeDnsStatusBadge.setTextColor(if (running) mint else muted)
+        }
         if (::messageStatusBadge.isInitialized) {
             messageStatusBadge.text = messageProtectionStatus()
         }
