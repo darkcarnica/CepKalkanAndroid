@@ -43,7 +43,7 @@ try {
     }
     $deploySelected = $true
 
-    Write-Host "Sekiz bilgi dosyasi Staging knowledge/ klasorune yukleniyor..."
+    Write-Host "Dokuz bilgi dosyasi Staging knowledge/ klasorune yukleniyor..."
     & hf upload $repoId $localKnowledge "knowledge" --repo-type space --commit-message "Index all verified Ceri Bilge knowledge documents"
     if ($LASTEXITCODE -ne 0) {
         throw "Hugging Face Staging bilgi dosyasi yuklemesi basarisiz oldu."
