@@ -294,6 +294,28 @@ class DeviceScanSummaryCoverageTest {
     }
 
     @Test
+    fun unreadableRarEntryKeepsArchivePathAndUnverifiedRemainderInPartialReport() {
+        val result = summary(
+            yaraScanErrors = 1,
+            yaraCoverageIncompleteCount = 1,
+            coverageDiagnostics = listOf(
+                "YARA-X TARAMA HATASI: Сборка павильона(1).rar " +
+                    "(/storage/43D9-1D04/Tezcan 1/Сборка павильона(1).rar) | Hata: " +
+                    "RAR girdisi okunamadı (Сборка павильона\\5.jpg); " +
+                    "sonraki girdiler doğrulanamadı. Bu dosya için YARA sonucu doğrulanamadı."
+            )
+        )
+
+        val report = result.report()
+        assertTrue(result.isPartial)
+        assertTrue(report.contains("/storage/43D9-1D04/Tezcan 1/Сборка павильона(1).rar"))
+        assertTrue(report.contains("RAR girdisi okunamadı (Сборка павильона\\5.jpg)"))
+        assertTrue(report.contains("sonraki girdiler doğrulanamadı"))
+        assertTrue(report.contains("KAPSAM SINIRLI"))
+        assertFalse(report.contains("Doğrulanmış zararlı SHA-256 eşleşmesi bulunmadı."))
+    }
+
+    @Test
     fun directoryAndSymbolicLinkDiagnosticsRemainDistinctAndExplainRejectedTargets() {
         val report = summary(
             readErrors = 2,
