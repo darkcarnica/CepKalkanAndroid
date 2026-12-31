@@ -1,0 +1,67 @@
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -15,7 +15,8 @@
+ #include <condition_variable>
+ #include <cstdio>
+ #include <cstdlib>
+-#include <cstring>
++#include <cstring>
++#include <cstdint>
+ #include <fstream>
+ #include <mutex>
+ #include <sstream>
+@@ -882,8 +882,9 @@
+         size_t ram_free;
+         size_t ram_total;
+         ggml_backend_dev_memory(ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), &ram_free, &ram_total);
+-        const size_t margin = 4ull*1024*1024*1024;
+-        size_t budget       = ram_total/2 > margin ? ram_total/2 - margin : 0;
++        constexpr uint64_t margin = 4ull*1024*1024*1024;
++        const uint64_t half_ram = static_cast<uint64_t>(ram_total) / 2;
++        const size_t budget = static_cast<size_t>(half_ram > margin ? half_ram - margin : 0);
+ #ifdef _WIN32
+         size_t n_dev = 0;
+         for (const auto & d : model.devices) {
+
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1188,8 +1188,8 @@
+     }
+ 
+     // do not lazy-read small tensors, it has significant overhead and is not worth it
+-    constexpr size_t auto_min_size = 4ull * 1024 * 1024 * 1024;
+-    if (mode != LLAMA_LAZY_MODE_ON && ggml_nbytes(t) <= auto_min_size) {
++    constexpr uint64_t auto_min_size = 4ull * 1024 * 1024 * 1024;
++    if (mode != LLAMA_LAZY_MODE_ON && static_cast<uint64_t>(ggml_nbytes(t)) <= auto_min_size) {
+         return false;
+     }
+ 
+
+diff --git a/src/llama-quant.cpp b/src/llama-quant.cpp
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -12,7 +12,8 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <exception>
+-#include <fstream>
++#include <fstream>
++#include <limits>
+ #include <mutex>
+ #include <numeric>
+ #include <optional>
+@@ -50,7 +51,10 @@
+ };
+ 
+ // max amount of tensor data kept in memory while quantizing a single tensor
+-static const size_t LLAMA_QUANT_MAX_BUF_SIZE = 8ull*1024*1024*1024;
++static constexpr size_t LLAMA_QUANT_MAX_BUF_SIZE =
++    sizeof(size_t) >= sizeof(uint64_t)
++        ? static_cast<size_t>(8ull*1024*1024*1024)
++        : std::numeric_limits<size_t>::max();
+ 
+ static void zeros(std::ofstream & file, const size_t n) {
+     constexpr char zero = 0;
+

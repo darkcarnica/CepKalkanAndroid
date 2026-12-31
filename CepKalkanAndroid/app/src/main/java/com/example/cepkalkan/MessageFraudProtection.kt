@@ -1,15 +1,5 @@
 package com.example.cepkalkan
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.ComponentName
-import android.content.Context
-import android.os.Build
-import android.provider.Settings
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
-
 internal data class MessageFraudAssessment(val score: Int, val reasons: List<String>) {
     val suspicious: Boolean get() = score >= 3
 }

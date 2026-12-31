@@ -36,6 +36,17 @@ internal object ScanPolicy {
         mode == DeviceScanMode.DEEP ||
             extension.lowercase(java.util.Locale.ROOT) in quickHashExtensions
 
+    /**
+     * Reuse a complete hash in either scan mode only for at most 24 hours.
+     * With 12-hour deep scans this forces a full re-hash at least every other run.
+     */
+    const val HASH_CACHE_REVALIDATION_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    fun isHashCacheEntryFresh(verifiedAtMillis: Long, nowMillis: Long): Boolean =
+        verifiedAtMillis > 0L &&
+            nowMillis >= verifiedAtMillis &&
+            nowMillis - verifiedAtMillis < HASH_CACHE_REVALIDATION_INTERVAL_MS
+
     fun requiresFullHashFromHeader(bytes: ByteArray, count: Int = bytes.size): Boolean {
         if (count >= 4 &&
             bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
@@ -59,8 +70,8 @@ internal object ScanPolicy {
     }
 }
 
-/** Alert for confirmed hash matches and meaningful YARA/APK review findings, not mere file extensions. */
+/** Consumer alerts are reserved for exact hash matches in the validated threat set. */
 internal object ScanNotificationPolicy {
-    fun shouldNotify(knownHashMatches: Int, suspiciousApks: Int, yaraMatches: Int): Boolean =
-        knownHashMatches > 0 || suspiciousApks > 0 || yaraMatches > 0
+    fun shouldNotify(knownHashMatches: Int, suspiciousApks: Int = 0, yaraMatches: Int = 0): Boolean =
+        knownHashMatches > 0
 }

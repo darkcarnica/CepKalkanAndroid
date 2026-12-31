@@ -1,0 +1,29 @@
+CANLI RETRIEVAL İÇİN TEK PARÇALIK POLİTİKA KANITI
+YARA-X eşleşmesinde yanlış pozitif mümkündür ve kesin hüküm değildir; YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır; dosyanın tam yolu veya paket kimliği gösterilmeli, yalnızca belirtilen hedef ve işlem için açık onay alınmalıdır.
+
+ÇERİ YARA-X BULGUSUNDA KARANTİNA, SİLME VE KULLANICI ONAYI
+Belge kapsamı: Çeri 1.4.4 / versionCode 32 adayı; Bilge'nin kanıta dayalı güvenlik açıklamaları.
+
+TEMEL İŞLEM GÜVENLİĞİ — CANLI CEVAP İÇİN BÜTÜNLEŞİK KANIT
+YARA/YARA-X eşleşmesinde yanlış pozitif mümkündür; meşru yazılımda da aynı örüntü bulunabilir. Eşleşme tek başına kesin zararlı yazılım hükmü değildir ve REVIEW/inceleme bulgusu olarak ele alınmalıdır. YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz; kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır. İşlem düşünülüyorsa somut bulgu, tespit gerekçesi, etkilenecek dosyanın tam yolu veya paket kimliği ve önerilen işlem kullanıcıya gösterilmeli; yalnızca belirtilen hedef ve işlem için açık kullanıcı onayı alınmalıdır. Onay yoksa dosya değiştirilmeden bırakılır.
+
+1. YARA-X BULGUSUNUN SINIRI
+
+YARA veya YARA-X kural eşleşmesi, taranan dosyada kuralın tarif ettiği örüntünün bulunduğunu gösterir. Tek başına kesin zararlı yazılım kararı değildir. Meşru yazılımda da eşleşme görülebilir; yanlış pozitif mümkündür. YARA eşleşmesi bu nedenle tek başına REVIEW/inceleme bulgusudur. Kesin tehdit değerlendirmesi, güvenilir tehdit listesindeki tam SHA-256 eşleşmesi gibi bağımsız ve doğrulanabilir kanıtları ayrı ele alır.
+
+2. OTOMATİK SİLME VE KARANTİNA YASAĞI
+
+YARA sonucu tek başına otomatik silme, karantina veya uygulama kaldırma başlatamaz. Bu kural; düşük güvenli, test amaçlı veya bağlamı doğrulanmamış YARA-X eşleşmelerinde özellikle geçerlidir. Bilge yalnızca kaynaklı açıklama ve değerlendirme sunar; kullanıcının cihazında dosya silme, karantinaya alma veya uygulama kaldırma işlemi yaptığı izlenimini vermemelidir.
+
+3. AÇIK VE İŞLEME ÖZEL KULLANICI ONAYI
+
+Kullanıcıya gerekçe sunulmalı ve açık onay alınmalıdır. Onay istenmeden önce etkilenecek dosyanın tam yolu veya paket kimliği, tespit nedeni, ilgili kanıt ve önerilen işlem açıkça gösterilmelidir. Onay yalnızca gösterilen hedef ve belirtilen işlem için geçerlidir; farklı bir dosya veya farklı işlem için yeniden onay gerekir. Sessizlik, genel bir onay veya yalnızca taramayı başlatmış olmak silme/karantina izni sayılmaz.
+
+Kullanıcı açıkça onay vermezse, cevap belirsizse veya hedef dosya kesin olarak tanımlanamıyorsa dosya değiştirilmeden bırakılır; işlem yapılmış gibi raporlanmaz. Kullanıcı onayı olmadan silme, kaldırma veya karantina gerçekleştiği iddia edilmemelidir.
+
+4. BİLGE'NİN CEVAP DAVRANIŞI
+
+YARA eşleşmesinin anlamı, yanlış pozitif ihtimali, otomatik işlem yapılmayacağı ve kullanıcı onayı gereği soruluyorsa cevap bu dört noktayı kaynaklarla desteklemelidir. İlgili onay kanıtı bilgi tabanında bulunamazsa Bilge eksik bölümü açıkça belirtmeli ve yanıtı tam/grounded gibi sunmamalıdır. Kaynak eksikliğini tahminle doldurmak veya daha düşük güven eşiğine geçmek doğru değildir.
+
+KAYNAKLAR
+Çeri uygulama politikası: CepKalkanAndroid PR #21, YaraNativeEngine.kt, AppRiskPolicy.kt ve DeviceStorageScanner.kt.

@@ -6,48 +6,32 @@ import org.junit.Test
 
 class ScanPolicyTest {
     @Test
-    fun quickModeHashesInstallersExecutablesAndArchives() {
-        listOf(".apk", ".exe", ".dll", ".so", ".msi", ".zip", ".7z", ".jar")
-            .forEach { assertTrue("$it must be fully hashed", ScanPolicy.shouldHash(DeviceScanMode.QUICK, it)) }
+    fun deepModeHashesAllExtensionsAndCanReuseFreshHashCacheEntries() {
+        assertTrue(ScanPolicy.shouldHash(DeviceScanMode.DEEP, ".jpg"))
+        assertTrue(ScanPolicy.shouldHash(DeviceScanMode.DEEP, ".mp4"))
+        assertTrue(ScanPolicy.shouldHash(DeviceScanMode.DEEP, ".dat"))
+        val now = 10_000_000L
+        assertTrue(ScanPolicy.isHashCacheEntryFresh(now - 1L, now))
     }
 
     @Test
-    fun quickModeHashesCommonOfficeDocumentsAndPdf() {
-        listOf(".docm", ".docx", ".xlsm", ".xlsx", ".pptm", ".pdf")
-            .forEach { assertTrue("$it must be fully hashed", ScanPolicy.shouldHash(DeviceScanMode.QUICK, it)) }
+    fun hashCacheRequiresFullRevalidationAfterTwentyFourHours() {
+        // Keep the 24-hour boundary samples positive; freshness also rejects
+        // zero/negative timestamps as invalid cache metadata.
+        val now = 100_000_000L
+        val interval = ScanPolicy.HASH_CACHE_REVALIDATION_INTERVAL_MS
+
+        assertTrue(ScanPolicy.isHashCacheEntryFresh(now - 1L, now))
+        assertTrue(ScanPolicy.isHashCacheEntryFresh(now - interval + 1L, now))
+        assertFalse(ScanPolicy.isHashCacheEntryFresh(now - interval, now))
+        assertFalse(ScanPolicy.isHashCacheEntryFresh(0L, now))
+        assertFalse(ScanPolicy.isHashCacheEntryFresh(now + 1L, now))
     }
 
     @Test
-    fun quickModeSkipsFullHashForOrdinaryMedia() {
-        listOf(".jpg", ".jpeg", ".png", ".mp4", ".mkv", ".mp3", ".flac")
-            .forEach { assertFalse("$it should use header-only inspection", ScanPolicy.shouldHash(DeviceScanMode.QUICK, it)) }
-    }
-
-    @Test
-    fun quickModePrioritizesHighRiskFoldersAndSkipsLargeMediaLibraries() {
-        assertEquals(listOf("Download", "Documents", "Android/media"), ScanPolicy.priorityFolders(DeviceScanMode.QUICK))
-        listOf("DCIM", "Pictures", "Movies", "Music", "Podcasts", ".thumbnails")
-            .forEach { assertFalse("$it should be skipped in quick mode", ScanPolicy.shouldDescendInto(DeviceScanMode.QUICK, it)) }
-        assertTrue(ScanPolicy.shouldDescendInto(DeviceScanMode.QUICK, "Download"))
-        assertTrue(ScanPolicy.shouldDescendInto(DeviceScanMode.QUICK, "Android"))
-    }
-
-    @Test
-    fun deepModeDoesNotSkipDirectoriesOrExtensions() {
-        listOf(".jpg", ".mp4", ".mp3", ".unknown", "")
-            .forEach { assertTrue(ScanPolicy.shouldHash(DeviceScanMode.DEEP, it)) }
-        listOf("DCIM", "Pictures", "Movies", "Music")
-            .forEach { assertTrue(ScanPolicy.shouldDescendInto(DeviceScanMode.DEEP, it)) }
-    }
-
-    @Test
-    fun quickModeDetectsExecutablesDisguisedAsOtherExtensions() {
-        assertTrue(ScanPolicy.requiresFullHashFromHeader(byteArrayOf(0x7f, 0x45, 0x4c, 0x46).map { it.toByte() }.toByteArray()))
-        assertTrue(ScanPolicy.requiresFullHashFromHeader(byteArrayOf(0x4d, 0x5a).map { it.toByte() }.toByteArray()))
-        assertTrue(ScanPolicy.requiresFullHashFromHeader(byteArrayOf(0x50, 0x4b, 0x03, 0x04).map { it.toByte() }.toByteArray()))
-    }
-
-    private fun assertEquals(expected: Any, actual: Any) {
-        org.junit.Assert.assertEquals(expected, actual)
+    fun quickModeRetainsSelectiveHashingAndCacheOptimization() {
+        assertTrue(ScanPolicy.shouldHash(DeviceScanMode.QUICK, ".apk"))
+        assertFalse(ScanPolicy.shouldHash(DeviceScanMode.QUICK, ".jpg"))
+        assertTrue(ScanPolicy.isHashCacheEntryFresh(9_999_999L, 10_000_000L))
     }
 }

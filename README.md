@@ -1,6 +1,14 @@
 # Çeri Android
 
-**Çeri 1.4.1** is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37.
+Çeri is an Android security and file-inspection application for Android 7.0+ (API 24+), built with JDK 17 and Android SDK 37. The active release candidate is maintained on the 1.4.4 / versionCode 32 line; publication remains gated on CI, security-feed and physical-device validation.
+
+## Bilge model attribution and license
+
+Any use or distribution of the Bilge model or a model derived from it must display the required attribution and a link to the license. Use the official wording:
+
+**Built with Bilge — https://bilge.gov.tr/license**
+
+The accepted Turkish equivalent is **Bilge ile geliştirilmiştir**. Do not imply TÜBİTAK/BİLGEM endorsement, certification or sponsorship.
 
 ## Privacy disclosures
 
@@ -22,12 +30,17 @@ Before enabling shared-folder monitoring or the local DNS filter, Çeri explains
 - **Bilge task routing:** Turkish commands are mapped to a fixed allow-list of existing Çeri actions. Optional on-device embedding classification can resolve supported ambiguous commands; Bilge does not generate chat, arbitrary code or unrestricted actions.
 - **Bilge cloud knowledge retrieval:** the optional Bilgi Tabanı screen retrieves and ranks source passages from the HTTPS cloud API. It does not chat or make malware verdicts. The client API key is entered by the user and encrypted with Android Keystore; it is not bundled into the APK.
 - **Scan telemetry:** reports throughput, CPU use, process PSS, selected worker count and buffer size. Worker count is recalculated during scanning every three seconds from available CPU cores, current available/total RAM, Android low-memory state, thermal status and power-saver state. The per-worker read buffer is sized at scan start; CPU frequency is not controlled by the app. Android safety signals take priority over maximum utilization.
+- **Low-resource scan profile:** Android low-RAM devices or devices reporting up to 3 GiB total RAM use one background-priority hashing/YARA worker and a 4 MiB read buffer. YARA-X scans candidates up to 64 MiB; larger candidates still receive SHA-256 and known-hash checks, and the skipped YARA coverage is reported rather than treated as clean. This reduces scanner resource pressure but does not replace physical thermal, battery and stability testing.
 - **Hash cache:** SQLite stores verified file hashes keyed by path and file metadata so unchanged files can avoid repeated full reads.
 - **Background checks:** periodic work is scheduled through Android WorkManager; the operating system may defer or stop background work.
 
+## Scan scheduling and screen-off behavior
+
+Opening Çeri does not automatically launch a scan. When the user enables scheduled scanning, a quick check is queued on an approximately 12-hour WorkManager cadence; Android may defer scheduled work. A full deep scan is user-started in Çeri's dedicated special-use foreground service. This separation is intentional: Android 15+ limits background data-sync foreground services to six hours in a 24-hour period, while the VIA M4 deep scan has exceeded eight hours. User-started deep scans use a bounded partial wake lock so the CPU can continue while the screen is off; scheduled quick checks use a shorter bounded lock. Neither lock keeps the display awake or overrides thermal, battery, memory, operating-system or storage-permission limits.
+
 ## Threat data and detection limits
 
-Çeri combines a user-imported SHA-256 list with a separately stored online feed. The online feed is third-party threat intelligence, not an independently certified or exhaustive malware database. Feed availability, freshness and quality depend on its publisher. A failed update must not erase the last valid local database.
+Çeri combines a user-imported SHA-256 list with a separately stored online feed. The currently configured online source is a **generic hash IOC feed**, not an independently validated Android-APK-only malware hash feed; it must not be described as Android malware coverage. It is third-party threat intelligence, not an independently certified or exhaustive malware database. Feed availability, freshness and quality depend on its publisher. A failed, stale or malformed update must not erase the last valid local database. A dedicated Android APK sample feed requires source-specific validation and server-side credentials; no API key is embedded in the APK.
 
 The bundled YARA-X set currently contains 16 static Android capability-correlation rules plus one harmless engine self-test rule. These rules are not a broad malware-family signature library and are not independently lab-validated. The online hash/domain feeds do not currently deliver YARA rule updates: bundled rules change with an app release, while user-imported rules are validated locally before being stored. This avoids silently executing unverified remote rule content. Static capability matches do not constitute runtime behavior analysis. Legitimate apps can use the same capabilities, so a match asks for review rather than proving malicious behavior. A clean result does not guarantee that a file is safe. New, packed, modified or unlisted malware may evade static rules and known-hash matching.
 

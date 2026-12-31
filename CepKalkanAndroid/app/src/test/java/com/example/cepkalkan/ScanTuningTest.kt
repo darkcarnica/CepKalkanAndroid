@@ -10,7 +10,10 @@ class ScanTuningTest {
 
     @Test
     fun usesAllCoresWhenMemoryAllows() {
-        assertEquals(4, ScanTuning.workerCount(4, 2 * gib, 1024 * mib))
+        // 2-GiB class devices are intentionally conservative even with free RAM.
+        assertEquals(1, ScanTuning.workerCount(4, 2 * gib, 1024 * mib))
+        // 4-GiB devices retain adaptive multi-core operation.
+        assertEquals(4, ScanTuning.workerCount(4, 4 * gib, 1024 * mib))
         // The target eight-core, 8-GiB class device should use all cores when
         // at least 384 MiB is available (48 MiB reserved per worker).
         assertEquals(8, ScanTuning.workerCount(8, 8 * gib, 512 * mib))
@@ -35,6 +38,21 @@ class ScanTuningTest {
         assertEquals(1, ScanTuning.workerCount(1, 2 * gib, gib))
         assertEquals(1, ScanTuning.workerCount(8, 8 * gib, 127 * mib))
         assertEquals(2, ScanTuning.workerCount(8, 8 * gib, 128 * mib))
+    }
+
+    @Test
+    fun lowRamPhonesUseOneWorkerEvenWhenFreeMemoryIsHigh() {
+        assertTrue(ScanTuning.isLowResourceDevice(2 * gib))
+        assertTrue(ScanTuning.isLowResourceDevice(3 * gib))
+        assertTrue(ScanTuning.isLowResourceDevice(4 * gib, lowRamDevice = true))
+        assertEquals(1, ScanTuning.workerCount(4, 2 * gib, 1536 * mib))
+        assertEquals(1, ScanTuning.workerCount(4, 3 * gib, 2 * gib))
+        assertEquals(1, ScanTuning.workerCount(4, 4 * gib, 2 * gib, lowRamDevice = true))
+    }
+
+    @Test
+    fun lowRamPhonesUseSmallReusableHashBuffer() {
+        assertEquals(4 * mib.toInt(), ScanTuning.hashBufferSizeBytes(1024 * mib, 1, lowResourceDevice = true))
     }
 
     @Test

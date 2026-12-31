@@ -18,8 +18,8 @@ android {
         // API 24 keeps Android 7 support and includes the requested Android 8 (API 26) through Android 17 (API 37).
         minSdk = 24
         targetSdk = 37
-        versionCode = 31
-        versionName = "1.4.3"
+        versionCode = 32
+        versionName = "1.4.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Match the ABIs already built by YARA-X. Unsupported devices keep the Kotlin command fallback.
@@ -75,6 +75,11 @@ android {
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation(project(":yarax_android"))
+    // Archive inspection: Java RAR reader plus Apache Commons Compress 7z support.
+    implementation("com.github.junrar:junrar:8.1.2")
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("org.tukaani:xz:1.13")
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

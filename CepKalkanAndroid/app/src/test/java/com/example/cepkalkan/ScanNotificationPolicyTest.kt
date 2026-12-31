@@ -6,18 +6,10 @@ import org.junit.Test
 
 class ScanNotificationPolicyTest {
     @Test
-    fun noAlertForOrdinaryExtensionReviewAlone() {
-        assertFalse(ScanNotificationPolicy.shouldNotify(0, 0, 0))
-    }
-
-    @Test
-    fun alertForKnownHashMatch() {
-        assertTrue(ScanNotificationPolicy.shouldNotify(1, 0, 0))
-    }
-
-    @Test
-    fun alertForSuspiciousApkOrYaraMatchWithoutKnownHash() {
-        assertTrue(ScanNotificationPolicy.shouldNotify(0, 1, 0))
-        assertTrue(ScanNotificationPolicy.shouldNotify(0, 0, 1))
+    fun onlyConfirmedHashMatchesTriggerConsumerThreatNotifications() {
+        assertTrue(ScanNotificationPolicy.shouldNotify(1, suspiciousApks = 0, yaraMatches = 0))
+        assertFalse(ScanNotificationPolicy.shouldNotify(0, suspiciousApks = 1, yaraMatches = 0))
+        assertFalse(ScanNotificationPolicy.shouldNotify(0, suspiciousApks = 0, yaraMatches = 16))
+        assertFalse(ScanNotificationPolicy.shouldNotify(0, suspiciousApks = 3, yaraMatches = 16))
     }
 }

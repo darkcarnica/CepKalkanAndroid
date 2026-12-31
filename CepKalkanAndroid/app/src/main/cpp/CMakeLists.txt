@@ -43,6 +43,40 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(llama_cpp)
 
+# The pinned upstream revision stores 4/8 GiB limits in size_t. Those
+# constants overflow to zero on armeabi-v7a (32-bit). Apply our small,
+# reviewed compatibility patch to preserve the intended 64-bit thresholds
+# and clamp the quantization buffer to the largest representable size_t.
+set(CERI_LLAMA_COMPAT_PATCH "${CMAKE_CURRENT_LIST_DIR}/llama-32bit-size_t.patch")
+execute_process(
+    COMMAND git apply --check --whitespace=nowarn "${CERI_LLAMA_COMPAT_PATCH}"
+    WORKING_DIRECTORY "${llama_cpp_SOURCE_DIR}"
+    RESULT_VARIABLE CERI_LLAMA_PATCH_CHECK
+    OUTPUT_QUIET
+    ERROR_QUIET
+)
+if(CERI_LLAMA_PATCH_CHECK EQUAL 0)
+    execute_process(
+        COMMAND git apply --whitespace=nowarn "${CERI_LLAMA_COMPAT_PATCH}"
+        WORKING_DIRECTORY "${llama_cpp_SOURCE_DIR}"
+        RESULT_VARIABLE CERI_LLAMA_PATCH_APPLY
+    )
+    if(NOT CERI_LLAMA_PATCH_APPLY EQUAL 0)
+        message(FATAL_ERROR "Could not apply Çeri's 32-bit size_t compatibility patch to llama.cpp.")
+    endif()
+else()
+    execute_process(
+        COMMAND git apply --reverse --check --whitespace=nowarn "${CERI_LLAMA_COMPAT_PATCH}"
+        WORKING_DIRECTORY "${llama_cpp_SOURCE_DIR}"
+        RESULT_VARIABLE CERI_LLAMA_PATCH_REVERSE_CHECK
+        OUTPUT_QUIET
+        ERROR_QUIET
+    )
+    if(NOT CERI_LLAMA_PATCH_REVERSE_CHECK EQUAL 0)
+        message(FATAL_ERROR "The pinned llama.cpp source does not match Çeri's expected 32-bit compatibility patch.")
+    endif()
+endif()
+
 add_library(cepkalkan_bilge SHARED bilge_jni.cpp)
 target_include_directories(cepkalkan_bilge PRIVATE ${llama_cpp_SOURCE_DIR}/include)
 target_compile_features(cepkalkan_bilge PRIVATE cxx_std_17)

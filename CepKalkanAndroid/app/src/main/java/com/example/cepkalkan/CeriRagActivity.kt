@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -53,13 +54,24 @@ class CeriRagActivity : Activity() {
         val muted = Color.rgb(155, 172, 194)
         val white = Color.rgb(239, 246, 255)
 
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val contentWidthDp = CeriResponsiveLayout.contentWidthDp(
+            resources.configuration.screenWidthDp,
+            preferredSideInsetDp = 14
+        )
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(28))
+            setPadding(dp(14), dp(22), dp(14), dp(28))
             setBackgroundColor(pageBackground)
         }
-        scroll.addView(page)
+        val centeredPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(page, LinearLayout.LayoutParams(dp(contentWidthDp), -2))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(centeredPage, FrameLayout.LayoutParams(-1, -2))
+        }
 
         page.addView(TextView(this).apply {
             text = "ÇERİ BİLGİ TABANI"
@@ -69,7 +81,7 @@ class CeriRagActivity : Activity() {
         })
         page.addView(TextView(this).apply {
             text = "Bilge bulut servisi güvenlik bilgi kaynaklarını bulur ve sıralar. Sohbet veya otomatik zararlı yazılım kararı üretmez."
-            textSize = 13f
+            textSize = 14f
             setTextColor(muted)
             setPadding(0, dp(7), 0, dp(12))
         })
@@ -79,14 +91,14 @@ class CeriRagActivity : Activity() {
         }
         connectionCard.addView(TextView(this).apply {
             text = "GÜVENLİ BULUT BAĞLANTISI"
-            textSize = 11f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(accent)
         })
         connectionCard.addView(TextView(this).apply {
             text = CeriCloudConfig.BASE_URL +
                 "\nHTTPS · API anahtarı Android Keystore ile şifrelenir."
-            textSize = 12f
+            textSize = 13f
             setTextColor(white)
             setPadding(0, dp(6), 0, 0)
         })
@@ -98,7 +110,7 @@ class CeriRagActivity : Activity() {
             backgroundColor = Color.rgb(48, 76, 105),
             textColor = white
         ) { showApiKeyDialog() }
-        page.addView(apiKeyButton, LinearLayout.LayoutParams(-1, dp(44)))
+        page.addView(apiKeyButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(space(7))
 
         healthButton = styledButton(
@@ -106,14 +118,14 @@ class CeriRagActivity : Activity() {
             backgroundColor = Color.rgb(35, 57, 79),
             textColor = white
         ) { checkCloudHealth() }
-        page.addView(healthButton, LinearLayout.LayoutParams(-1, dp(44)))
+        page.addView(healthButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(space(14))
 
         questionInput = EditText(this).apply {
             hint = "Örn. SMS izni uygulamanın amacıyla ilgisizse ne yapılmalı?"
             setHintTextColor(muted)
             setTextColor(white)
-            textSize = 14f
+            textSize = 15f
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -132,7 +144,7 @@ class CeriRagActivity : Activity() {
             textColor = Color.rgb(5, 23, 34)
         ) { searchKnowledgeBase() }
         searchButton.typeface = Typeface.DEFAULT_BOLD
-        page.addView(searchButton, LinearLayout.LayoutParams(-1, dp(48)))
+        page.addView(searchButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(space(10))
 
         progress = ProgressBar(this).apply { visibility = View.GONE }
@@ -146,7 +158,7 @@ class CeriRagActivity : Activity() {
             } else {
                 "Bulut API anahtarı bu cihazda güvenli biçimde kayıtlı."
             }
-            textSize = 12f
+            textSize = 13f
             setTextColor(muted)
             setPadding(0, dp(5), 0, dp(12))
         }
@@ -157,7 +169,7 @@ class CeriRagActivity : Activity() {
         }
         resultsText = TextView(this).apply {
             text = "Arama kaynakları burada görüntülenecek."
-            textSize = 13f
+            textSize = 14f
             setTextColor(white)
             setTextIsSelectable(true)
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -168,7 +180,7 @@ class CeriRagActivity : Activity() {
 
         page.addView(TextView(this).apply {
             text = "İlk arama sırasında bulut sunucusu Bilge modelini yükleyebilir. Benzerlik puanı tek başına güvenlik kararı değildir."
-            textSize = 11f
+            textSize = 13f
             setTextColor(muted)
         })
 
@@ -412,7 +424,10 @@ class CeriRagActivity : Activity() {
     ): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
-        textSize = 12f
+        textSize = 14f
+        minHeight = dp(44)
+        minimumHeight = dp(44)
+        setPadding(dp(10), dp(7), dp(10), dp(7))
         setTextColor(textColor)
         background = rounded(backgroundColor, 13)
         setOnClickListener { onClick() }
