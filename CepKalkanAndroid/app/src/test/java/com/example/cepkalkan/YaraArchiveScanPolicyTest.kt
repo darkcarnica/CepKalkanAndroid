@@ -100,6 +100,29 @@ class YaraArchiveScanPolicyTest {
     }
 
     @Test
+    fun failedSolidArchiveEntryRequiresStoppingBeforeLaterEntries() {
+        assertTrue(YaraNativeEngine.shouldStopSequentialArchiveAfterUnreadableEntry(0, 1))
+        assertTrue(YaraNativeEngine.shouldStopSequentialArchiveAfterUnreadableEntry(2, 3))
+        assertFalse(YaraNativeEngine.shouldStopSequentialArchiveAfterUnreadableEntry(2, 2))
+    }
+
+    @Test
+    fun solidArchiveFailureMessageNamesEntryAndUnverifiedRemainder() {
+        assertTrue(
+            YaraNativeEngine.sequentialArchiveEntryFailureMessage(
+                "RAR",
+                "Сборка павильона\\5.jpg"
+            ).contains("RAR girdisi okunamadı (Сборка павильона\\5.jpg); sonraki girdiler doğrulanamadı.")
+        )
+        assertTrue(
+            YaraNativeEngine.sequentialArchiveEntryFailureMessage(
+                "7z",
+                "payload.bin"
+            ).contains("7z girdisi okunamadı (payload.bin); sonraki girdiler doğrulanamadı.")
+        )
+    }
+
+    @Test
     fun bundledRuleSourcesStayExcludedFromPayloadScanning() {
         assertFalse(YaraNativeEngine.shouldScanArchiveEntry(ZipEntry("rules/ceri.yar")))
         assertFalse(
