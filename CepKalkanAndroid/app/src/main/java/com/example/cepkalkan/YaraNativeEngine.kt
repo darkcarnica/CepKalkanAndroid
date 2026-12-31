@@ -815,6 +815,20 @@ internal object YaraNativeEngine {
         return null
     }
 
+    /**
+     * RAR and 7z can use solid streams. Once extraction of one member fails,
+     * later member offsets are not trusted and the archive scan must stop.
+     */
+    internal fun shouldStopSequentialArchiveAfterUnreadableEntry(
+        unreadableBefore: Int,
+        unreadableAfter: Int
+    ): Boolean = unreadableAfter > unreadableBefore
+
+    internal fun sequentialArchiveEntryFailureMessage(
+        archiveLabel: String,
+        entryName: String
+    ): String = "$archiveLabel girdisi okunamadı ($entryName); sonraki girdiler doğrulanamadı."
+
     private fun scanRarArchive(
         scanner: Scanner,
         archive: File,
@@ -856,8 +870,8 @@ internal object YaraNativeEngine {
                     if (!entryError.isNullOrBlank()) return entryError
                     // A failed extraction may leave a solid RAR decoder mid-stream.
                     // Stop here rather than risk interpreting later entries incorrectly.
-                    if (budget.unreadableEntries > unreadableBefore) {
-                        return "RAR girdisi okunamadı (${entry.getFileName()}); sonraki girdiler doğrulanamadı."
+                    if (shouldStopSequentialArchiveAfterUnreadableEntry(unreadableBefore, budget.unreadableEntries)) {
+                        return sequentialArchiveEntryFailureMessage("RAR", entry.getFileName())
                     }
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
@@ -911,8 +925,8 @@ internal object YaraNativeEngine {
                     if (!entryError.isNullOrBlank()) return entryError
                     // SevenZ solid streams cannot be trusted after a failed/partial
                     // extraction. Stop rather than falsely continuing at a bad offset.
-                    if (budget.unreadableEntries > unreadableBefore) {
-                        return "7z girdisi okunamadı (${entry.name}); sonraki girdiler doğrulanamadı."
+                    if (shouldStopSequentialArchiveAfterUnreadableEntry(unreadableBefore, budget.unreadableEntries)) {
+                        return sequentialArchiveEntryFailureMessage("7z", entry.name ?: "unnamed.bin")
                     }
                     if (budget.expandedLimitReached || budget.temporaryStorageLimitReached) break
                 }
